@@ -1,46 +1,492 @@
 # Playthrough Launcher
 
-Tauri 2 launcher for larp-family layers (larp, VODKA): players with their own saves, settings
-profiles with per-player overrides, a backup + archive of the saves every time the game closes,
-and an archive sorted by chapter. Spec: v0.1 draft, 2026-12-12.
+A Windows launcher for the larp-family compatibility layers (larp and VODKA). It keeps
+**players** apart, each with their own saves, settings and history:
 
-## Run
+- **Settings:** settings profiles, with per-player overrides on top.
+- **Backups:** every time the game closes, the saves are zipped and new saves are archived.
+- **Archive:** sorted by chapter.
+- **Sync (optional):** shares a player's saves with another PC through a shared folder.
 
-`release\playthrough-launcher.exe`. `portable.flag` beside it keeps `config.json`, profiles,
-schemas and `players\` in that folder (paths inside it are stored relative). Without the flag
-everything goes to `%APPDATA%\playthrough-launcher`.
+Spec: v0.1 draft, 2026-12-12. Folder sync follows the sync plan agreed on the same day.
 
-First setup on the main PC:
-1. Installs → **Find installs next to the launcher** (scans `D:\Games` for `larp-v*` /
-   `vodka-v*` with `target\release\*.exe`); set each cache folder (both VODKA installs share
-   `vodka-v0.5.5-cache`) and save.
-2. Paths & import → game folder (the one with `game_scarlett_master.exe`), save-manager folder.
-3. Players → **+** → "Zac"; Paths & import → **larp's default folder** (copies the saves) and
-   **Import library** (copies `save-manager\library`, same hashes).
-4. Settings → **+ From a settings.ini…** → `vodka-v0.5.5-data\7952987A\settings.ini` becomes a
-   profile; **Read schema from a settings.ini…** gives each install its key descriptions.
+The launcher never connects to the internet. It has no updater, no telemetry and no downloads.
+For sync, Dropbox, Google Drive or a mapped drive moves the files.
 
-## Build
+---
+
+## Contents
+
+1. [Running it](#running-it)
+2. [Where files go](#where-files-go)
+3. [First setup](#first-setup)
+4. [Players](#players)
+5. [Playing](#playing)
+6. [After the game closes](#after-the-game-closes)
+7. [Settings profiles and overrides](#settings-profiles-and-overrides)
+8. [The archive](#the-archive)
+9. [Installs](#installs)
+10. [Paths and import](#paths-and-import)
+11. [Tools](#tools)
+12. [Troubleshooting](#troubleshooting)
+13. [Sync between PCs](#sync-between-pcs)
+14. [Testing sync on a second PC](#testing-sync-on-a-second-pc)
+15. [Making a release](#making-a-release)
+16. [Building from source](#building-from-source)
+17. [Code layout](#code-layout)
+18. [Safety rules the launcher follows](#safety-rules-the-launcher-follows)
+19. [Not built yet](#not-built-yet)
+
+---
+
+## Running it
+
+Run `playthrough-launcher.exe`. It's one file of about 9 MB. It needs the Microsoft Edge
+WebView2 runtime, which Windows 10 and 11 already have.
+
+**Portable mode:** with a file named `portable.flag` beside the exe, everything the launcher
+writes goes in that folder: config, profiles, players, logs. Paths inside that folder are
+stored relative, so you can move the folder or copy it to another drive.
+
+Without `portable.flag`, everything goes to `%APPDATA%\playthrough-launcher`.
+
+Release packages from `scripts\make-release.ps1` include `portable.flag`.
+
+## Where files go
+
+Inside the launcher's data folder (the exe's folder in portable mode):
+
+| Path | What it holds |
+| --- | --- |
+| `config.json` | Installs, paths, the default install and profile, the sync folder, this PC's name |
+| `layer_kinds.json` | How to run each kind of layer (arguments, preload, progress patterns). Written on first start. You can edit it. |
+| `chapters.json` | The chapter list used to sort the archive. Written on first start. You can edit it. |
+| `errors.json` | The troubleshooting database. Written on first start. You can edit it. |
+| `profiles\<id>.json` | Settings profiles |
+| `schemas\<install>.json` | Each install's settings descriptions, read from its own `settings.ini` comments |
+| `players\<id>\` | One folder per player (below) |
+| `logs\launcher.log`, `logs\sync.log` | The launcher's own log, and the sync log |
+| `_to_delete\` | Anything the launcher "deletes" is moved here. Empty it yourself. |
+
+A player's folder `players\<id>\`:
+
+| Path | What it holds |
+| --- | --- |
+| `player.json` | Name, colour, profile, overrides, install, console, locked flag, notes, pins, sync id |
+| `data\` | The layer's data folder for this player (`LARP_DATA_DIR`). The game's saves are in `data\7952987A\saves`. |
+| `data\7952987A\settings.ini` | Written by the launcher before every launch |
+| `data\bindings.ini` | Keyboard and mouse bindings. A new player gets a copy of the most recently changed one. |
+| `library\` | The archive: one folder per distinct save, in the same format as `save-manager\saves.ps1` |
+| `backups\saves-<time>.zip` | A zip of the whole saves folder after every session |
+| `logs\` | One log per run |
+| `history.jsonl` | One line per session: time, install, exit code, length, backup, saves archived |
+| `sync.json`, `sync-out\` | Sync state for this PC (only for synced players) |
+
+## First setup
+
+1. **Installs → Find installs next to the launcher.** This scans up to three folders above the
+   launcher for `larp-v*` / `vodka-v*` folders that contain `larp.exe` or `vodka.exe`, either
+   directly or under `target\release`. Check each install's cache folder and save it.
+2. **Paths & import.** Set the game folder (the one with `game_scarlett_master.exe`), and the
+   save-manager folder if you want to import its library.
+3. **Players → +.** Name the player. In **Paths & import**:
+   - **larp's default folder** copies your current saves into the player.
+   - **Import library** copies `save-manager\library` into the player's archive.
+4. **Settings → + From a settings.ini…** turns an existing `settings.ini` into a profile.
+   **Read schema from a settings.ini…** gives each install its key names, descriptions and
+   allowed values.
+
+## Players
+
+A player is one playthrough: its own saves, archive, backups, bindings and settings
+overrides. The cards on **Players** show:
+
+- the completion % and chapter of the latest save;
+- the latest mission;
+- when the player last played;
+- the sync state, for synced players.
+
+Click a card to select that player. Its buttons:
+
+- **Archive:** saves, backups and live slots (see [The archive](#the-archive)).
+- **Settings:** this player's overrides.
+- **⋯:** edit the player.
+  - **Name** and **Colour**.
+  - **Install:** which install this player uses. The default is the one chosen at the top of
+    the Players screen.
+  - **Console:** Series X or Series S, or the install's own setting.
+  - **Locked:** restores then need the player's name typed.
+  - **Sync**, when a sync folder is set.
+  - **Delete:** moves the whole player folder to `_to_delete`. You type the name to confirm.
+
+The panel under the cards has the selected player's profile, **Back up now**, **Preload**
+and **▶ Play**, plus any warnings, such as no install or the game exe not being found.
+
+## Playing
+
+**▶ Play as <name>** does the following, in order:
+
+1. Refuses if a layer is already running, whether or not the launcher started it, or if a save
+   operation is in progress.
+2. For a synced player, checks the sync folder and takes the lock. See
+   [Sync between PCs](#sync-between-pcs).
+3. Writes `settings.ini` from the profile plus the player's overrides. Keys you haven't set are
+   left at the layer's default. A copy of what it wrote goes to `settings.launcher.ini`, so
+   changes made in the game can be spotted later.
+4. Builds the environment:
+   - It removes every `LARP_*` and `VODKA_*` variable inherited from Windows.
+   - It sets the game folder, cache, data folder (the player's), bindings and shader-replace
+     paths, plus the install's extra `NAME=value` lines.
+5. Starts the layer's `run` command. The **Running** screen shows the live log, a progress line
+   with a rate and an estimated finish time while shaders build, and **Stop** / **Force stop**.
+   Windows is kept awake during the run.
+
+## After the game closes
+
+For a Play session, the launcher does the following:
+
+1. **Backs up** the whole saves folder into `backups\saves-<time>.zip`. It keeps the newest 60
+   (set under Paths) plus any you pinned. Older ones move to `backups\_pruned`.
+2. **Archives** every slot whose save is new. A save's identity is the SHA-256 of its data
+   blob, the same as `saves.ps1`, so each distinct save is kept once.
+3. **Compares settings.** If you changed settings in the game, the **Last run** panel lists each
+   change. For each one you choose:
+   - **Keep for this player** makes it an override.
+   - **Save to profile** writes it into the profile.
+   - **Discard** drops it. The next launch rewrites `settings.ini` anyway.
+4. **Matches errors.** The exit code and the end of the log are checked against `errors.json`,
+   and matching troubleshooting entries are shown.
+5. **Syncs.** For a synced player, it sends the saves and releases the lock.
+6. **Records the session.** A line goes into `history.jsonl`, and the card shows a summary.
+
+## Settings profiles and overrides
+
+- A **profile** is a named set of `settings.ini` values. One profile is the default, and each
+  player can pick another.
+- A player's **overrides** sit on top of its profile. Each key shows where its value comes
+  from: an override, the profile, or the layer default. **Clear override** removes one.
+- The editor reads each install's **schema** from the layer's own `settings.ini` comments:
+  - label and description;
+  - allowed values, shown as a list or as free entry for ranges;
+  - when the change takes effect;
+  - which `LARP_*` variable overrides the key.
+
+  If that variable is set on an install, the editor marks the key as overridden by the
+  environment.
+- Keys the install's schema doesn't know are listed separately and are never written.
+- **Duplicate**, **Rename**, **Delete** and **Make default** are on each profile.
+  **+ From a settings.ini…** imports one.
+
+## The archive
+
+**Archive** on a card opens three tabs.
+
+- **Saves:** every archived save, grouped by chapter.
+  - **Grouping:** chapters come from the mission title in `chapters.json`. A mission that isn't
+    in the list falls into a completion-% band.
+  - **Unlisted missions:** they're shown under "Not in the chapter list", with a dropdown to
+    assign each one to a chapter. The choice is saved to `chapters.json`.
+  - **Autosaves:** hidden unless you tick the box.
+  - **Per save:** a **Note**, a pin, and **Restore…**. Restore puts the save into its own slot or
+    any other slot, rewriting the slot fields in the save. It can also copy the save to
+    another player.
+  - **What's live:** a save already in a slot shows which one.
+- **Backups:** every backup zip, with pin and **Restore whole folder**. The current saves are
+  zipped and archived first, then moved to `_to_delete`.
+- **Live slots:** what is in the saves folder right now.
+
+Restoring never overwrites a version. It adds a new `v<N>` above the highest existing one,
+the way the game itself saves.
+
+## Installs
+
+An install is one build of a layer:
+
+- name and kind (larp or VODKA);
+- the exe;
+- the cache folder, which can be shared by installs of the same kind;
+- optional shader-replace, DLSS, Streamline and SDL paths;
+- the default console;
+- extra environment lines.
+
+The table warns about:
+
+- missing files;
+- a cache folder inside a `.larp-root` tree, which the layer refuses;
+- a VODKA source build without its shader-replace folder;
+- installs that share a cache.
+
+One install is the default. Each player can use another.
+
+## Paths and import
+
+- **Game folder:** where `game_scarlett_master.exe` is.
+- **Players folder:** `.\players` by default.
+- **Backups kept per player:** 60 by default.
+- **Save-manager folder** and **Theme**.
+- **Import into <selected player>:**
+  - **larp's default folder** or **Choose a saves folder…** copies a `...\7952987A\saves`
+    folder in. It never moves it, and follows a junction. The player's current saves are
+    zipped, archived and moved to `_to_delete` first.
+  - **Import library** copies `saves.ps1` library entries. Saves already present are skipped
+    by hash, and `saves.ps1` keeps working on its own copy.
+- **Sync between PCs:** see below.
+
+## Tools
+
+These run for the selected player with its install:
+
+- **Warm / preload pipelines:**
+  - VODKA watches the log and closes the layer once every queued pipeline is built.
+  - larp uses its preload mode and exits by itself.
+  - Progress and the estimated time left are shown while it runs.
+- **Translate shaders:** VODKA's `prepare-shaders`.
+- **Show active paths:** the layer's `config` command.
+- **Open data / saves / library / backups / cache folder**, **Open launcher logs**.
+
+## Troubleshooting
+
+This lists the entries in `errors.json`, with a search box:
+
+- device removed or GPU reset;
+- device hung;
+- intentional abort;
+- engine breakpoint;
+- page file too small;
+- missing breadcrumbs;
+- heap warnings.
+
+Each entry lists the codes it matches (decimal or hex), likely causes and steps to try. After a
+run, entries that match the exit code or log are shown on the **Last run** panel too.
+
+---
+
+## Sync between PCs
+
+Sync is **optional and off** until you choose a sync folder.
+
+**What syncs:**
+- Only the **game saves** of the players you share sync.
+- Each player is shared on its own.
+- Settings, profiles, overrides, bindings, backups, installs and paths stay on each PC.
+- The archive isn't copied, but each PC adds the saves it receives to its own archive, so both
+  archives end up holding every save.
+
+### Turning it on
+
+1. On each PC, go to **Paths & import → Sync between PCs**:
+   - Choose a folder both PCs can see, for example a folder inside Dropbox or Google Drive, or
+     a mapped network drive.
+   - Give **This PC's name** something you'll recognise, such as "Main PC" or "Laptop".
+   - Press **Save**.
+2. On the PC that has the saves, open the player's **⋯ → Share this player**. Its current
+   saves are sent.
+3. On the other PC, go to **Paths & import → Shared players in the sync folder**.
+   - Pick **as a new player**, or **into <existing player>**, and press **Join**.
+   - The saves come in on the next **Play** or **Sync now**.
+   - If the existing player already has different saves, you'll be asked which side to keep.
+
+### What happens
+
+- **On Play:** the launcher shows "Starting <name>" for about 15 seconds while it does the
+  following:
+  1. Sends any saves left over from an earlier session.
+  2. Checks that no other PC is playing this player.
+  3. Takes the **lock**: a file in the sync folder naming this PC.
+  4. Waits 15 seconds for the cloud app to copy the lock to the other PC, then checks again.
+     If the other PC took the lock at the same moment, both PCs back off, and you press Play
+     again on one of them.
+  5. Brings in newer saves from the other PC, if there are any. Your current saves are backed
+     up and archived first.
+- **On exit:** the saves are sent as a new **snapshot**, and the lock is removed.
+  - If no saves changed, the session is still recorded in the history.
+  - If the folder can't be reached at that moment, the snapshot waits on this PC and the lock
+    stays. The other PC can't start this player until the snapshot is sent, either at the next
+    launch or with **Sync now**.
+- **When the launcher starts:** it sends anything left from an earlier run and clears this
+  PC's leftover lock, as long as no game is running.
+
+### States shown on the card
+
+| Badge | Meaning | Can play? |
+| --- | --- | --- |
+| ✓ In sync | Both sides have the same saves | Yes |
+| ↓ Newer saves | The other PC has newer saves. They come in when you press Play. | Yes |
+| ↑ Saves to send | This PC has saves the folder doesn't. They're sent after the next session or with Sync now. | Yes |
+| ↑ Send pending | A finished session's snapshot hasn't reached the folder yet | Yes, and it's sent first |
+| ↑ Lock left on this PC | The launcher closed during a session. Cleared on the next launch or with Sync now. | Yes |
+| ● Playing here | This PC is running the game for this player | — |
+| 🔒 Playing on <PC> | Another PC holds the lock | No |
+| … Saves arriving | A snapshot is still copying into the folder | No, press Retry in a moment |
+| ⚠ Conflict | Both PCs have saves the other doesn't | No, choose a side first |
+| ⚠ Folder unreachable | The folder isn't there (cloud app stopped, drive not mapped) | No |
+
+The panel under the cards also has **Sync now**, **History** and, for a conflict, a locked
+player or an unreachable folder, **Details…**.
+
+### Conflicts
+
+A conflict can only happen after a **Force unlock**, or when a PC played while it couldn't send
+its saves. The dialog shows each side slot by slot. Slots that differ are highlighted, and the
+side with the furthest save gets a ★.
+
+- **Keep <side>'s saves** keeps that side as a whole. Saves are never mixed slot by slot.
+- Before anything changes, every side's saves go into this PC's archive. From there you can
+  restore any save into a slot.
+- **Decide later** closes the dialog. The player can't start until you choose.
+- The choice is sent as a "Conflict resolved" snapshot, and the other PC picks it up.
+
+### Locks and Force unlock
+
+Only one PC can play a player at a time. If a PC crashed or lost its connection while holding
+the lock, the other PC can use **Details… → Force unlock** after typing the player's name.
+Saves the crashed PC made since its last sync turn into a conflict when it comes back.
+
+### Sync history
+
+**History** lists every snapshot, newest first. Each row has:
+
+- the time and PC;
+- what kind it is: Shared, Session, Sync now, or Conflict resolved;
+- the session's start and end times;
+- the furthest save.
+
+The snapshot this PC's saves came from is marked "this PC's saves".
+
+### Stopping
+
+- **⋯ → Stop syncing** turns sync off for one player on this PC. Its saves stay, and nothing in
+  the folder changes.
+- **Turn sync off** under Paths turns it off for the whole PC. Shared players then can't start
+  until it's back on, or until you stop syncing them.
+
+### The sync folder
 
 ```
-npx pnpm@10 install --frozen-lockfile
-npx pnpm@10 tauri build
-cd src-tauri && cargo test
+<sync folder>\playthrough-sync\
+  format.json
+  players\<sync-id>\
+    player.json              the shared player's name (written once)
+    lock.json                present while a PC is playing this player
+    snapshots\<time>-<pc>-<random>\
+      saves.zip              the saves folder
+      manifest.json          written last: parents, PC, session start and end,
+                             zip size and SHA-256, each slot's hash, title and %
+  _to_delete\                old snapshots (beyond the newest 30) end up here
 ```
 
-## Layout
+- **Nothing is overwritten.** Snapshots are only ever added.
+- **Incomplete copies are ignored.** A snapshot counts only once its manifest is there and the
+  zip's size and SHA-256 match it. One that is still uploading or downloading is ignored. After
+  an hour it's treated as abandoned.
+- **Order comes from history.** Each snapshot names the one it came from, and each PC remembers
+  which snapshot its saves came from, in `players\<id>\sync.json`. A conflict means both sides
+  changed since that point. The two PCs' clocks don't matter.
+- **Cloud copies of the lock count.** A lock file the cloud app duplicated, such as
+  `lock (Laptop's conflicted copy).json`, counts as a lock held by the PC it names.
+- **PC identity.** Each PC has a random id in `config.json`. If a copied launcher folder starts
+  on a different computer, it gets a new id.
+- **The log.** Everything sync does is written to `logs\sync.log`. **Paths → Open sync log**
+  opens it.
 
-- `src-tauri/src/saves.rs` — port of `save-manager\saves.ps1` (header at blob 0: title 0x28
-  UTF-16, slot 0x128, percent f32 0x158; identity = SHA-256 of blob 0; library folders and
-  `info.json` in the script's format, so both tools read each other's entries).
-- `chapters.rs` + `defaults/chapters.json` — chapter list, % bands, autosave rule (`(Autosave)` title prefix).
-- `ini.rs`, `settings.rs` — schema from the layer's own settings.ini comments; write before launch, diff after exit.
-- `run.rs` — environment (all `LARP_*`/`VODKA_*` stripped from the parent first), launch, piped output, progress, post-run.
-- `defaults/layer_kinds.json`, `defaults/errors.json` — written beside the config on first start; user-editable.
-- `sync.rs` — optional folder sync of one player's live saves between PCs (off until a sync folder is
-  set under Paths & import). Immutable snapshots with parent links in `<folder>\playthrough-sync`,
-  a lock taken at game start and removed at game end (15 s re-check for two PCs pressing Play at
-  once), pull before launch, push after exit, keep-one-side conflicts (every side is archived),
-  sync history with session start and end. Log: `logs\sync.log`. Tests: `cargo test sync`.
+---
 
-Not built yet: NVIDIA shader heap (elevated, 15.3), Full first-time prepare, Bundle logs.
+## Testing sync on a second PC
+
+1. **Make the package.** On this PC, run `scripts\make-release.ps1`, as described under
+   [Making a release](#making-a-release).
+2. **Copy it over.** Copy the zip from `dist-release\` to the other PC and unzip it anywhere,
+   for example `D:\playthrough-launcher`. It contains `portable.flag`, so all its data stays in
+   that folder. Nothing from this PC comes with it.
+3. **Set up the other PC.** Do the [First setup](#first-setup) steps there: installs, game
+   folder. Then set the sync folder and a PC name under **Paths & import**.
+4. **Share from this PC.** Set the same sync folder here, then **⋯ → Share this player**.
+5. **Join on the other PC.** Join the player, then press **Play**. The saves should come in
+   first.
+6. Things worth checking:
+   - Play on one PC, and while it runs, press Play on the other. It should refuse with
+     "<PC> is playing this player".
+   - Close the game, wait for the cloud app to finish, and press Play on the other PC. It
+     should bring in the newer saves.
+   - Pull the network cable, or pause the cloud app, at close. The card should show
+     "↑ Send pending", and the other PC should stay locked out until you press **Sync now**.
+   - Check **History** on both PCs.
+   - If anything looks wrong, `logs\sync.log` on each PC shows what happened.
+
+Tip: to try it with your real saves without risk, make a new player, import a copy of the
+saves into it, and share that player.
+
+## Making a release
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\make-release.ps1
+```
+
+1. **Checks.** It refuses if the working tree has uncommitted changes. Pass `-AllowDirty` to
+   package anyway, and the package is then labelled `-dirty`.
+2. **Tests and build.** It runs the Rust tests, then builds the exe with
+   `npx pnpm@10 tauri build`.
+   - `-SkipTests` skips the tests.
+   - `-SkipBuild` packages the exe that's already built.
+3. **Packaging.** It creates `dist-release\playthrough-launcher-<version>-<branch>-<commit>\`,
+   holding:
+   - `playthrough-launcher.exe`;
+   - `portable.flag` (leave it out with `-NoPortable`);
+   - this `README.md`;
+   - `VERSION.txt`, with the version, branch, commit, build time and the exe's SHA-256.
+4. **Zip.** It zips that folder to `dist-release\<same name>.zip` and prints the path.
+
+No config, players, saves or logs from this PC are included.
+
+## Building from source
+
+Requirements: Rust (stable), Node 22, and the WebView2 runtime.
+
+```powershell
+npx --yes pnpm@10 install --frozen-lockfile
+npx --yes pnpm@10 tauri build     # exe: src-tauri\target\release\playthrough-launcher.exe
+cd src-tauri; cargo test          # 11 tests, including two-PC sync tests
+```
+
+For development, `npx pnpm@10 tauri dev` runs the launcher with hot reload. The environment
+variable `PLAYTHROUGH_LAUNCHER_ROOT=<folder>` points a copy at a separate data folder. That's
+handy for running two "PCs" side by side on one machine against one sync folder.
+
+## Code layout
+
+- **`src-tauri/src/saves.rs`:** a port of `save-manager\saves.ps1`.
+  - The header is at the start of blob 0: title UTF-16 at 0x28, slot at 0x128, percent as an
+    f32 at 0x158.
+  - A save's identity is the SHA-256 of blob 0.
+  - Library folders and `info.json` use the script's format, so both tools read each other's
+    entries.
+  - Also covers backups, restore and import.
+- **`sync.rs`:** folder sync (snapshots, lock, pull, push, conflicts, history).
+- **`chapters.rs` + `defaults/chapters.json`:** the chapter list, % bands and the autosave rule
+  (a title starting with `(Autosave)`).
+- **`ini.rs`, `settings.rs`:**
+  - the schema read from the layer's own settings.ini comments;
+  - writing settings before launch, and the diff after exit.
+- **`run.rs`:** the environment, launch, piped output, progress, and the steps after a run.
+- **`model.rs`:** players and profiles.
+- **`store.rs`:** the data folder, portable mode and `config.json`.
+- **`procs.rs`:** detecting running layers, and keeping Windows awake.
+- **`errors.rs`:** the troubleshooting database.
+- **`main.rs`:** the commands the UI calls.
+- **`src/main.ts`, `src/api.ts`, `src/style.css`:** the UI, plain TypeScript with no framework.
+- **`scripts/make-release.ps1`:** the release package.
+
+## Safety rules the launcher follows
+
+- It never deletes a save, a player, a backup or a snapshot. Removals move to `_to_delete`,
+  pruned backups go to `backups\_pruned`, and old snapshots go to the sync folder's
+  `_to_delete`.
+- It never writes saves while a layer is running, whether or not the launcher started it.
+- It never changes `%LOCALAPPDATA%\larp\data`. That folder is only read, for import.
+- It never opens a network connection.
+
+## Not built yet
+
+- NVIDIA shader heap setting (spec 15.3, needs elevation).
+- Full first-time prepare.
+- Bundle logs.

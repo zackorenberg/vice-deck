@@ -1,0 +1,106 @@
+<#
+.SYNOPSIS
+  Build the launcher and package it into a folder and zip to copy to another PC.
+
+.DESCRIPTION
+  Creates dist-release\playthrough-launcher-<version>-<branch>-<commit>\ with:
+    playthrough-launcher.exe, portable.flag, README.md, VERSION.txt
+  and zips it next to the folder. No config, players, saves or logs are included.
+
+.PARAMETER SkipTests   Don't run cargo test first.
+.PARAMETER SkipBuild   Package the exe already in src-tauri\target\release.
+.PARAMETER NoPortable  Leave out portable.flag (data then goes to %APPDATA%\playthrough-launcher).
+.PARAMETER AllowDirty  Package even with uncommitted changes (the name gets "-dirty").
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts\make-release.ps1
+#>
+[CmdletBinding()]
+param(
+    [switch]$SkipTests,
+    [switch]$SkipBuild,
+    [switch]$NoPortable,
+    [switch]$AllowDirty
+)
+
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path -Parent $PSScriptRoot
+Set-Location $repo
+
+function Step($text) { Write-Host "==> $text" -ForegroundColor Cyan }
+
+# --- version and source state ---
+$version = (Get-Content (Join-Path $repo 'package.json') -Raw | ConvertFrom-Json).version
+$branch = 'nogit'; $commit = 'nogit'; $dirty = $false
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    $branch = (git rev-parse --abbrev-ref HEAD).Trim()
+    $commit = (git rev-parse --short HEAD).Trim()
+    $dirty = [bool](git status --porcelain)
+}
+if ($dirty -and -not $AllowDirty) {
+    throw "There are uncommitted changes. Commit them, or run again with -AllowDirty."
+}
+$safeBranch = ($branch -replace '[^A-Za-z0-9._-]', '-')
+$name = "playthrough-launcher-$version-$safeBranch-$commit" + $(if ($dirty) { '-dirty' } else { '' })
+
+# --- tests and build ---
+if (-not $SkipTests) {
+    Step 'Running tests (cargo test)'
+    Push-Location (Join-Path $repo 'src-tauri')
+    try {
+        cargo test --quiet
+        if ($LASTEXITCODE -ne 0) { throw "Tests failed." }
+    } finally { Pop-Location }
+}
+if (-not $SkipBuild) {
+    Step 'Installing front-end packages'
+    npx --yes pnpm@10 install --frozen-lockfile
+    if ($LASTEXITCODE -ne 0) { throw "pnpm install failed." }
+    Step 'Building the release exe (tauri build)'
+    npx --yes pnpm@10 tauri build
+    if ($LASTEXITCODE -ne 0) { throw "Build failed." }
+}
+$exe = Join-Path $repo 'src-tauri\target\release\playthrough-launcher.exe'
+if (-not (Test-Path $exe)) { throw "No built exe at $exe. Run without -SkipBuild." }
+
+# --- package ---
+$out = Join-Path $repo 'dist-release'
+$dir = Join-Path $out $name
+$zip = "$dir.zip"
+if (Test-Path $dir) {
+    # An earlier package of the same commit: keep it, under a timestamped name.
+    Rename-Item $dir "$name-old-$(Get-Date -Format yyyyMMdd-HHmmss)"
+}
+if (Test-Path $zip) {
+    Rename-Item $zip "$name-old-$(Get-Date -Format yyyyMMdd-HHmmss).zip"
+}
+New-Item -ItemType Directory -Force $dir | Out-Null
+
+Step "Packaging $name"
+Copy-Item $exe $dir
+Copy-Item (Join-Path $repo 'README.md') $dir
+if (-not $NoPortable) {
+    Set-Content -Path (Join-Path $dir 'portable.flag') -Value 'Keep the launcher''s data in this folder.' -Encoding ascii
+}
+$sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+@"
+Playthrough Launcher $version
+Branch:   $branch
+Commit:   $commit$(if ($dirty) { ' (with uncommitted changes)' })
+Built:    $((Get-Item $exe).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))
+Packaged: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') on $env:COMPUTERNAME
+Portable: $(-not $NoPortable)
+SHA-256 of playthrough-launcher.exe:
+$sha
+
+Unzip anywhere and run playthrough-launcher.exe. Needs the WebView2 runtime (part of
+Windows 10 and 11). See README.md, "Testing sync on a second PC".
+"@ | Set-Content -Path (Join-Path $dir 'VERSION.txt') -Encoding utf8
+
+Compress-Archive -Path $dir -DestinationPath $zip -CompressionLevel Optimal
+
+$size = '{0:N1} MB' -f ((Get-Item $zip).Length / 1MB)
+Step 'Done'
+Write-Host "Folder: $dir"
+Write-Host "Zip:    $zip ($size)"
+Write-Host "Exe SHA-256: $sha"
