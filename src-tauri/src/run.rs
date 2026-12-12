@@ -390,9 +390,15 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         let mut samples: VecDeque<(Instant, u64)> = VecDeque::new();
         let mut done_at: Option<Instant> = None;
         let mut stop_sent = false;
-        let mut last_emit = Instant::now() - Duration::from_secs(5);
+        let mut last_emit = Instant::now() - Duration::from_secs(60);
+        let mut last_sent: Option<Progress> = None;
         loop {
-            let line = match rx.recv_timeout(Duration::from_millis(500)) {
+            // Wake often only while there is something to time: making pipelines, or a pending
+            // close after the completion line. Otherwise wait for the next line.
+            let busy = (!prog.complete && (prog.left.is_some() || prog.done.is_some()))
+                || (watch_stop && done_at.is_some() && !stop_sent);
+            let wait = if busy { Duration::from_secs(1) } else { Duration::from_secs(30) };
+            let line = match rx.recv_timeout(wait) {
                 Ok(l) => Some(l),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
@@ -417,6 +423,16 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
                         }
                     }
                 }
+                // In play the layer never prints a completion line: "(0 being made)" is the end of
+                // loading. New pipelines later (a new area) start the count again.
+                match prog.left {
+                    Some(0) if !prog.complete => prog.complete = true,
+                    Some(l) if l > 0 && prog.complete && done_at.is_none() => {
+                        prog.complete = false;
+                        samples.clear();
+                    }
+                    _ => {}
+                }
                 if !done_line.is_empty() && clean.contains(&done_line) && done_at.is_none() {
                     done_at = Some(Instant::now());
                     prog.complete = true;
@@ -430,7 +446,12 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             // Rate over the last 5 minutes: from falling "left" or rising "done".
             let now = Instant::now();
             let metric = prog.done.or(prog.left.map(|l| u64::MAX - l));
-            if let Some(m) = metric {
+            if prog.complete {
+                // Loading is over: no rate or ETA to keep.
+                samples.clear();
+                prog.rate = None;
+                prog.eta_secs = None;
+            } else if let Some(m) = metric {
                 if samples
                     .back()
                     .is_none_or(|s| now.duration_since(s.0) >= Duration::from_secs(5))
@@ -459,9 +480,17 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
                     }
                 }
             }
-            if now.duration_since(last_emit) >= Duration::from_secs(1) {
+            // Send progress when it changed; the elapsed time alone only every 30 s.
+            let changed = last_sent.as_ref().is_none_or(|l| {
+                (l.left, l.done, l.total, l.queued, l.complete, l.rate.map(|r| r as u64), l.eta_secs)
+                    != (prog.left, prog.done, prog.total, prog.queued, prog.complete, prog.rate.map(|r| r as u64), prog.eta_secs)
+            });
+            if (changed && now.duration_since(last_emit) >= Duration::from_secs(1))
+                || now.duration_since(last_emit) >= Duration::from_secs(30)
+            {
                 prog.elapsed_secs = started.elapsed().as_secs();
                 let _ = app.emit("run-progress", prog.clone());
+                last_sent = Some(prog.clone());
                 last_emit = now;
             }
             if watch_stop && !stop_sent {

@@ -754,29 +754,49 @@ function viewRunning(m: HTMLElement) {
     m.append(h("p", { class: "muted" }, "Nothing running."));
     return;
   }
-  const p = progress;
-  const total = p?.total ?? p?.queued ?? null;
-  const left = p?.left ?? (p?.total != null && p.done != null ? p.total - p.done : null);
-  const frac = total && left !== null ? Math.max(0, Math.min(1, 1 - left / total)) : null;
   m.append(h("h2", {}, `${r.mode}: ${r.installName}`),
     h("p", { class: "muted small" }, r.command),
-    h("div", { class: "panel" },
-      h("div", { class: "row" }, h("span", {}, `Elapsed ${mins(p?.elapsedSecs ?? 0)}`),
-        left !== null ? h("span", {}, `· ${left} pipelines left`) : null,
-        p?.rate ? h("span", { class: "muted" }, `· ${p.rate.toFixed(0)}/min`) : null,
-        p?.etaSecs ? h("span", {}, `· ETA ${mins(p.etaSecs)}`) : null,
-        p?.complete ? h("span", { class: "ok" }, "· all queued pipelines made") : null,
-        h("span", { class: "spacer" }),
-        btn("Stop", async () => { await api.stop(false); return "Asked the game to close. If it is still running in 45 s, use Force stop."; }),
-        btn("Force stop", async () => { if (await ask("Terminate the layer now? Work already finished stays in the cache.")) await api.stop(true); }, "b danger")),
-      frac !== null ? h("div", { class: "bar", style: "margin-top:8px" }, h("div", { style: `width:${(frac * 100).toFixed(1)}%` })) : null,
-      r.mode !== "play" ? h("p", { class: "muted small" }, "The first minutes are slow (the largest compute and ray-tracing pipelines come first), so an early ETA is pessimistic. Do not use the game window a warm-up opens.") : null),
+    runPanel(),
     h("pre", { class: "log", id: "log" }, logLines.slice(-400).join("\n")));
   setTimeout(() => {
     const el = document.getElementById("log");
     if (el) el.scrollTop = el.scrollHeight;
   });
 }
+
+/** The progress box alone, so a progress update redraws it and not the log. */
+function runPanel() {
+  const r = S.running!;
+  const p = progress;
+  const total = p?.total ?? p?.queued ?? null;
+  const left = p?.left ?? (p?.total != null && p.done != null ? p.total - p.done : null);
+  const frac = total && left !== null && !p?.complete ? Math.max(0, Math.min(1, 1 - left / total)) : null;
+  return h("div", { class: "panel", id: "runpanel" },
+    h("div", { class: "row" }, h("span", { id: "elapsed" }, `Elapsed ${elapsedText()}`),
+      p?.complete ? h("span", { class: "ok" }, r.mode === "play" ? "· pipelines loaded" : "· all queued pipelines made")
+        : left !== null ? h("span", {}, `· ${left} pipelines left`) : null,
+      !p?.complete && p?.rate ? h("span", { class: "muted" }, `· ${p.rate.toFixed(0)}/min`) : null,
+      !p?.complete && p?.etaSecs ? h("span", {}, `· ETA ${mins(p.etaSecs)}`) : null,
+      h("span", { class: "spacer" }),
+      btn("Stop", async () => { await api.stop(false); return "Asked the game to close. If it is still running in 45 s, use Force stop."; }),
+      btn("Force stop", async () => { if (await ask("Terminate the layer now? Work already finished stays in the cache.")) await api.stop(true); }, "b danger")),
+    frac !== null ? h("div", { class: "bar", style: "margin-top:8px" }, h("div", { style: `width:${(frac * 100).toFixed(1)}%` })) : null,
+    r.mode !== "play" ? h("p", { class: "muted small" }, "The first minutes are slow (the largest compute and ray-tracing pipelines come first), so an early ETA is pessimistic. Do not use the game window a warm-up opens.") : null);
+}
+
+/** Elapsed time counted here from the last update, so the back end needn't send one every second. */
+let progressAt = 0;
+function elapsedText() {
+  const base = progress?.elapsedSecs ?? 0;
+  const s = base + (progress ? Math.floor((Date.now() - progressAt) / 1000) : 0);
+  return s >= 3600 ? mins(s) : `${Math.floor(s / 60)} min`;
+}
+setInterval(() => {
+  if (view !== "running" || !S?.running || document.hidden) return;
+  const el = document.getElementById("elapsed");
+  const t = `Elapsed ${elapsedText()}`;
+  if (el && el.textContent !== t) el.textContent = t;
+}, 10000);
 
 function endedPanel(e: RunEnded) {
   const player = S.players.find((c) => c.player.id === e.playerId)?.player;
@@ -805,13 +825,20 @@ void listen<string>("run-line", (ev) => {
   if (logLines.length > 4000) logLines.splice(0, 1000);
   const el = document.getElementById("log");
   if (el) {
-    el.textContent += (el.textContent ? "\n" : "") + ev.payload;
-    el.scrollTop = el.scrollHeight;
+    // Append, don't rebuild: the text would otherwise be copied whole on every line.
+    const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    el.append((el.firstChild ? "\n" : "") + ev.payload);
+    if (el.childNodes.length > 1200) {
+      el.textContent = logLines.slice(-400).join("\n");
+    }
+    if (atEnd) el.scrollTop = el.scrollHeight;
   }
 });
 void listen<Progress>("run-progress", (ev) => {
   progress = ev.payload;
-  if (view === "running" && S?.running) render();
+  progressAt = Date.now();
+  const panel = document.getElementById("runpanel");
+  if (view === "running" && S?.running && panel) panel.replaceWith(runPanel());
 });
 void listen<RunEnded>("run-ended", async (ev) => {
   lastRun = ev.payload;
