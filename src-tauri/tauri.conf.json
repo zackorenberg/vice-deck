@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Playthrough Launcher",
+  "mainBinaryName": "playthrough-launcher",
+  "version": "0.1.0",
+  "identifier": "local.playthrough-launcher",
+  "build": {
+    "beforeDevCommand": "npx --yes pnpm@10 dev",
+    "devUrl": "http://127.0.0.1:1430",
+    "beforeBuildCommand": "npx --yes pnpm@10 build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{
+      "label": "main",
+      "title": "Playthrough Launcher",
+      "width": 1100,
+      "height": 740,
+      "minWidth": 860,
+      "minHeight": 560,
+      "backgroundColor": "#121316"
+    }],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico"] }
+}

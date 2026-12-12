@@ -1,0 +1,619 @@
+import { listen } from "@tauri-apps/api/event";
+import { open as pick } from "@tauri-apps/plugin-dialog";
+import { api, AppView, Install, KeyInfo, Player, Profile, Progress, RunEnded, Schema } from "./api";
+
+type View = "players" | "settings" | "installs" | "paths" | "tools" | "trouble" | "running";
+let view: View = "players";
+let S: AppView;
+let lastRun: RunEnded | null = null;
+let progress: Progress | null = null;
+const logLines: string[] = [];
+let settingsTarget: { kind: "profile"; id: string } | { kind: "player"; id: string } | null = null;
+let settingsInstall = "";
+let settingsSearch = "";
+let editingInstall: Install | null = null;
+
+// ---------- tiny DOM helper ----------
+type Attrs = Record<string, unknown>;
+type Kid = Node | string | null | undefined | false;
+function h(tag: string, attrs: Attrs = {}, ...kids: Kid[]): HTMLElement {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v as EventListener);
+    else if (k === "class") el.className = String(v);
+    else if (k === "value") (el as HTMLInputElement).value = String(v);
+    else if (k === "checked") (el as HTMLInputElement).checked = Boolean(v);
+    else if (k === "selected") (el as HTMLOptionElement).selected = Boolean(v);
+    else el.setAttribute(k, v === true ? "" : String(v));
+  }
+  for (const c of kids) if (c !== null && c !== undefined && c !== false) el.append(c);
+  return el;
+}
+const btn = (label: string, onclick: () => unknown, cls = "b", extra: Attrs = {}) =>
+  h("button", { class: cls, onclick: () => void run(onclick), ...extra }, label);
+const field = (label: string, input: HTMLElement, after?: HTMLElement) =>
+  h("label", { class: "f" }, h("span", {}, label), input, after ?? h("span"));
+const pct = (p: number | null | undefined) => (p === null || p === undefined ? "?" : `${p.toFixed(1)} %`);
+const mins = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.floor(s / 60)} min ${s % 60} s`);
+
+function toast(text: string, err = false) {
+  document.querySelector(".toast")?.remove();
+  const t = h("div", { class: `toast${err ? " err" : ""}`, onclick: () => t.remove() }, text);
+  document.body.append(t);
+  if (!err) setTimeout(() => t.remove(), 6000);
+}
+
+async function run(f: () => unknown) {
+  try {
+    const r = await f();
+    if (typeof r === "string" && r) toast(r);
+  } catch (e) {
+    toast(String(e), true);
+  }
+}
+
+async function pickFolder(current?: string) {
+  const r = await pick({ directory: true, defaultPath: current || undefined });
+  return typeof r === "string" ? r : null;
+}
+async function pickFile(current?: string, ext?: string[]) {
+  const r = await pick({ directory: false, defaultPath: current || undefined, filters: ext ? [{ name: ext.join(", "), extensions: ext }] : undefined });
+  return typeof r === "string" ? r : null;
+}
+function pathInput(value: string, onchange: (v: string) => void, file = false, ext?: string[]): [HTMLElement, HTMLElement] {
+  const i = h("input", { value, onchange: () => onchange(i.value) }) as HTMLInputElement;
+  const b = btn("…", async () => {
+    const p = file ? await pickFile(i.value, ext) : await pickFolder(i.value);
+    if (p) {
+      i.value = p;
+      onchange(p);
+    }
+  });
+  return [i, b];
+}
+
+function modal(...kids: Kid[]) {
+  closeModal();
+  const bg = h("div", { class: "modal-bg", onclick: (e: Event) => { if (e.target === bg) closeModal(); } }, h("div", { class: "modal" }, ...kids));
+  document.body.append(bg);
+}
+function closeModal() {
+  document.querySelector(".modal-bg")?.remove();
+}
+
+// ---------- render ----------
+async function refresh() {
+  S = await api.state();
+  document.documentElement.classList.toggle("light", S.config.theme === "light");
+  render();
+}
+
+let restoreScroll: number | null = null;
+function render() {
+  const app = document.getElementById("app")!;
+  const prev = document.querySelector("main");
+  const keep = prev && prev.dataset.view === view ? prev.scrollTop : 0;
+  const navItem = (v: View, label: string) => h("button", { class: view === v ? "on" : "", onclick: () => { view = v; render(); } }, label);
+  const nav = h("nav", {},
+    h("h1", {}, "Playthrough Launcher"),
+    navItem("players", "Players"), navItem("settings", "Settings"), navItem("installs", "Installs"),
+    navItem("paths", "Paths & import"), navItem("tools", "Tools"), navItem("trouble", "Troubleshooting"),
+    S.running || lastRun ? h("button", { class: `run ${view === "running" ? "on" : ""}`, onclick: () => { view = "running"; render(); } }, S.running ? `● Running: ${S.running.mode}` : "Last run") : null,
+  );
+  const main = h("main", { "data-view": view });
+  const views: Record<View, (m: HTMLElement) => void> = { players: viewPlayers, settings: viewSettings, installs: viewInstalls, paths: viewPaths, tools: viewTools, trouble: viewTrouble, running: viewRunning };
+  views[view](main);
+  app.replaceChildren(nav, main);
+  main.scrollTop = keep;
+  restoreScroll = keep;
+}
+
+const current = () => S.players.find((p) => p.player.id === S.config.currentPlayer) ?? null;
+const installOf = (p: Player | undefined | null) => S.config.installs.find((i) => i.id === (p?.install || S.config.defaultInstall)) ?? null;
+const startRun = async (f: () => Promise<unknown>) => {
+  await f();
+  logLines.length = 0;
+  lastRun = null;
+  progress = null;
+  view = "running";
+  await refresh();
+};
+
+function viewPlayers(m: HTMLElement) {
+  const cur = current();
+  m.append(h("div", { class: "row" }, h("h2", {}, "Players"), h("span", { class: "spacer" }),
+    S.config.installs.length ? h("span", { class: "muted" }, "Default install") : null,
+    S.config.installs.length
+      ? h("select", { onchange: (e: Event) => run(async () => { await api.setDefaultInstall((e.target as HTMLSelectElement).value); await refresh(); }) },
+        ...S.config.installs.map((i) => h("option", { value: i.id, selected: i.id === S.config.defaultInstall }, i.name)))
+      : btn("Add an install", () => { view = "installs"; editingInstall = blankInstall(); render(); })));
+  const cards = h("div", { class: "cards" });
+  for (const c of S.players) {
+    const p = c.player;
+    cards.append(h("div", { class: `card ${p.id === S.config.currentPlayer ? "on" : ""}`, onclick: () => run(async () => { await api.selectPlayer(p.id); await refresh(); }) },
+      h("div", { class: "name" }, h("span", { class: "dot", style: `background:${p.color}` }), p.name, p.locked ? h("span", { class: "badge" }, "locked") : null),
+      h("div", { class: "meta" }, c.saves ? `${pct(c.percent)} · ${c.chapter ?? ""}` : "No saves yet", h("br"), c.mission ?? "", h("br"), p.lastPlayed ? `Played ${p.lastPlayed.replace("T", " ").slice(0, 16)}` : ""),
+      h("div", { class: "icons", onclick: (e: Event) => e.stopPropagation() },
+        btn("Archive", () => openArchive(p.id), "b", { title: "Archived saves and backups" }),
+        btn("Settings", () => { settingsTarget = { kind: "player", id: p.id }; view = "settings"; render(); }, "b", { title: "This player's settings overrides" }),
+        btn("⋯", () => editPlayer(p), "b more", { title: "Edit player" }))));
+  }
+  cards.append(h("div", { class: "card add", title: "New player", onclick: () => newPlayer() }, "+"));
+  m.append(cards);
+  if (!cur) {
+    m.append(h("p", { class: "muted" }, S.players.length ? "Pick a player." : "Make a player with +, then import saves under Paths & import."));
+    return;
+  }
+  const p = cur.player;
+  const inst = installOf(p);
+  const overrides = Object.keys(p.overrides).length;
+  const warn: string[] = [];
+  if (!S.config.installs.length) warn.push("No install yet: add one under Installs.");
+  if (!S.gameExeFound) warn.push("Game folder not set or game exe missing: see Paths & import.");
+  if (S.runningLayers.length && !S.running) warn.push(`${S.runningLayers.join(", ")} is running outside the launcher.`);
+  m.append(h("div", { class: "panel" },
+    h("div", { class: "row" },
+      h("span", {}, "Profile"),
+      h("select", { onchange: (e: Event) => run(async () => { await api.updatePlayer({ ...p, profile: (e.target as HTMLSelectElement).value }); await refresh(); }) },
+        h("option", { value: "" }, `Default (${S.profiles.find((x) => x.id === S.config.defaultProfile)?.name ?? "none"})`),
+        ...S.profiles.map((x) => h("option", { value: x.id, selected: x.id === p.profile }, x.name))),
+      h("span", { class: "muted" }, `${overrides} override${overrides === 1 ? "" : "s"}`),
+      h("span", { class: "spacer" }),
+      btn("Back up now", async () => { const r = await api.backupNow(p.id); await refresh(); return r; }, "b", { disabled: !!S.running }),
+      btn("Preload", () => startRun(() => api.tool("preload", p.id)), "b", { disabled: !!S.running || !inst }),
+      btn(`▶ Play as ${p.name}`, () => startRun(() => api.play(p.id)), "b primary", { disabled: !!S.running || !inst })),
+    h("p", { class: "muted small" }, inst ? `${inst.name} · data ${cur.dataDir}` : ""),
+    warn.length ? h("div", { class: "warn", style: "margin:10px 0" }, ...warn.map((w) => h("div", {}, `⚠ ${w}`))) : null,
+    p.lastSummary ? h("p", {}, `Last run: ${p.lastSummary}`) : null));
+}
+
+function newPlayer() {
+  const create = async () => { const p = await api.createPlayer(i.value); await api.selectPlayer(p.id); closeModal(); await refresh(); };
+  const i = h("input", { placeholder: "Name", onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") void run(create); if (e.key === "Escape") closeModal(); } }) as HTMLInputElement;
+  modal(h("h2", {}, "New player"), field("Name", i),
+    h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Cancel", closeModal), btn("Create", create, "b primary")));
+  i.focus();
+}
+
+function editPlayer(p: Player) {
+  const d = { ...p };
+  const name = h("input", { value: d.name, oninput: (e: Event) => (d.name = (e.target as HTMLInputElement).value) });
+  const color = h("input", { type: "color", value: d.color, oninput: (e: Event) => (d.color = (e.target as HTMLInputElement).value) });
+  const install = h("select", { onchange: (e: Event) => (d.install = (e.target as HTMLSelectElement).value) },
+    h("option", { value: "" }, "Default install"), ...S.config.installs.map((i) => h("option", { value: i.id, selected: i.id === d.install }, i.name)));
+  const consoleSel = h("select", { onchange: (e: Event) => (d.console = (e.target as HTMLSelectElement).value) },
+    ...[["", "The install's"], ["series-x", "Series X"], ["series-s", "Series S"]].map(([v, l]) => h("option", { value: v, selected: v === d.console }, l)));
+  const locked = h("input", { type: "checkbox", checked: d.locked, onchange: (e: Event) => (d.locked = (e.target as HTMLInputElement).checked) });
+  const confirmBox = h("input", { placeholder: "Type the name to delete", style: "flex:1;min-width:220px" }) as HTMLInputElement;
+  modal(h("h2", {}, `Player: ${p.name}`), field("Name", name), field("Colour", color), field("Install", install), field("Console", consoleSel), field("Locked", h("span", { class: "check" }, locked, h("span", { class: "muted small" }, "restores need the player's name typed"))),
+    h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Cancel", closeModal), btn("Save", async () => { await api.updatePlayer(d); closeModal(); await refresh(); }, "b primary")),
+    h("h3", {}, "Delete"), h("p", { class: "muted small" }, "Moves the player's folder (saves, library, backups) to _to_delete. Nothing is erased."),
+    h("div", { class: "row" }, confirmBox, btn("Delete player", async () => { const r = await api.deletePlayer(p.id, confirmBox.value); closeModal(); await refresh(); return `Moved to ${r}`; }, "b danger")));
+}
+
+// ---------- archive ----------
+let showAuto = false;
+async function openArchive(playerId: string, tab: "saves" | "backups" = "saves") {
+  const A = await api.archive(playerId);
+  const body = h("div");
+  const others = S.players.filter((x) => x.player.id !== playerId);
+  const confirmName = () => (A.player.locked ? prompt(`${A.player.name} is locked. Type the name to confirm:`) ?? "" : undefined);
+  const renderSaves = () => {
+    body.replaceChildren();
+    body.append(h("div", { class: "row" },
+      h("label", { class: "inline" }, h("input", { type: "checkbox", checked: showAuto, onchange: (e: Event) => { showAuto = (e.target as HTMLInputElement).checked; renderSaves(); } }), "Show autosaves"),
+      h("span", { class: "spacer" }), btn("Open library folder", () => api.open(A.libraryDir))));
+    const items = A.items.filter((i) => showAuto || !i.autosave);
+    const groups = new Map<string, typeof items>();
+    for (const i of [...items].sort((a, b) => a.order - b.order || b.entry.info.saved.localeCompare(a.entry.info.saved))) {
+      if (!groups.has(i.group)) groups.set(i.group, []);
+      groups.get(i.group)!.push(i);
+    }
+    if (!items.length) body.append(h("p", { class: "muted" }, "No archived saves yet. They are archived each time the game closes, or with Back up now."));
+    for (const [g, list] of groups) {
+      body.append(h("h3", {}, g));
+      const t = h("table", { class: "saves" },
+        h("colgroup", {}, h("col"), h("col", { style: "width:70px" }), h("col", { style: "width:92px" }), h("col", { style: "width:132px" }), h("col", { style: "width:250px" })),
+        h("tr", {}, ...["Mission", "%", "Slot", "Saved", ""].map((x) => h("th", {}, x))));
+      for (const i of list) {
+        const inf = i.entry.info;
+        const own = Number(inf.slot.slice(4));
+        t.append(h("tr", {},
+          h("td", {}, inf.title ?? "?", i.autosave ? h("span", { class: "badge auto" }, "autosave") : null, i.inSlot ? h("span", { class: "badge slot" }, `in ${i.inSlot}`) : null,
+            i.pinned ? h("span", { class: "badge" }, "pinned") : null, i.note ? h("div", { class: "muted small" }, i.note) : null),
+          h("td", {}, pct(inf.percent)), h("td", {}, inf.slot),
+          h("td", { class: "small" }, inf.saved.replace("T", " ").slice(0, 16), inf.install ? h("div", { class: "muted" }, inf.install) : null),
+          h("td", {}, h("div", { class: "row" },
+            btn("Restore…", async () => {
+              const s = prompt(`Restore "${inf.title}" into which slot number? Its own is ${own}; another slot is experimental. Every slot is archived and the saves folder zipped first.`, String(own));
+              if (s === null || s.trim() === "") return;
+              const n = Number(s);
+              if (!Number.isInteger(n) || n < 0 || n > 99) return "Not a slot number.";
+              const r = await api.restoreSave(playerId, i.entry.id, n === own ? null : n, confirmName());
+              await openArchive(playerId);
+              return r;
+            }),
+            btn(i.pinned ? "Unpin" : "Pin", async () => { await api.setSaveNote(playerId, i.entry.id, undefined, !i.pinned); await openArchive(playerId); }),
+            btn("Note", async () => { const n = prompt("Note", i.note); if (n !== null) { await api.setSaveNote(playerId, i.entry.id, n); await openArchive(playerId); } }),
+            others.length
+              ? h("select", { onchange: (e: Event) => { const to = (e.target as HTMLSelectElement).value; if (to) void run(async () => { await api.copySave(playerId, i.entry.id, to); return "Copied into the other player's library."; }); } },
+                h("option", { value: "" }, "Copy to…"), ...others.map((o) => h("option", { value: o.player.id }, o.player.name)))
+              : null,
+            btn("Folder", () => api.open(i.entry.dir))))));
+      }
+      body.append(t);
+    }
+    if (A.unmatched.length) {
+      body.append(h("h3", {}, "Not in the chapter list"));
+      for (const mission of A.unmatched) {
+        body.append(h("div", { class: "row" }, h("span", {}, mission), h("span", { class: "spacer" }),
+          h("select", { onchange: (e: Event) => { const c = (e.target as HTMLSelectElement).value; if (c) void run(async () => { await api.assignChapter(mission, c); await openArchive(playerId); }); } },
+            h("option", { value: "" }, "Assign to chapter…"), ...A.chapters.map((c) => h("option", { value: c }, c)))));
+      }
+    }
+  };
+  const renderBackups = () => {
+    body.replaceChildren(h("div", { class: "row" }, h("span", { class: "muted" }, `Newest ${S.config.backupKeep} kept, plus pinned ones.`), h("span", { class: "spacer" }), btn("Open backups folder", () => api.open(A.backupsDir))));
+    const t = h("table", {}, h("tr", {}, h("th", {}, "Zip"), h("th", {}, "Size"), h("th", {})));
+    for (const [name, size, pinned] of A.backups) {
+      t.append(h("tr", {}, h("td", {}, name, pinned ? h("span", { class: "badge" }, "pinned") : null), h("td", {}, `${(size / 1048576).toFixed(1)} MB`),
+        h("td", {}, h("div", { class: "row" },
+          btn(pinned ? "Unpin" : "Pin", async () => { await api.pinBackup(playerId, name, !pinned); await openArchive(playerId, "backups"); }),
+          btn("Restore whole folder", async () => {
+            if (!confirm(`Replace ${A.player.name}'s saves folder with ${name}? The current folder is zipped and archived first, then moved to _to_delete.`)) return;
+            const r = await api.restoreBackup(playerId, name, confirmName());
+            await openArchive(playerId, "backups");
+            return r;
+          })))));
+    }
+    body.append(t);
+  };
+  const renderSlots = () => {
+    body.replaceChildren(h("div", { class: "row" }, h("span", { class: "muted small" }, A.savesDir), h("span", { class: "spacer" }), btn("Open saves folder", () => api.open(A.savesDir))));
+    const t = h("table", {}, h("tr", {}, ...["Slot", "%", "Title", "Version"].map((x) => h("th", {}, x))));
+    for (const s of A.slots) t.append(h("tr", {}, h("td", {}, s.name), h("td", {}, pct(s.info?.percent)), h("td", {}, s.info?.title ?? "?"), h("td", {}, `v${s.version}`)));
+    body.append(t);
+  };
+  modal(h("div", { class: "row modal-head" }, h("h2", {}, `${A.player.name}: archive`), h("span", { class: "spacer" }),
+    btn("Saves", renderSaves), btn("Backups", renderBackups), btn("Live slots", renderSlots), btn("Close", closeModal)), body);
+  if (tab === "saves") renderSaves();
+  else renderBackups();
+}
+
+// ---------- settings ----------
+function viewSettings(m: HTMLElement) {
+  if (!settingsInstall) settingsInstall = S.config.defaultInstall;
+  m.append(h("h2", {}, "Settings"));
+  const list = h("div", { class: "list" });
+  list.append(h("div", { class: "muted small" }, "Profiles (all players)"));
+  for (const p of S.profiles)
+    list.append(h("button", { class: `b ${settingsTarget?.kind === "profile" && settingsTarget.id === p.id ? "on" : ""}`, onclick: () => { settingsTarget = { kind: "profile", id: p.id }; render(); } },
+      p.name, p.id === S.config.defaultProfile ? h("span", { class: "badge" }, "default") : null));
+  list.append(btn("+ New profile", async () => {
+    const n = prompt("Profile name");
+    if (!n) return;
+    const p = await api.saveProfile({ version: 1, id: "", name: n, values: {} }, false);
+    settingsTarget = { kind: "profile", id: p.id };
+    await refresh();
+  }));
+  list.append(btn("+ From a settings.ini…", async () => {
+    const f = await pickFile(undefined, ["ini"]);
+    if (!f) return;
+    const n = prompt("Profile name", "Imported");
+    if (!n) return;
+    const p = await api.importProfile(n, f);
+    settingsTarget = { kind: "profile", id: p.id };
+    await refresh();
+  }));
+  list.append(h("div", { class: "muted small", style: "margin-top:12px" }, "Player overrides"));
+  for (const c of S.players)
+    list.append(h("button", { class: `b ${settingsTarget?.kind === "player" && settingsTarget.id === c.player.id ? "on" : ""}`, onclick: () => { settingsTarget = { kind: "player", id: c.player.id }; render(); } }, c.player.name));
+  const right = h("div");
+  m.append(h("div", { class: "split" }, list, right));
+  void renderEditor(right).catch((e) => toast(String(e), true));
+}
+
+async function renderEditor(el: HTMLElement) {
+  const instSel = h("select", { onchange: (e: Event) => { settingsInstall = (e.target as HTMLSelectElement).value; render(); } },
+    ...S.config.installs.map((i) => h("option", { value: i.id, selected: i.id === settingsInstall }, i.name)));
+  if (!S.config.installs.length) {
+    el.append(h("p", { class: "warn" }, "Add an install first (Installs): each layer version describes its own settings."));
+    return;
+  }
+  el.append(h("div", { class: "row" }, h("span", { class: "muted" }, "Keys and descriptions from"), instSel,
+    btn("Read schema from a settings.ini…", async () => {
+      const f = await pickFile(undefined, ["ini"]);
+      if (!f) return;
+      const n = await api.setSchemaSource(settingsInstall, f);
+      render();
+      return `${n} keys read.`;
+    })));
+  if (!settingsTarget) {
+    el.append(h("p", { class: "muted" }, "Pick a profile or a player."));
+    return;
+  }
+  const schema: Schema | null = settingsInstall ? await api.schema(settingsInstall) : null;
+  if (!schema) {
+    el.append(h("p", { class: "warn" }, "No settings schema for this install yet. Point to a settings.ini this layer version wrote (button above), or play once: the launcher reads the file the layer writes."));
+    return;
+  }
+  const inst = S.config.installs.find((i) => i.id === settingsInstall);
+  const envSet = new Set((inst?.extraEnv ?? []).map((l) => l.split("=")[0].trim()));
+  const target = settingsTarget;
+  const player = target.kind === "player" ? S.players.find((c) => c.player.id === target.id)?.player : undefined;
+  const profileId = target.kind === "profile" ? target.id : player?.profile || S.config.defaultProfile;
+  const profile: Profile | undefined = S.profiles.find((p) => p.id === profileId);
+  if (target.kind === "profile" ? !profile : !player) {
+    el.append(h("p", { class: "muted" }, "Not found."));
+    return;
+  }
+  const values: Record<string, string> = target.kind === "profile" ? { ...(profile?.values ?? {}) } : { ...(player?.overrides ?? {}) };
+  const save = async () => {
+    if (target.kind === "profile" && profile) await api.saveProfile({ ...profile, values }, false);
+    else if (player) await api.updatePlayer({ ...player, overrides: values });
+    await refresh();
+  };
+  const rows: [KeyInfo, HTMLElement][] = [];
+  const filter = () => {
+    const q = settingsSearch.toLowerCase();
+    for (const [k, r] of rows) r.style.display = !q || `${k.key} ${k.label} ${k.description}`.toLowerCase().includes(q) ? "" : "none";
+  };
+  el.append(h("div", { class: "row", style: "margin:10px 0" },
+    h("h3", { style: "margin:0" }, target.kind === "profile" ? `Profile: ${profile?.name}` : `${player?.name}: overrides${profile ? ` on ${profile.name}` : " (no profile chosen)"}`),
+    h("span", { class: "spacer" }),
+    h("input", { placeholder: "Search", value: settingsSearch, oninput: (e: Event) => { settingsSearch = (e.target as HTMLInputElement).value; filter(); } }),
+    target.kind === "profile" && profile ? btn("Make default", async () => { await api.saveProfile(profile, true); await refresh(); }) : null,
+    target.kind === "profile" && profile ? btn("Rename", async () => { const n = prompt("Name", profile.name); if (n) { await api.saveProfile({ ...profile, name: n, values }, false); await refresh(); } }) : null,
+    target.kind === "profile" && profile ? btn("Delete", async () => { if (confirm(`Delete profile ${profile.name}? (moved to _to_delete)`)) { await api.deleteProfile(profile.id); settingsTarget = null; await refresh(); } }, "b danger") : null));
+  for (const section of schema.sections) {
+    el.append(h("h3", {}, `[${section}]`));
+    for (const k of schema.keys.filter((x) => x.section === section)) {
+      const own = values[k.key];
+      const fromProfile = profile?.values[k.key];
+      const shown = own ?? (target.kind === "player" ? fromProfile : undefined) ?? "default";
+      const source = own !== undefined ? (target.kind === "player" ? "override" : "profile") : target.kind === "player" && fromProfile !== undefined ? "profile" : "layer default";
+      const envWins = !!k.env && envSet.has(k.env);
+      const set = (v: string) => {
+        if (v === "default" && target.kind === "profile") delete values[k.key];
+        else values[k.key] = v;
+        void run(save);
+      };
+      const input = k.values.length
+        ? h("select", { disabled: envWins, onchange: (e: Event) => set((e.target as HTMLSelectElement).value) }, ...k.values.map((v) => h("option", { value: v, selected: v === shown }, v)))
+        : h("input", { value: shown, title: k.valuesText, disabled: envWins, onchange: (e: Event) => set((e.target as HTMLInputElement).value) });
+      const row = h("div", { class: "key" },
+        h("div", {}, h("b", {}, k.label), h("span", { class: "muted small" }, `  ${k.key}`), h("div", { class: "desc" }, k.description),
+          h("div", { class: "desc" }, k.takesEffect, k.env ? ` · ${k.env} wins` : "", !k.values.length && k.valuesText ? ` · ${k.valuesText}` : "")),
+        h("div", {}, input,
+          h("div", { class: `src ${source === "override" ? "override" : source === "profile" ? "profile" : ""}` }, envWins ? "set by the install (environment wins)" : source),
+          target.kind === "player" && own !== undefined ? btn("Clear override", () => { delete values[k.key]; return save(); }) : null));
+      rows.push([k, row]);
+      el.append(row);
+    }
+  }
+  const unknown = Object.keys(values).filter((k) => !schema.keys.some((x) => x.key === k));
+  if (unknown.length) {
+    el.append(h("h3", {}, `Not used by ${inst?.name}`));
+    for (const k of unknown) el.append(h("div", { class: "key unused" }, h("div", {}, h("b", {}, k)), h("div", {}, values[k], btn("Remove", () => { delete values[k]; return save(); }))));
+  }
+  filter();
+  // The editor is filled after an await: put the scroll position back once it is there.
+  const main = document.querySelector("main");
+  if (main && restoreScroll !== null) main.scrollTop = restoreScroll;
+}
+
+// ---------- installs ----------
+const blankInstall = (): Install => ({ id: "", name: "", kind: S.kinds.includes("vodka") ? "vodka" : S.kinds[0] ?? "", exe: "", cacheDir: "", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [] });
+
+function viewInstalls(m: HTMLElement) {
+  m.append(h("div", { class: "row" }, h("h2", {}, "Installs"), h("span", { class: "spacer" }),
+    btn("Find installs next to the launcher", async () => {
+      const found = await api.findInstalls();
+      if (!found.length) return "Nothing new found beside the launcher's folder.";
+      modal(h("h2", {}, "Found"), h("p", { class: "muted" }, "Pick one to fill the form; check the cache folder before saving."),
+        ...found.map((f) => h("div", { class: "row" }, h("span", {}, `${f.name} (${f.kind})`), h("span", { class: "muted small" }, f.exe), h("span", { class: "spacer" }),
+          btn("Use", () => { editingInstall = f; closeModal(); render(); }))));
+    }),
+    btn("Add", () => { editingInstall = blankInstall(); render(); })));
+  const t = h("table", {}, h("tr", {}, ...["Name", "Kind", "Cache", "Status", ""].map((x) => h("th", {}, x))));
+  for (const v of S.installs) {
+    const i = v.install;
+    t.append(h("tr", {}, h("td", {}, i.name, i.id === S.config.defaultInstall ? h("span", { class: "badge" }, "default") : null),
+      h("td", {}, i.kind), h("td", { class: "small" }, i.cacheDir, v.sharesCacheWith.length ? h("div", { class: "muted" }, `shared with ${v.sharesCacheWith.join(", ")}`) : null),
+      h("td", { class: "small" }, v.problems.length ? h("span", { class: "bad" }, v.problems.join(" ")) : h("span", { class: "ok" }, "OK"), v.hasSchema ? null : h("div", { class: "muted" }, "no settings schema yet")),
+      h("td", {}, h("div", { class: "row" },
+        btn("Edit", () => { editingInstall = { ...i, extraEnv: [...i.extraEnv] }; render(); }),
+        btn("Duplicate", () => { editingInstall = { ...i, id: "", name: `${i.name} copy`, extraEnv: [...i.extraEnv] }; render(); }),
+        btn("Folder", () => api.open(i.exe)),
+        btn("Remove", async () => { if (confirm(`Remove ${i.name} from the list? Its files stay.`)) { await api.removeInstall(i.id); await refresh(); } }, "b danger")))));
+  }
+  if (!S.installs.length) t.append(h("tr", {}, h("td", { colspan: "5", class: "muted" }, "No installs yet. Use Find installs or Add.")));
+  m.append(t);
+  if (editingInstall) m.append(installForm(editingInstall));
+}
+
+function installForm(d: Install) {
+  const path = (k: "exe" | "cacheDir" | "shaderReplace" | "dlssPath" | "streamlineDir" | "sdlPath", file = false) =>
+    pathInput(d[k], (v) => (d[k] = v), file, file ? ["exe"] : undefined);
+  const name = h("input", { value: d.name, oninput: (e: Event) => (d.name = (e.target as HTMLInputElement).value) });
+  const kind = h("select", { onchange: (e: Event) => (d.kind = (e.target as HTMLSelectElement).value) }, ...S.kinds.map((k) => h("option", { value: k, selected: k === d.kind }, k)));
+  const consoleSel = h("select", { onchange: (e: Event) => (d.console = (e.target as HTMLSelectElement).value) },
+    ...[["", "Layer default"], ["series-x", "Series X"], ["series-s", "Series S"]].map(([v, l]) => h("option", { value: v, selected: v === d.console }, l)));
+  const env = h("textarea", { oninput: (e: Event) => (d.extraEnv = (e.target as HTMLTextAreaElement).value.split(/\r?\n/)) }, d.extraEnv.join("\n"));
+  const mk = h("input", { type: "checkbox" }) as HTMLInputElement;
+  return h("div", { class: "panel" }, h("h3", { style: "margin-top:0" }, d.id ? `Edit ${d.name}` : "New install"),
+    field("Name", name), field("Kind", kind), field("Executable", ...path("exe", true)), field("Cache folder", ...path("cacheDir")),
+    field("Shader replace", ...path("shaderReplace")), field("DLSS folder", ...path("dlssPath")), field("Streamline folder", ...path("streamlineDir")), field("SDL folder", ...path("sdlPath")),
+    field("Console", consoleSel), field("Extra environment (NAME=value per line)", env), field("Make default", mk),
+    h("p", { class: "muted small" }, "Changing a LARP_* value changes the warm-cache identity: the next start loads from the cache instead of starting warm."),
+    h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Cancel", () => { editingInstall = null; render(); }),
+      btn("Save", async () => { await api.saveInstall(d, mk.checked); editingInstall = null; await refresh(); }, "b primary")));
+}
+
+// ---------- paths & import ----------
+function viewPaths(m: HTMLElement) {
+  const c = { gameDir: S.config.gameDir, gameExeName: S.config.gameExeName, playersRoot: S.config.playersRoot, backupKeep: S.config.backupKeep, saveManagerDir: S.config.saveManagerDir, theme: S.config.theme };
+  const keep = h("input", { type: "number", min: "1", value: c.backupKeep, oninput: (e: Event) => (c.backupKeep = Number((e.target as HTMLInputElement).value)) });
+  const exeName = h("input", { value: c.gameExeName, oninput: (e: Event) => (c.gameExeName = (e.target as HTMLInputElement).value) });
+  const theme = h("select", { onchange: (e: Event) => (c.theme = (e.target as HTMLSelectElement).value) }, ...["dark", "light"].map((t) => h("option", { value: t, selected: t === c.theme }, t)));
+  m.append(h("h2", {}, "Paths & import"),
+    h("div", { class: "panel" },
+      field("Game folder", ...pathInput(c.gameDir, (v) => (c.gameDir = v))), field("Game exe name", exeName),
+      field("Players folder", ...pathInput(c.playersRoot, (v) => (c.playersRoot = v))), field("Backups kept per player", keep),
+      field("Save-manager folder (import)", ...pathInput(c.saveManagerDir, (v) => (c.saveManagerDir = v))), field("Theme", theme),
+      h("p", { class: "muted small" }, `Launcher data: ${S.root} ${S.portable ? "(portable: paths inside the launcher folder are kept relative)" : "(not portable: put portable.flag beside the exe to keep everything there)"}`),
+      h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Save", async () => { await api.savePaths(c); await refresh(); return "Saved."; }, "b primary"))));
+  const cur = current();
+  m.append(h("h3", {}, `Import into ${cur ? cur.player.name : "(pick a player first)"}`));
+  if (!cur) return;
+  const id = cur.player.id;
+  m.append(h("div", { class: "panel" },
+    h("p", {}, "Saves folder: copies (never moves) a ...\\7952987A\\saves folder into this player. A junction is followed. The player's current saves are zipped, archived and moved to _to_delete first."),
+    h("div", { class: "row" },
+      btn("larp's default folder", async () => {
+        const f = await api.defaultSavesFolder();
+        if (!confirm(`Copy ${f} into ${cur.player.name}?`)) return;
+        const r = await api.importSaves(id, f);
+        await refresh();
+        return r;
+      }),
+      btn("Choose a saves folder…", async () => {
+        const f = await pickFolder();
+        if (!f) return;
+        const r = await api.importSaves(id, f);
+        await refresh();
+        return r;
+      })),
+    h("p", {}, "Save-manager library: copies saves.ps1's library entries (same hashes, so nothing is archived twice). saves.ps1 keeps working."),
+    h("div", { class: "row" }, btn("Import library", async () => {
+      const base = S.config.saveManagerDir || (await pickFolder());
+      if (!base) return;
+      const trimmed = base.replace(/[\\/]+$/, "");
+      const lib = /[\\/]library$/i.test(trimmed) ? trimmed : `${trimmed}\\library`;
+      const r = await api.importLibrary(id, lib);
+      await refresh();
+      return r;
+    }))));
+}
+
+// ---------- tools ----------
+function viewTools(m: HTMLElement) {
+  const cur = current();
+  const inst = installOf(cur?.player);
+  m.append(h("h2", {}, "Tools"), h("p", { class: "muted" }, `Install: ${inst?.name ?? "none"} · Player: ${cur?.player.name ?? "none"}. One layer process at a time; nothing while the game runs.`));
+  const go = (t: string) => () => startRun(() => api.tool(t, cur?.player.id));
+  const dis = !!S.running || !inst || !cur;
+  m.append(h("div", { class: "panel" },
+    h("div", { class: "row" }, btn("Warm / preload pipelines", go("preload"), "b", { disabled: dis }), h("span", { class: "muted small" }, "larp exits by itself; VODKA is closed 60 s after its completion line.")),
+    h("div", { class: "row", style: "margin-top:8px" }, btn("Translate shaders", go("translate"), "b", { disabled: dis || inst?.kind !== "vodka" }), h("span", { class: "muted small" }, "VODKA: prepare-shaders <game dir> --pipelines")),
+    h("div", { class: "row", style: "margin-top:8px" }, btn("Show active paths", go("config"), "b", { disabled: dis })),
+    h("div", { class: "row", style: "margin-top:8px" },
+      btn("Open data folder", () => cur && api.open(cur.dataDir), "b", { disabled: !cur }),
+      btn("Open cache folder", () => inst && api.open(inst.cacheDir), "b", { disabled: !inst }),
+      btn("Open launcher logs", () => api.open(`${S.root}\\logs`))),
+    h("p", { class: "muted small" }, "Not in this build yet: NVIDIA shader heap (elevated), Full first-time prepare, Bundle logs.")));
+}
+
+// ---------- troubleshooting ----------
+function viewTrouble(m: HTMLElement) {
+  m.append(h("h2", {}, "Troubleshooting"));
+  const q = h("input", { placeholder: "Search code, text…" }) as HTMLInputElement;
+  const list = h("div");
+  m.append(q, list);
+  void api.errorDb().then((db) => {
+    const draw = () => list.replaceChildren(...db.entries.filter((e) => !q.value || JSON.stringify(e).toLowerCase().includes(q.value.toLowerCase())).map(errorPanel));
+    q.oninput = draw;
+    draw();
+  });
+}
+function errorPanel(e: { title: string; codes: (number | string)[]; causes: string[]; steps: string[]; source: string }) {
+  return h("div", { class: "panel" }, h("h3", { style: "margin-top:0" }, e.title), h("div", { class: "muted small" }, e.codes.join(" / ")),
+    ...e.causes.map((c) => h("p", {}, c)), h("ol", {}, ...e.steps.map((s) => h("li", {}, s))),
+    h("div", { class: "muted small" }, `Source: ${e.source}. Bundle logs and run them through sanitize-evidence.ps1 before posting.`));
+}
+
+// ---------- running ----------
+function viewRunning(m: HTMLElement) {
+  const r = S.running;
+  if (!r && lastRun) {
+    m.append(h("h2", {}, "Last run"), endedPanel(lastRun), h("pre", { class: "log" }, logLines.slice(-400).join("\n")));
+    return;
+  }
+  if (!r) {
+    m.append(h("p", { class: "muted" }, "Nothing running."));
+    return;
+  }
+  const p = progress;
+  const total = p?.total ?? p?.queued ?? null;
+  const left = p?.left ?? (p?.total != null && p.done != null ? p.total - p.done : null);
+  const frac = total && left !== null ? Math.max(0, Math.min(1, 1 - left / total)) : null;
+  m.append(h("h2", {}, `${r.mode}: ${r.installName}`),
+    h("p", { class: "muted small" }, r.command),
+    h("div", { class: "panel" },
+      h("div", { class: "row" }, h("span", {}, `Elapsed ${mins(p?.elapsedSecs ?? 0)}`),
+        left !== null ? h("span", {}, `· ${left} pipelines left`) : null,
+        p?.rate ? h("span", { class: "muted" }, `· ${p.rate.toFixed(0)}/min`) : null,
+        p?.etaSecs ? h("span", {}, `· ETA ${mins(p.etaSecs)}`) : null,
+        p?.complete ? h("span", { class: "ok" }, "· all queued pipelines made") : null,
+        h("span", { class: "spacer" }),
+        btn("Stop", async () => { await api.stop(false); return "Asked the game to close. If it is still running in 45 s, use Force stop."; }),
+        btn("Force stop", async () => { if (confirm("Terminate the layer now? Work already finished stays in the cache.")) await api.stop(true); }, "b danger")),
+      frac !== null ? h("div", { class: "bar", style: "margin-top:8px" }, h("div", { style: `width:${(frac * 100).toFixed(1)}%` })) : null,
+      r.mode !== "play" ? h("p", { class: "muted small" }, "The first minutes are slow (the largest compute and ray-tracing pipelines come first), so an early ETA is pessimistic. Do not use the game window a warm-up opens.") : null),
+    h("pre", { class: "log", id: "log" }, logLines.slice(-400).join("\n")));
+  setTimeout(() => {
+    const el = document.getElementById("log");
+    if (el) el.scrollTop = el.scrollHeight;
+  });
+}
+
+function endedPanel(e: RunEnded) {
+  const player = S.players.find((c) => c.player.id === e.playerId)?.player;
+  const panel = h("div", {},
+    h("div", { class: "panel" }, h("p", {}, e.summary), h("p", { class: "muted small" }, `Exit code ${e.code ?? "?"}`), btn("Open log", () => api.open(e.log))),
+    ...e.errors.map(errorPanel));
+  if (e.settingsChanges.length && player) {
+    const box = h("div", { class: "panel" }, h("h3", { style: "margin-top:0" }, "Settings changed in game"));
+    for (const c of e.settingsChanges) {
+      const row = h("div", { class: "row" }, h("b", {}, c.key), h("span", { class: "muted" }, `${c.before ?? "(none)"} → ${c.after ?? "(none)"}`), h("span", { class: "spacer" }));
+      const done = (label: string) => row.replaceChildren(h("span", { class: "ok" }, `${c.key}: ${label}`));
+      row.append(
+        btn("Keep for this player", async () => { await api.resolveSetting(player.id, c.key, c.after, "keep"); done("kept for the player"); }),
+        btn("Save to profile", async () => { await api.resolveSetting(player.id, c.key, c.after, "profile"); done("saved to the profile"); }),
+        btn("Discard", async () => { await api.resolveSetting(player.id, c.key, c.after, "discard"); done("discarded"); }));
+      box.append(row);
+    }
+    panel.append(box);
+  }
+  return panel;
+}
+
+// ---------- events ----------
+void listen<string>("run-line", (ev) => {
+  logLines.push(ev.payload);
+  if (logLines.length > 4000) logLines.splice(0, 1000);
+  const el = document.getElementById("log");
+  if (el) {
+    el.textContent += (el.textContent ? "\n" : "") + ev.payload;
+    el.scrollTop = el.scrollHeight;
+  }
+});
+void listen<Progress>("run-progress", (ev) => {
+  progress = ev.payload;
+  if (view === "running" && S?.running) render();
+});
+void listen<RunEnded>("run-ended", async (ev) => {
+  lastRun = ev.payload;
+  progress = null;
+  await refresh();
+  if (lastRun.mode === "play" || lastRun.errors.length || lastRun.settingsChanges.length) {
+    view = "running";
+    render();
+  }
+  toast(lastRun.summary, (lastRun.code ?? 0) !== 0);
+});
+
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+
+void refresh().catch((e) => toast(String(e), true));

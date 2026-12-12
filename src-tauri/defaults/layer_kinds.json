@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "kinds": {
+    "vodka": {
+      "label": "VODKA",
+      "processName": "vodka",
+      "play": ["run", "{gameExe}", "--execute", "{consoleArgs}"],
+      "preload": { "mode": "watch-log", "doneLine": "pipelines: every queued one is made", "settleSeconds": 60 },
+      "translate": ["prepare-shaders", "{gameDir}", "--pipelines"],
+      "nvProfile": ["nvprofile"],
+      "bindingsEnv": "LARP_MNK_BINDINGS",
+      "bindingsFile": "bindings.ini",
+      "progress": [
+        { "pattern": "PROGRESS (\\d+)/(\\d+)", "fields": ["done", "total"] },
+        { "pattern": "\\((\\d+) being made\\)", "fields": ["left"] },
+        { "pattern": "queued listed=(\\d+) queued=(\\d+)", "fields": ["listed", "queued"] },
+        { "pattern": "pipelines: every queued one is made", "fields": ["complete"] }
+      ]
+    },
+    "larp": {
+      "label": "larp",
+      "processName": "larp",
+      "play": ["run", "{gameExe}", "--execute", "{consoleArgs}"],
+      "preload": { "mode": "env-exit", "env": { "LARP_PRELOAD": "1", "LARP_PRELOAD_THREADS": "max" }, "doneLine": "pipelines: preload done" },
+      "nvProfile": ["nv-profile", "--mb", "{heapMb}", "--exe", "{otherExes}"],
+      "progress": [
+        { "pattern": "\\((\\d+) being made\\)", "fields": ["left"] },
+        { "pattern": "queued listed=(\\d+) queued=(\\d+)", "fields": ["listed", "queued"] },
+        { "pattern": "pipelines: preload done", "fields": ["complete"] }
+      ]
+    }
+  }
+}

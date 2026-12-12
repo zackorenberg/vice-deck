@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "_note": "Chapters in story order; each title matches a save's mission name (case, apostrophe style and spacing ignored), or use {\"regex\": \"...\"}. The list's [Spoiler] missions are left out, so those saves fall into the percentage bands until assigned. Source: Zac's mission list, 2026-12-12.",
+  "chapters": [
+    {
+      "name": "Chapter 1: Just Like Paradise",
+      "titles": [
+        "Prologue",
+        "Gone Fishing",
+        "Gear Up",
+        "Just A Scratch",
+        "Lab Fees",
+        "Unwanted Attention",
+        "Pipework",
+        "Hey Arnold!",
+        "Island Dreams",
+        "Feng Shui",
+        "Coming Home",
+        "Buck Me",
+        "Clean Up After Donnie",
+        "Down to Earth",
+        "Clear Skies",
+        "Day Release",
+        "Swamped",
+        "Recalibration",
+        "Tourist Trap",
+        "Home Sweet Home",
+        "Discharge Time"
+      ]
+    },
+    {
+      "name": "Chapter 2: Paradise Lost",
+      "titles": [
+        "What's in the Bag?",
+        "Ambulance Chaser",
+        "Just Moved In",
+        "Girls' Trip",
+        "Moses",
+        "Daily Driver",
+        "Slam Dunk",
+        "Breakfast Run",
+        "Coffee Break",
+        "Afternoon Delight",
+        "Checking Out"
+      ]
+    },
+    {
+      "name": "Chapter 3: TADM, Welcome to Vice City",
+      "titles": [
+        "Welcome to Vice City",
+        "Dealer's Choice",
+        "Meet the Heders",
+        "Dubious Provenance",
+        "Mami Knows Best",
+        "South Leonida Estate",
+        "Tyrone",
+        "Here, Kitty Kitty",
+        "Car Services",
+        "Top Billing",
+        "Boobie Time",
+        "First Impressions",
+        "Caught Slipping",
+        "Crosstown Traffic",
+        "Credit Check",
+        "Steal the Zorruso for Randy",
+        "Sinfrontera National Bank",
+        "Security Expert",
+        "Ride or Die",
+        "Company Property",
+        "The Missing Link",
+        "Safe Word",
+        "Cooties",
+        "Bricked Up",
+        "Hidden Charges",
+        "The Cartel Heist"
+      ]
+    },
+    {
+      "name": "Chapter 4: Vice City, Baby",
+      "titles": [
+        "Ocean Beach",
+        "Another Life",
+        "Company Cars",
+        "Lawyer Up",
+        "Party Hard",
+        "Heavy Lifting",
+        "Photo/Shoot",
+        "Making Gainz",
+        "Watch It",
+        "Cash Injections",
+        "Amateur Hour",
+        "Dirty Work",
+        "Too Much Baggage",
+        "Adventures in Babysitting",
+        "Fresh Evidence",
+        "Power Play",
+        "Child's Play",
+        "Headliners",
+        "Close Surveillance",
+        "Delivery Method",
+        "Team Building",
+        "Fully Catered",
+        "VCIA Takedown",
+        "Sunset"
+      ]
+    },
+    {
+      "name": "Chapter 5: Top of the World, Ma",
+      "titles": [
+        "Bird in the Hand",
+        "Taking Liberties",
+        "VC Baby",
+        "Doggie Bag",
+        "Operation Savage Glory",
+        "Protective Custody"
+      ]
+    }
+  ],
+  "bands": [
+    {
+      "label": "0-20 %",
+      "from": 0,
+      "to": 20
+    },
+    {
+      "label": "20-28 %",
+      "from": 20,
+      "to": 28
+    },
+    {
+      "label": "28-40 %",
+      "from": 28,
+      "to": 40
+    },
+    {
+      "label": "40-60 %",
+      "from": 40,
+      "to": 60
+    },
+    {
+      "label": "60-80 %",
+      "from": 60,
+      "to": 80
+    },
+    {
+      "label": "80-100 %",
+      "from": 80,
+      "to": 100.01
+    }
+  ],
+  "autosave": [
+    {
+      "by": "title",
+      "pattern": "^\\(Autosave\\)"
+    }
+  ]
+}

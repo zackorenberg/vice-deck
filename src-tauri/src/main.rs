@@ -1,0 +1,1020 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! Playthrough Launcher: players, settings profiles and save archives for larp-family layers.
+
+mod chapters;
+mod errors;
+mod ini;
+mod kinds;
+mod model;
+mod procs;
+mod run;
+mod saves;
+mod settings;
+mod store;
+mod util;
+
+use anyhow::{Result, bail};
+use chapters::Chapters;
+use model::{Player, PlayerPaths, Profile};
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use store::{Config, Install, Root};
+use tauri::State;
+
+pub struct AppState {
+    pub root: Root,
+    pub cfg: Mutex<Config>,
+    pub kinds: Mutex<kinds::Kinds>,
+    pub errors: Mutex<errors::ErrorDb>,
+    pub run: Mutex<Option<run::RunInfo>>,
+    /// Held during any save operation (backup, archive, restore, import).
+    pub busy: Mutex<()>,
+}
+
+type S<'a> = State<'a, Arc<AppState>>;
+type R<T> = std::result::Result<T, String>;
+
+fn e<T>(r: Result<T>) -> R<T> {
+    r.map_err(|e| format!("{e:#}"))
+}
+
+pub fn log(root: &Root, msg: &str) {
+    let p = root.root.join("logs").join("launcher.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(p)
+    {
+        let _ = writeln!(f, "{} {msg}", util::now_iso());
+    }
+}
+
+fn chapters_path(st: &AppState) -> PathBuf {
+    st.root.root.join("chapters.json")
+}
+
+fn load_chapters(st: &AppState) -> Chapters {
+    Chapters::load(&chapters_path(st)).unwrap_or_else(|_| {
+        serde_json::from_str(include_str!("../defaults/chapters.json")).unwrap()
+    })
+}
+
+fn players_root(st: &AppState) -> PathBuf {
+    st.cfg.lock().unwrap().players_root(&st.root)
+}
+
+/// Refuse save work while any layer runs or another save operation is going on.
+fn assert_quiet(st: &AppState) -> Result<()> {
+    if st.run.lock().unwrap().is_some() {
+        bail!("A layer is running from the launcher. Close the game first.");
+    }
+    let running = procs::running_layers(&st.kinds.lock().unwrap().process_names());
+    if !running.is_empty() {
+        bail!(
+            "{} is running. Close the game first: it keeps the save slots open.",
+            running.join(", ")
+        );
+    }
+    Ok(())
+}
+
+/// Spec 8.1: zip the player's saves folder, then archive new saves. Returns (zip, archived count).
+pub fn post_run_saves(
+    st: &AppState,
+    cfg: &Config,
+    player_id: &str,
+    install: Option<&str>,
+) -> Result<(Option<PathBuf>, usize)> {
+    let _g = st.busy.lock().unwrap();
+    let pr = cfg.players_root(&st.root);
+    let p = model::load_player(&pr, player_id)?;
+    let pp = PlayerPaths::new(&pr, player_id);
+    let zip = saves::backup(
+        &pp.saves(),
+        &pp.backups(),
+        cfg.backup_keep.max(1),
+        &p.pinned_backups,
+    )?;
+    let added = saves::archive(&pp.saves(), &pp.library(), install)?;
+    Ok((zip, added.len()))
+}
+
+// ---------- state ----------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlayerCard {
+    player: Player,
+    percent: Option<f64>,
+    mission: Option<String>,
+    chapter: Option<String>,
+    saves: usize,
+    data_dir: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstallView {
+    install: Install,
+    problems: Vec<String>,
+    shares_cache_with: Vec<String>,
+    has_schema: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppView {
+    root: String,
+    exe_dir: String,
+    portable: bool,
+    config: Config,
+    players: Vec<PlayerCard>,
+    profiles: Vec<Profile>,
+    installs: Vec<InstallView>,
+    kinds: Vec<String>,
+    running: Option<run::RunInfo>,
+    running_layers: Vec<String>,
+    game_exe_found: bool,
+}
+
+#[tauri::command]
+fn get_state(st: S) -> R<AppView> {
+    let cfg = st.cfg.lock().unwrap().clone();
+    let pr = cfg.players_root(&st.root);
+    let ch = load_chapters(&st);
+    let players = model::list_players(&pr)
+        .into_iter()
+        .map(|p| {
+            let pp = PlayerPaths::new(&pr, &p.id);
+            let lib = saves::library_entries(&pp.library());
+            let last = lib
+                .iter()
+                .find(|e| e.info.autosave != Some(true))
+                .or(lib.first());
+            let mission = last.and_then(|e| e.info.mission.clone());
+            let percent = last.and_then(|e| e.info.percent);
+            let chapter = mission.as_ref().map(|m| ch.place(m, percent).group);
+            PlayerCard {
+                saves: lib.len(),
+                data_dir: pp.data().display().to_string(),
+                player: p,
+                percent,
+                mission,
+                chapter,
+            }
+        })
+        .collect();
+    let kinds = st.kinds.lock().unwrap().clone();
+    let installs = cfg
+        .installs
+        .iter()
+        .map(|i| {
+            let cache = st.root.resolve(&i.cache_dir);
+            InstallView {
+                problems: run::validate_install(&st.root, &kinds, i),
+                shares_cache_with: cfg
+                    .installs
+                    .iter()
+                    .filter(|o| {
+                        o.id != i.id
+                            && !i.cache_dir.is_empty()
+                            && st.root.resolve(&o.cache_dir) == cache
+                    })
+                    .map(|o| o.name.clone())
+                    .collect(),
+                has_schema: settings::schema_path(&st.root, &i.id).exists(),
+                install: i.clone(),
+            }
+        })
+        .collect();
+    Ok(AppView {
+        root: st.root.root.display().to_string(),
+        exe_dir: st.root.exe_dir.display().to_string(),
+        portable: st.root.portable,
+        game_exe_found: !cfg.game_dir.is_empty()
+            && st
+                .root
+                .resolve(&cfg.game_dir)
+                .join(&cfg.game_exe_name)
+                .is_file(),
+        players,
+        profiles: model::list_profiles(&st.root),
+        installs,
+        kinds: kinds.kinds.keys().cloned().collect(),
+        running: st.run.lock().unwrap().clone(),
+        running_layers: procs::running_layers(&kinds.process_names()),
+        config: cfg,
+    })
+}
+
+#[tauri::command]
+fn save_paths(
+    st: S,
+    game_dir: String,
+    game_exe_name: String,
+    players_root: String,
+    backup_keep: usize,
+    save_manager_dir: String,
+    theme: String,
+) -> R<()> {
+    let mut cfg = st.cfg.lock().unwrap();
+    cfg.game_dir = st.root.store(&game_dir);
+    cfg.game_exe_name = if game_exe_name.trim().is_empty() {
+        "game_scarlett_master.exe".into()
+    } else {
+        game_exe_name.trim().into()
+    };
+    cfg.players_root = st.root.store(&players_root);
+    cfg.backup_keep = backup_keep.max(1);
+    cfg.save_manager_dir = st.root.store(&save_manager_dir);
+    cfg.theme = theme;
+    e(cfg.save(&st.root))
+}
+
+#[tauri::command]
+fn save_install(st: S, mut install: Install, make_default: bool) -> R<Install> {
+    for f in [
+        &mut install.exe,
+        &mut install.cache_dir,
+        &mut install.shader_replace,
+        &mut install.dlss_path,
+        &mut install.streamline_dir,
+        &mut install.sdl_path,
+    ] {
+        *f = st.root.store(f);
+    }
+    install.extra_env.retain(|l| !l.trim().is_empty());
+    let problems = run::validate_install(&st.root, &st.kinds.lock().unwrap(), &install);
+    if !problems.is_empty() {
+        return Err(problems.join("\n"));
+    }
+    let mut cfg = st.cfg.lock().unwrap();
+    if install.id.is_empty() {
+        let base = util::slugify(&install.name);
+        let mut id = base.clone();
+        let mut n = 2;
+        while cfg.installs.iter().any(|i| i.id == id) {
+            id = format!("{base}-{n}");
+            n += 1;
+        }
+        install.id = id;
+    }
+    match cfg.installs.iter_mut().find(|i| i.id == install.id) {
+        Some(i) => *i = install.clone(),
+        None => cfg.installs.push(install.clone()),
+    }
+    if make_default || cfg.default_install.is_empty() {
+        cfg.default_install = install.id.clone();
+    }
+    e(cfg.save(&st.root))?;
+    Ok(install)
+}
+
+#[tauri::command]
+fn remove_install(st: S, id: String) -> R<()> {
+    let mut cfg = st.cfg.lock().unwrap();
+    cfg.installs.retain(|i| i.id != id);
+    if cfg.default_install == id {
+        cfg.default_install = cfg
+            .installs
+            .first()
+            .map(|i| i.id.clone())
+            .unwrap_or_default();
+    }
+    e(cfg.save(&st.root))
+}
+
+#[tauri::command]
+fn set_default_install(st: S, id: String) -> R<()> {
+    let mut cfg = st.cfg.lock().unwrap();
+    cfg.default_install = id;
+    e(cfg.save(&st.root))
+}
+
+/// Installs found beside the launcher's folder (or in `folder`): `<name>\target\release\{larp,vodka}.exe`
+/// or `<name>\{larp,vodka}.exe`, with `<name>-cache` as the cache when it exists.
+#[tauri::command]
+fn find_installs(st: S, folder: Option<String>) -> R<Vec<Install>> {
+    // The launcher may sit in a subfolder (project_launcher\release): look up to three levels up.
+    let bases: Vec<PathBuf> = match folder.filter(|f| !f.trim().is_empty()) {
+        Some(f) => vec![PathBuf::from(f)],
+        None => st
+            .root
+            .exe_dir
+            .ancestors()
+            .skip(1)
+            .take(3)
+            .map(Path::to_path_buf)
+            .collect(),
+    };
+    let known: Vec<PathBuf> = st
+        .cfg
+        .lock()
+        .unwrap()
+        .installs
+        .iter()
+        .map(|i| st.root.resolve(&i.exe))
+        .collect();
+    let mut out: Vec<Install> = vec![];
+    for base in bases {
+        let Ok(rd) = std::fs::read_dir(&base) else {
+            continue;
+        };
+        for d in rd.flatten().filter(|d| d.path().is_dir()) {
+            let name = d.file_name().to_string_lossy().into_owned();
+            for (kind, exe) in [("vodka", "vodka.exe"), ("larp", "larp.exe")] {
+                for cand in [
+                    d.path().join("target").join("release").join(exe),
+                    d.path().join(exe),
+                ] {
+                    if cand.is_file()
+                        && !known.contains(&cand)
+                        && !out.iter().any(|o| Path::new(&o.exe) == cand)
+                    {
+                        // VODKA's caches are often shared between versions: take the newest sibling <kind>-*-cache.
+                        let own = base.join(format!("{name}-cache"));
+                        let cache = if own.is_dir() { own } else { PathBuf::new() };
+                        let sr = d.path().join("target").join("shader-replace");
+                        let label = name.replace("-v", " v").replace("vodka", "VODKA");
+                        out.push(Install {
+                            name: label,
+                            kind: kind.into(),
+                            exe: cand.display().to_string(),
+                            cache_dir: cache.display().to_string(),
+                            shader_replace: if kind == "vodka" && sr.is_dir() {
+                                sr.display().to_string()
+                            } else {
+                                String::new()
+                            },
+                            ..Default::default()
+                        });
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+// ---------- players ----------
+
+#[tauri::command]
+fn create_player(st: S, name: String) -> R<Player> {
+    let cfg = st.cfg.lock().unwrap().clone();
+    let p = e(model::create_player(&st.root, &cfg, &name))?;
+    let mut c = st.cfg.lock().unwrap();
+    if c.current_player.is_empty() {
+        c.current_player = p.id.clone();
+        e(c.save(&st.root))?;
+    }
+    Ok(p)
+}
+
+#[tauri::command]
+fn update_player(st: S, player: Player) -> R<()> {
+    let pr = players_root(&st);
+    let mut cur = e(model::load_player(&pr, &player.id))?;
+    cur.name = player.name;
+    cur.color = player.color;
+    cur.profile = player.profile;
+    cur.install = player.install;
+    cur.console = player.console;
+    cur.locked = player.locked;
+    cur.overrides = player.overrides;
+    e(model::save_player(&pr, &cur))
+}
+
+#[tauri::command]
+fn select_player(st: S, id: String) -> R<()> {
+    let mut c = st.cfg.lock().unwrap();
+    c.current_player = id;
+    e(c.save(&st.root))
+}
+
+#[tauri::command]
+fn delete_player(st: S, id: String, confirm_name: String) -> R<String> {
+    e(assert_quiet(&st))?;
+    let pr = players_root(&st);
+    let p = e(model::load_player(&pr, &id))?;
+    if confirm_name.trim() != p.name {
+        return Err(format!("Type the player's name ({}) to confirm.", p.name));
+    }
+    let dest = e(util::move_to_delete(
+        &st.root.root,
+        &PlayerPaths::new(&pr, &id).dir,
+    ))?;
+    let mut c = st.cfg.lock().unwrap();
+    if c.current_player == id {
+        c.current_player.clear();
+        e(c.save(&st.root))?;
+    }
+    Ok(dest.display().to_string())
+}
+
+// ---------- profiles and settings ----------
+
+#[tauri::command]
+fn save_profile(st: S, mut profile: Profile, make_default: bool) -> R<Profile> {
+    e(model::save_profile(&st.root, &mut profile))?;
+    let mut c = st.cfg.lock().unwrap();
+    if make_default || c.default_profile.is_empty() {
+        c.default_profile = profile.id.clone();
+        e(c.save(&st.root))?;
+    }
+    Ok(profile)
+}
+
+#[tauri::command]
+fn delete_profile(st: S, id: String) -> R<()> {
+    let p = model::profiles_dir(&st.root).join(format!("{id}.json"));
+    e(util::move_to_delete(&st.root.root, &p))?;
+    let mut c = st.cfg.lock().unwrap();
+    if c.default_profile == id {
+        c.default_profile.clear();
+        e(c.save(&st.root))?;
+    }
+    Ok(())
+}
+
+/// Turn a settings.ini into a profile (values only; `default` values are left out).
+#[tauri::command]
+fn import_profile(st: S, name: String, path: String) -> R<Profile> {
+    let text = e(util::read_text(Path::new(&path)))?;
+    let values: BTreeMap<String, String> = ini::read_values(&text)
+        .into_iter()
+        .filter(|(_, v)| v != "default")
+        .collect();
+    let mut p = Profile {
+        version: 1,
+        id: String::new(),
+        name,
+        values,
+    };
+    e(model::save_profile(&st.root, &mut p))?;
+    Ok(p)
+}
+
+#[tauri::command]
+fn get_schema(st: S, install_id: String) -> R<Option<ini::Schema>> {
+    let cfg = st.cfg.lock().unwrap().clone();
+    let Some(inst) = cfg.install(&install_id) else {
+        return Ok(None);
+    };
+    Ok(settings::load(&st.root, inst).map(|mut s| {
+        s.template.clear();
+        s
+    }))
+}
+
+#[tauri::command]
+fn set_schema_source(st: S, install_id: String, path: String) -> R<usize> {
+    let cfg = st.cfg.lock().unwrap().clone();
+    let inst = cfg.install(&install_id).ok_or("No such install")?;
+    Ok(e(settings::set_source(&st.root, inst, Path::new(&path)))?
+        .keys
+        .len())
+}
+
+/// Spec 6.4 after exit: keep a changed key for the player, save it to their profile, or discard it.
+#[tauri::command]
+fn resolve_setting(
+    st: S,
+    player_id: String,
+    key: String,
+    value: Option<String>,
+    action: String,
+) -> R<()> {
+    let cfg = st.cfg.lock().unwrap().clone();
+    let pr = cfg.players_root(&st.root);
+    let mut p = e(model::load_player(&pr, &player_id))?;
+    match action.as_str() {
+        "keep" => {
+            match value {
+                Some(v) => p.overrides.insert(key, v),
+                None => p.overrides.remove(&key),
+            };
+            e(model::save_player(&pr, &p))
+        }
+        "profile" => {
+            let pid = if p.profile.is_empty() {
+                cfg.default_profile.clone()
+            } else {
+                p.profile.clone()
+            };
+            let mut prof = model::list_profiles(&st.root)
+                .into_iter()
+                .find(|x| x.id == pid)
+                .ok_or("The player has no profile to save into")?;
+            match value {
+                Some(v) if v != "default" => prof.values.insert(key.clone(), v),
+                _ => prof.values.remove(&key),
+            };
+            p.overrides.remove(&key);
+            e(model::save_profile(&st.root, &mut prof))?;
+            e(model::save_player(&pr, &p))
+        }
+        _ => Ok(()), // discard: the launcher rewrites settings.ini before the next launch
+    }
+}
+
+// ---------- launching ----------
+
+fn launch_parts(
+    st: &AppState,
+    player_id: Option<String>,
+    install_id: Option<String>,
+) -> Result<(Player, Install, kinds::Kind)> {
+    let cfg = st.cfg.lock().unwrap().clone();
+    let pid = player_id
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cfg.current_player.clone());
+    if pid.is_empty() {
+        bail!("Pick a player first.");
+    }
+    let player = model::load_player(&cfg.players_root(&st.root), &pid)?;
+    let iid = install_id
+        .filter(|s| !s.is_empty())
+        .or(Some(player.install.clone()).filter(|s| !s.is_empty()))
+        .unwrap_or(cfg.default_install.clone());
+    let Some(inst) = cfg.install(&iid).cloned() else {
+        bail!("No install selected. Add one under Installs.")
+    };
+    let Some(kind) = st.kinds.lock().unwrap().kinds.get(&inst.kind).cloned() else {
+        bail!("Unknown kind {}", inst.kind)
+    };
+    Ok((player, inst, kind))
+}
+
+#[tauri::command]
+fn play(
+    app: tauri::AppHandle,
+    st: S,
+    player_id: Option<String>,
+    install_id: Option<String>,
+) -> R<run::RunInfo> {
+    let (player, install, kind) = e(launch_parts(&st, player_id, install_id))?;
+    let cfg = st.cfg.lock().unwrap().clone();
+    let console = if player.console.is_empty() {
+        install.console.clone()
+    } else {
+        player.console.clone()
+    };
+    let args = run::expand(&kind.play, &cfg, &st.root, &console);
+    e(run::start(
+        app,
+        st.inner().clone(),
+        run::Launch {
+            mode: run::Mode::Play,
+            install,
+            kind,
+            player,
+            args,
+            extra_env: vec![],
+        },
+    ))
+}
+
+/// Preload, Translate shaders or Show active paths (spec 7.2, 15.2).
+#[tauri::command]
+fn tool(
+    app: tauri::AppHandle,
+    st: S,
+    tool: String,
+    player_id: Option<String>,
+    install_id: Option<String>,
+) -> R<run::RunInfo> {
+    let (player, install, kind) = e(launch_parts(&st, player_id, install_id))?;
+    let cfg = st.cfg.lock().unwrap().clone();
+    let console = if player.console.is_empty() {
+        install.console.clone()
+    } else {
+        player.console.clone()
+    };
+    let (mode, args, extra_env) = match tool.as_str() {
+        "preload" => {
+            let pre = kind.preload.clone().ok_or("This kind has no preload")?;
+            let env = if pre.mode == "env-exit" {
+                pre.env.into_iter().collect()
+            } else {
+                vec![]
+            };
+            (
+                run::Mode::Preload,
+                run::expand(&kind.play, &cfg, &st.root, &console),
+                env,
+            )
+        }
+        "translate" => (
+            run::Mode::Translate,
+            run::expand(
+                kind.translate
+                    .as_ref()
+                    .ok_or("This kind cannot translate shaders on its own")?,
+                &cfg,
+                &st.root,
+                &console,
+            ),
+            vec![],
+        ),
+        "config" => (run::Mode::Config, vec!["config".into()], vec![]),
+        _ => return Err(format!("Unknown tool {tool}")),
+    };
+    e(run::start(
+        app,
+        st.inner().clone(),
+        run::Launch {
+            mode,
+            install,
+            kind,
+            player,
+            args,
+            extra_env,
+        },
+    ))
+}
+
+#[tauri::command]
+fn stop(st: S, force: bool) -> R<()> {
+    let Some(r) = st.run.lock().unwrap().clone() else {
+        return Ok(());
+    };
+    if force {
+        run::terminate(r.pid)
+    } else {
+        run::close_gracefully(r.pid)
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn run_status(st: S) -> Option<run::RunInfo> {
+    st.run.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn error_db(st: S) -> errors::ErrorDb {
+    st.errors.lock().unwrap().clone()
+}
+
+// ---------- saves ----------
+
+#[tauri::command]
+fn backup_now(st: S, player_id: String) -> R<String> {
+    e(assert_quiet(&st))?;
+    let cfg = st.cfg.lock().unwrap().clone();
+    let (zip, added) = e(post_run_saves(&st, &cfg, &player_id, None))?;
+    Ok(format!(
+        "{}; {added} new save{} archived",
+        zip.map(|z| format!("Backup {}", z.file_name().unwrap().to_string_lossy()))
+            .unwrap_or("No saves folder yet".into()),
+        if added == 1 { "" } else { "s" }
+    ))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ArchiveItem {
+    entry: saves::Entry,
+    group: String,
+    order: u32,
+    matched: bool,
+    autosave: bool,
+    in_slot: Option<String>,
+    note: String,
+    pinned: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ArchiveView {
+    player: Player,
+    items: Vec<ArchiveItem>,
+    slots: Vec<saves::Slot>,
+    backups: Vec<(String, u64, bool)>,
+    chapters: Vec<String>,
+    unmatched: Vec<String>,
+    library_dir: String,
+    backups_dir: String,
+    saves_dir: String,
+}
+
+#[tauri::command]
+fn archive_view(st: S, player_id: String) -> R<ArchiveView> {
+    let pr = players_root(&st);
+    let p = e(model::load_player(&pr, &player_id))?;
+    let pp = PlayerPaths::new(&pr, &player_id);
+    let ch = load_chapters(&st);
+    let slots = e(saves::slots(&pp.saves()))?;
+    let mut unmatched = vec![];
+    let items = saves::library_entries(&pp.library())
+        .into_iter()
+        .map(|en| {
+            let title = en.info.title.clone().unwrap_or_default();
+            let mission = en.info.mission.clone().unwrap_or_else(|| title.clone());
+            let pl = ch.place(&mission, en.info.percent);
+            if !pl.matched && !mission.is_empty() && !unmatched.contains(&mission) {
+                unmatched.push(mission.clone());
+            }
+            ArchiveItem {
+                autosave: en.info.autosave == Some(true) || ch.is_autosave(&title, &en.info.slot),
+                in_slot: slots
+                    .iter()
+                    .find(|s| s.hash.eq_ignore_ascii_case(&en.info.hash))
+                    .map(|s| s.name.clone()),
+                note: p.notes.get(&en.id).cloned().unwrap_or_default(),
+                pinned: p.pinned_saves.contains(&en.id),
+                group: pl.group,
+                order: pl.order,
+                matched: pl.matched,
+                entry: en,
+            }
+        })
+        .collect();
+    let backups = saves::list_backups(&pp.backups())
+        .into_iter()
+        .map(|(n, s)| {
+            let pin = p.pinned_backups.contains(&n);
+            (n, s, pin)
+        })
+        .collect();
+    Ok(ArchiveView {
+        chapters: ch.chapters.iter().map(|c| c.name.clone()).collect(),
+        unmatched,
+        items,
+        slots,
+        backups,
+        library_dir: pp.library().display().to_string(),
+        backups_dir: pp.backups().display().to_string(),
+        saves_dir: pp.saves().display().to_string(),
+        player: p,
+    })
+}
+
+#[tauri::command]
+fn assign_chapter(st: S, mission: String, chapter: String) -> R<()> {
+    let mut ch = load_chapters(&st);
+    ch.assign(&mission, &chapter);
+    e(ch.save(&chapters_path(&st)))
+}
+
+#[tauri::command]
+fn set_save_note(
+    st: S,
+    player_id: String,
+    entry_id: String,
+    note: Option<String>,
+    pinned: Option<bool>,
+) -> R<()> {
+    let pr = players_root(&st);
+    let mut p = e(model::load_player(&pr, &player_id))?;
+    if let Some(n) = note {
+        if n.trim().is_empty() {
+            p.notes.remove(&entry_id);
+        } else {
+            p.notes.insert(entry_id.clone(), n);
+        }
+    }
+    if let Some(pin) = pinned {
+        p.pinned_saves.retain(|x| x != &entry_id);
+        if pin {
+            p.pinned_saves.push(entry_id);
+        }
+    }
+    e(model::save_player(&pr, &p))
+}
+
+#[tauri::command]
+fn pin_backup(st: S, player_id: String, name: String, pinned: bool) -> R<()> {
+    let pr = players_root(&st);
+    let mut p = e(model::load_player(&pr, &player_id))?;
+    p.pinned_backups.retain(|x| x != &name);
+    if pinned {
+        p.pinned_backups.push(name);
+    }
+    e(model::save_player(&pr, &p))
+}
+
+fn check_lock(p: &Player, confirm_name: &Option<String>) -> Result<()> {
+    if p.locked && confirm_name.as_deref().map(str::trim) != Some(p.name.as_str()) {
+        bail!("{} is locked. Type the player's name to confirm.", p.name);
+    }
+    Ok(())
+}
+
+/// Spec 8.2 / 9.3: archive and zip first, then put the save into its slot (or another one).
+#[tauri::command]
+fn restore_save(
+    st: S,
+    player_id: String,
+    entry_id: String,
+    to_slot: Option<u32>,
+    confirm_name: Option<String>,
+) -> R<String> {
+    e(assert_quiet(&st))?;
+    let cfg = st.cfg.lock().unwrap().clone();
+    let pr = cfg.players_root(&st.root);
+    let p = e(model::load_player(&pr, &player_id))?;
+    e(check_lock(&p, &confirm_name))?;
+    e(post_run_saves(&st, &cfg, &player_id, None))?;
+    let _g = st.busy.lock().unwrap();
+    let pp = PlayerPaths::new(&pr, &player_id);
+    let entry = saves::library_entries(&pp.library())
+        .into_iter()
+        .find(|x| x.id == entry_id)
+        .ok_or("No such library save")?;
+    let r = e(saves::restore(&pp.saves(), &entry, to_slot))?;
+    log(
+        &st.root,
+        &format!("restore {entry_id} into {r} for {player_id}"),
+    );
+    Ok(format!("Restored into {r}. A backup zip was made first."))
+}
+
+#[tauri::command]
+fn restore_backup(
+    st: S,
+    player_id: String,
+    name: String,
+    confirm_name: Option<String>,
+) -> R<String> {
+    e(assert_quiet(&st))?;
+    let cfg = st.cfg.lock().unwrap().clone();
+    let pr = cfg.players_root(&st.root);
+    let p = e(model::load_player(&pr, &player_id))?;
+    e(check_lock(&p, &confirm_name))?;
+    let pp = PlayerPaths::new(&pr, &player_id);
+    let zip = pp.backups().join(&name);
+    if !zip.is_file() {
+        return Err("No such backup".into());
+    }
+    e(post_run_saves(&st, &cfg, &player_id, None))?;
+    let _g = st.busy.lock().unwrap();
+    let moved = if pp.saves().exists() {
+        Some(e(util::move_to_delete(&st.root.root, &pp.saves()))?)
+    } else {
+        None
+    };
+    e(saves::extract_backup(&zip, &pp.saves()))?;
+    Ok(format!(
+        "Restored {name}.{}",
+        moved
+            .map(|m| format!(" The previous folder is in {}.", m.display()))
+            .unwrap_or_default()
+    ))
+}
+
+#[tauri::command]
+fn copy_save_to_player(st: S, from_player: String, entry_id: String, to_player: String) -> R<()> {
+    let pr = players_root(&st);
+    let src = PlayerPaths::new(&pr, &from_player)
+        .library()
+        .join(&entry_id);
+    let dst = PlayerPaths::new(&pr, &to_player).library().join(&entry_id);
+    if !src.is_dir() {
+        return Err("No such library save".into());
+    }
+    if dst.exists() {
+        return Err("That player already has this save".into());
+    }
+    e(util::copy_tree(&src, &dst).map(|_| ()))
+}
+
+// ---------- import ----------
+
+/// Copy (never move) a `...\7952987A\saves` folder into a player's data folder; the current one is zipped and archived first.
+#[tauri::command]
+fn import_saves(st: S, player_id: String, source: String) -> R<String> {
+    e(assert_quiet(&st))?;
+    let cfg = st.cfg.lock().unwrap().clone();
+    let pr = cfg.players_root(&st.root);
+    let pp = PlayerPaths::new(&pr, &player_id);
+    let src = std::fs::canonicalize(&source).map_err(|x| format!("{source}: {x}"))?;
+    if saves::slots(&src).map(|s| s.is_empty()).unwrap_or(true) {
+        return Err(format!("No save slots under {source}"));
+    }
+    e(post_run_saves(&st, &cfg, &player_id, None))?;
+    let _g = st.busy.lock().unwrap();
+    if pp.saves().exists()
+        && std::fs::read_dir(pp.saves())
+            .map(|mut r| r.next().is_some())
+            .unwrap_or(false)
+    {
+        e(util::move_to_delete(&st.root.root, &pp.saves()))?;
+    }
+    let n = e(util::copy_tree(&src, &pp.saves()))?;
+    let added = e(saves::archive(&pp.saves(), &pp.library(), Some("import")))?;
+    Ok(format!("Copied {n} files; {} saves archived", added.len()))
+}
+
+#[tauri::command]
+fn import_library(st: S, player_id: String, source: String) -> R<String> {
+    let _g = st.busy.lock().unwrap();
+    let pp = PlayerPaths::new(&players_root(&st), &player_id);
+    let n = e(saves::import_library(Path::new(&source), &pp.library()))?;
+    Ok(format!("{n} library saves imported"))
+}
+
+#[tauri::command]
+fn default_saves_folder() -> String {
+    std::env::var("LOCALAPPDATA")
+        .map(|l| format!("{l}\\larp\\data\\7952987A\\saves"))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn open_path(path: String) -> R<()> {
+    let p = PathBuf::from(&path);
+    let mut cmd = std::process::Command::new("explorer");
+    if p.is_file() {
+        cmd.arg(format!("/select,{}", p.display()));
+    } else {
+        cmd.arg(&p);
+    }
+    cmd.spawn().map(|_| ()).map_err(|x| x.to_string())
+}
+
+#[tauri::command]
+fn read_log_tail(path: String, lines: usize) -> R<String> {
+    let t = e(util::read_text(Path::new(&path)))?;
+    let v: Vec<&str> = t.lines().collect();
+    Ok(v[v.len().saturating_sub(lines)..].join("\n"))
+}
+
+fn main() {
+    let root = Root::detect().expect("launcher folder");
+    root.ensure_defaults().expect("default files");
+    let cfg = Config::load(&root).unwrap_or_else(|x| {
+        log(
+            &root,
+            &format!("config.json unreadable ({x:#}); starting empty, the file is kept"),
+        );
+        Config::default()
+    });
+    let kinds: kinds::Kinds =
+        util::read_json(&root.root.join("layer_kinds.json")).unwrap_or_else(|_| {
+            serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap()
+        });
+    let errs: errors::ErrorDb = util::read_json(&root.root.join("errors.json"))
+        .unwrap_or_else(|_| serde_json::from_str(include_str!("../defaults/errors.json")).unwrap());
+    log(
+        &root,
+        &format!(
+            "start; root {} (portable {})",
+            root.root.display(),
+            root.portable
+        ),
+    );
+    let state = Arc::new(AppState {
+        root,
+        cfg: Mutex::new(cfg),
+        kinds: Mutex::new(kinds),
+        errors: Mutex::new(errs),
+        run: Mutex::new(None),
+        busy: Mutex::new(()),
+    });
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(state)
+        .invoke_handler(tauri::generate_handler![
+            get_state,
+            save_paths,
+            save_install,
+            remove_install,
+            set_default_install,
+            find_installs,
+            create_player,
+            update_player,
+            select_player,
+            delete_player,
+            save_profile,
+            delete_profile,
+            import_profile,
+            get_schema,
+            set_schema_source,
+            resolve_setting,
+            play,
+            tool,
+            stop,
+            run_status,
+            error_db,
+            backup_now,
+            archive_view,
+            assign_chapter,
+            set_save_note,
+            pin_backup,
+            restore_save,
+            restore_backup,
+            copy_save_to_player,
+            import_saves,
+            import_library,
+            default_saves_folder,
+            open_path,
+            read_log_tail
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running the launcher");
+}

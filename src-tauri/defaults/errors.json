@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "device-removed",
+      "codes": [-2005270523, "0x887A0005"],
+      "logPatterns": ["0x887A0005", "DXGI_ERROR_DEVICE_REMOVED"],
+      "kinds": ["larp", "vodka"],
+      "title": "Device removed (the GPU driver reset)",
+      "causes": ["GPU hung or the driver reset. On NVIDIA almost always the driver's default 512 MiB shader heap filling once about 2,200 ray-tracing and compute pipelines load, right after the loading screen."],
+      "steps": [
+        "Set the NVIDIA shader heap: 2048 MiB on 12 GB+ cards, 1024 MiB on 8-10 GB.",
+        "A hand-made NVIDIA Profile Inspector profile that names the exe by path can override it with a smaller value: delete that profile, then set the heap again.",
+        "Removal minutes into play with the heap set: run once with LARP_D3D12_DRED=1 and bundle the logs.",
+        "With OptiScaler and DLSS input: turn the upscaler off in F10 before loading a save, then on again.",
+        "AMD or low VRAM: use Series S, lower stream_budget (larp), or textures one level down."
+      ],
+      "actions": ["nvShaderHeap", "openSettings:texture_detail", "bundleLogs"],
+      "source": "larp docs/troubleshooting-and-crashes.md; larp v1.3.0 release notes"
+    },
+    {
+      "id": "device-hung",
+      "codes": ["0x887A0006"],
+      "logPatterns": ["0x887A0006", "DXGI_ERROR_DEVICE_HUNG"],
+      "kinds": ["larp", "vodka"],
+      "title": "Device hung (the GPU stopped responding)",
+      "causes": ["GPU stopped responding; VODKA 0.6.0 fixed one cause (copy-queue use-after-free)."],
+      "steps": ["Update to VODKA 0.6.0 or later.", "Set the shader heap as for device removed.", "Bundle logs."],
+      "actions": ["nvShaderHeap", "bundleLogs"],
+      "source": "VODKA v0.6.0 release notes"
+    },
+    {
+      "id": "abort",
+      "codes": [-1073740791, "0xC0000409"],
+      "logPatterns": ["no host copy of the texture"],
+      "kinds": ["larp", "vodka"],
+      "title": "Intentional abort",
+      "causes": ["The layer stopped on purpose, for example 'WaterTarget: no host copy of the texture; stopping'."],
+      "steps": [
+        "Laptops or two GPUs: set the exe to High performance GPU in Windows Graphics settings.",
+        "8 GB cards: Series S, stream_budget = 2500 (larp) or textures one level down.",
+        "Bundle logs."
+      ],
+      "actions": ["openSettings:texture_detail", "bundleLogs"],
+      "source": "larp docs/troubleshooting-and-crashes.md"
+    },
+    {
+      "id": "breakpoint",
+      "codes": [-2147483645, "0x80000003"],
+      "logPatterns": [],
+      "kinds": ["larp", "vodka"],
+      "title": "Engine breakpoint or assertion",
+      "causes": ["The title hit an int3 (assertion)."],
+      "steps": [
+        "Read the +0x... offset in <data>\\7952987A\\crashes.log.",
+        "+0x247af2d at start: a resolution away from the console's native size on an older build; remove resolution from settings.ini, or use 2560x1440 / 1920x1080 / 1664x936 / 1280x720 on a current build.",
+        "A missing ttdb_graphics.ttpf in the game folder: re-check the game dump."
+      ],
+      "actions": ["openSettings:resolution", "bundleLogs"],
+      "source": "larp docs/troubleshooting-and-crashes.md"
+    },
+    {
+      "id": "page-file",
+      "codes": [],
+      "logPatterns": ["os error 1455"],
+      "kinds": ["larp", "vodka"],
+      "title": "Windows page file too small or off",
+      "causes": ["The paging file is too small for this operation to complete."],
+      "steps": ["Set the page file to System Managed on a drive with about 20 GB free; restart Windows."],
+      "actions": [],
+      "source": "larp docs/troubleshooting-and-crashes.md"
+    },
+    {
+      "id": "no-breadcrumbs",
+      "codes": [],
+      "logPatterns": ["no breadcrumbs (0x887A0004)"],
+      "kinds": ["larp", "vodka"],
+      "title": "No breadcrumbs (older logs)",
+      "causes": ["Not a cause on its own: device-removed data was off."],
+      "steps": ["Look at the 0x887A0005 after it; use the device-removed page."],
+      "actions": [],
+      "source": "larp docs/troubleshooting-and-crashes.md"
+    },
+    {
+      "id": "heap-warning",
+      "codes": [],
+      "logPatterns": ["the shader heap setting is not set"],
+      "kinds": ["vodka"],
+      "title": "VODKA: shader heap setting not set",
+      "causes": ["VODKA checks only its own 1 GiB bit; a 2048 MiB larp profile also triggers it."],
+      "steps": ["Read the real value with the NVIDIA shader heap tool; no action if it is 2048 MiB."],
+      "actions": ["nvShaderHeap"],
+      "source": "VODKA v0.6.0"
+    }
+  ]
+}
