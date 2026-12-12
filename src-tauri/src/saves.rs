@@ -419,7 +419,14 @@ pub fn backup(
     }
     fs::create_dir_all(backups)?;
     let zip_path = backups.join(format!("saves-{}.zip", now_stamp()));
-    let tmp = crate::util::with_suffix(&zip_path, ".partial");
+    zip_saves(saves, &zip_path)?;
+    prune_backups(backups, keep, pinned)?;
+    Ok(Some(zip_path))
+}
+
+/// Zip a saves folder (entries under `saves/`) through a `.partial` file and a rename.
+pub fn zip_saves(saves: &Path, zip_path: &Path) -> Result<()> {
+    let tmp = crate::util::with_suffix(zip_path, ".partial");
     {
         let f = fs::File::create(&tmp)?;
         let mut z = zip::ZipWriter::new(f);
@@ -428,9 +435,8 @@ pub fn backup(
         add_dir(&mut z, saves, "saves", opts)?;
         z.finish()?;
     }
-    fs::rename(&tmp, &zip_path)?;
-    prune_backups(backups, keep, pinned)?;
-    Ok(Some(zip_path))
+    fs::rename(&tmp, zip_path)?;
+    Ok(())
 }
 
 fn add_dir<W: Write + std::io::Seek>(
@@ -602,7 +608,7 @@ pub fn import_library(from: &Path, library: &Path) -> Result<usize> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn header(title: &str, slot: &str, pct: f32, secs: i64) -> Vec<u8> {
@@ -618,7 +624,7 @@ mod tests {
         h
     }
 
-    fn make_slot(saves: &Path, name: &str, n: u64, title: &str, pct: f32) {
+    pub(crate) fn make_slot(saves: &Path, name: &str, n: u64, title: &str, pct: f32) {
         let c = saves
             .join("0009000000000001")
             .join("00000000-0000-0000-0000-00007952987a")

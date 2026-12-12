@@ -123,7 +123,13 @@ pub fn move_to_delete(root: &Path, path: &Path) -> Result<PathBuf> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "item".into());
-    let dest = bin.join(format!("{name}-{}", now_stamp()));
+    let stamp = now_stamp();
+    let mut dest = bin.join(format!("{name}-{stamp}"));
+    let mut n = 2;
+    while dest.exists() {
+        dest = bin.join(format!("{name}-{stamp}-{n}"));
+        n += 1;
+    }
     fs::rename(path, &dest)
         .with_context(|| format!("moving {} to {}", path.display(), dest.display()))?;
     Ok(dest)

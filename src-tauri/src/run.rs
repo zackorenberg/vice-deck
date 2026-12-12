@@ -554,6 +554,19 @@ fn finish(
     }
     ended.settings_changes =
         crate::settings::after_exit(&state.root, &cfg, inst, player).unwrap_or_default();
+    let sync_note = match (crate::sync_ctx(state), player.sync_id.is_empty()) {
+        (Some(ctx), false) => {
+            let pp = PlayerPaths::new(&players_root, &player.id);
+            let summary = format!("{} min on {}", elapsed / 60, inst.name);
+            Some(crate::sync::after_session(
+                &ctx,
+                &pp,
+                &player.sync_id,
+                &summary,
+            ))
+        }
+        _ => None,
+    };
     ended.summary.push_str(&format!(
         "{} h {} min, backup {}, {} new save{} archived",
         elapsed / 3600,
@@ -566,6 +579,9 @@ fn finish(
         ended.archived,
         if ended.archived == 1 { "" } else { "s" }
     ));
+    if let Some(n) = sync_note {
+        ended.summary.push_str(&format!(". {n}"));
+    }
     if let Ok(mut p) = crate::model::load_player(&players_root, &player.id) {
         p.last_played = now_iso();
         p.last_summary = ended.summary.clone();

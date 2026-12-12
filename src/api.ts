@@ -7,13 +7,21 @@ export type Install = {
 export type Config = {
   installs: Install[]; defaultInstall: string; gameDir: string; gameExeName: string; playersRoot: string;
   backupKeep: number; currentPlayer: string; defaultProfile: string; saveManagerDir: string; theme: string;
+  syncFolder: string; machineName: string;
 };
 export type Player = {
   id: string; name: string; color: string; profile: string; overrides: Record<string, string>; install: string;
   console: string; locked: boolean; created: string; lastPlayed: string; lastSummary: string;
-  pinnedBackups: string[]; notes: Record<string, string>; pinnedSaves: string[];
+  pinnedBackups: string[]; notes: Record<string, string>; pinnedSaves: string[]; syncId: string;
 };
-export type PlayerCard = { player: Player; percent: number | null; mission: string | null; chapter: string | null; saves: number; dataDir: string };
+export type PlayerCard = { player: Player; percent: number | null; mission: string | null; chapter: string | null; saves: number; dataDir: string; sync: SyncStatus | null };
+export type SlotSum = { name: string; hash: string; title: string | null; percent: number | null; saved: string | null };
+export type Side = { id: string; machine: string; thisPc: boolean; created: string; slots: SlotSum[]; furthest: number | null; suggested: boolean };
+export type SyncStatus = { state: string; detail: string; lockMachine: string; lockSince: string; sides: Side[]; canPlay: boolean };
+export type Manifest = { id: string; parents: string[]; machine: string; created: string; sessionStart: string; sessionEnd: string; kind: string; slots: SlotSum[]; furthest: number | null; summary: string };
+export type HistoryItem = { manifest: Manifest; thisPc: boolean; isBase: boolean; tip: boolean };
+export type RemoteView = { syncId: string; name: string; createdBy: string; latest: Manifest | null; lockedBy: string | null };
+export type Prepared = { ready: boolean; status: SyncStatus; notes: string[] };
 export type Profile = { version: number; id: string; name: string; values: Record<string, string> };
 export type InstallView = { install: Install; problems: string[]; sharesCacheWith: string[]; hasSchema: boolean };
 export type RunInfo = { pid: number; mode: string; installId: string; installName: string; playerId: string; started: string; log: string; command: string };
@@ -66,4 +74,15 @@ export const api = {
   defaultSavesFolder: () => invoke<string>("default_saves_folder"),
   open: (path: string) => invoke<void>("open_path", { path }),
   logTail: (path: string, lines: number) => invoke<string>("read_log_tail", { path, lines }),
+  setSync: (folder: string, machineName: string) => invoke<void>("set_sync", { folder, machineName }),
+  syncStatus: (playerId: string) => invoke<SyncStatus>("sync_status", { playerId }),
+  syncPrepare: (playerId: string) => invoke<Prepared>("sync_prepare", { playerId }),
+  syncNow: (playerId: string) => invoke<string>("sync_now", { playerId }),
+  syncResolve: (playerId: string, keepId: string) => invoke<string>("sync_resolve", { playerId, keepId }),
+  syncForceUnlock: (playerId: string, confirmName: string) => invoke<string>("sync_force_unlock", { playerId, confirmName }),
+  syncShare: (playerId: string) => invoke<void>("sync_share", { playerId }),
+  syncRemote: () => invoke<RemoteView[]>("sync_remote_players"),
+  syncJoin: (syncId: string, playerId?: string) => invoke<string>("sync_join", { syncId, playerId }),
+  syncStop: (playerId: string) => invoke<void>("sync_stop", { playerId }),
+  syncHistory: (playerId: string) => invoke<HistoryItem[]>("sync_history", { playerId }),
 };

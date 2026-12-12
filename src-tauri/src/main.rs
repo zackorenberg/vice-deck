@@ -11,6 +11,7 @@ mod run;
 mod saves;
 mod settings;
 mod store;
+mod sync;
 mod util;
 
 use anyhow::{Result, bail};
@@ -102,6 +103,319 @@ pub fn post_run_saves(
     Ok((zip, added.len()))
 }
 
+// ---------- sync ----------
+
+/// The sync context when a sync folder is set (sync is off otherwise).
+pub fn sync_ctx(st: &AppState) -> Option<sync::Ctx> {
+    let cfg = st.cfg.lock().unwrap();
+    if cfg.sync_folder.trim().is_empty() {
+        return None;
+    }
+    Some(sync::Ctx {
+        dir: st.root.resolve(&cfg.sync_folder).join("playthrough-sync"),
+        machine: sync::Machine {
+            id: cfg.machine_id.clone(),
+            name: cfg.machine_name.clone(),
+        },
+        root: st.root.root.clone(),
+        lock_wait: std::time::Duration::from_secs(15),
+    })
+}
+
+fn computer_name() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_else(|_| "This PC".into())
+}
+
+/// Give this PC an id once, and a new one when the launcher folder was copied to another PC.
+fn ensure_machine(cfg: &mut Config) -> bool {
+    let host = computer_name();
+    if cfg.machine_id.is_empty() || cfg.machine_host != host {
+        cfg.machine_id = sync::new_machine_id();
+        cfg.machine_host = host.clone();
+        if cfg.machine_name.is_empty() || cfg.machine_name == cfg.machine_host {
+            cfg.machine_name = host;
+        }
+        return true;
+    }
+    false
+}
+
+fn keep_of(cfg: &Config, p: &Player) -> (usize, Vec<String>) {
+    (cfg.backup_keep.max(1), p.pinned_backups.clone())
+}
+
+/// A shared player's sync context and paths, or an error for a player that isn't synced.
+fn synced(st: &AppState, player_id: &str) -> Result<(sync::Ctx, Player, PlayerPaths)> {
+    let pr = players_root(st);
+    let p = model::load_player(&pr, player_id)?;
+    if p.sync_id.is_empty() {
+        bail!("{} isn't synced.", p.name);
+    }
+    let Some(ctx) = sync_ctx(st) else {
+        bail!("No sync folder is set. Choose one under Paths & import.");
+    };
+    let pp = PlayerPaths::new(&pr, player_id);
+    Ok((ctx, p, pp))
+}
+
+#[tauri::command]
+fn set_sync(st: S, folder: String, machine_name: String) -> R<()> {
+    let folder = folder.trim().to_string();
+    if !folder.is_empty() {
+        let p = st.root.resolve(&folder);
+        if !p.is_dir() {
+            return Err(format!("{} isn't a folder this PC can reach.", p.display()));
+        }
+    }
+    let mut cfg = st.cfg.lock().unwrap();
+    cfg.sync_folder = if folder.is_empty() {
+        folder
+    } else {
+        st.root.store(&folder)
+    };
+    if !machine_name.trim().is_empty() {
+        cfg.machine_name = machine_name.trim().to_string();
+    }
+    ensure_machine(&mut cfg);
+    e(cfg.save(&st.root))?;
+    drop(cfg);
+    if let Some(ctx) = sync_ctx(&st) {
+        e(ctx.reachable())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn sync_status(st: S, player_id: String) -> R<sync::Status> {
+    let (ctx, _, pp) = e(synced(&st, &player_id))?;
+    let here = st
+        .run
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|r| r.player_id == player_id);
+    let p = e(model::load_player(&players_root(&st), &player_id))?;
+    Ok(sync::status(&ctx, &pp, &p.sync_id, here))
+}
+
+/// Before Play on a synced player: runs off the UI thread (the lock check waits 15 s).
+#[tauri::command]
+async fn sync_prepare(st: State<'_, Arc<AppState>>, player_id: String) -> R<sync::Prepared> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        e(assert_quiet(&st))?;
+        let (ctx, p, pp) = e(synced(&st, &player_id))?;
+        let cfg = st.cfg.lock().unwrap().clone();
+        let (count, pinned) = keep_of(&cfg, &p);
+        let _g = st.busy.lock().unwrap();
+        e(sync::prepare(
+            &ctx,
+            &pp,
+            &p.sync_id,
+            &sync::Keep {
+                count,
+                pinned: &pinned,
+            },
+        ))
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+#[tauri::command]
+async fn sync_now(st: State<'_, Arc<AppState>>, player_id: String) -> R<String> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        e(assert_quiet(&st))?;
+        let (ctx, p, pp) = e(synced(&st, &player_id))?;
+        let cfg = st.cfg.lock().unwrap().clone();
+        let (count, pinned) = keep_of(&cfg, &p);
+        let _g = st.busy.lock().unwrap();
+        e(sync::sync_now(
+            &ctx,
+            &pp,
+            &p.sync_id,
+            &sync::Keep {
+                count,
+                pinned: &pinned,
+            },
+        ))
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+#[tauri::command]
+async fn sync_resolve(
+    st: State<'_, Arc<AppState>>,
+    player_id: String,
+    keep_id: String,
+) -> R<String> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        e(assert_quiet(&st))?;
+        let (ctx, p, pp) = e(synced(&st, &player_id))?;
+        let cfg = st.cfg.lock().unwrap().clone();
+        let (count, pinned) = keep_of(&cfg, &p);
+        let _g = st.busy.lock().unwrap();
+        e(sync::resolve(
+            &ctx,
+            &pp,
+            &p.sync_id,
+            &keep_id,
+            &sync::Keep {
+                count,
+                pinned: &pinned,
+            },
+        ))
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+#[tauri::command]
+fn sync_force_unlock(st: S, player_id: String, confirm_name: String) -> R<String> {
+    let (ctx, p, _) = e(synced(&st, &player_id))?;
+    if confirm_name.trim() != p.name {
+        return Err(format!("Type the player's name ({}) to confirm.", p.name));
+    }
+    e(sync::force_unlock(&ctx, &p.sync_id))
+}
+
+#[tauri::command]
+async fn sync_share(st: State<'_, Arc<AppState>>, player_id: String) -> R<()> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        e(assert_quiet(&st))?;
+        let Some(ctx) = sync_ctx(&st) else {
+            return Err("Choose a sync folder under Paths & import first.".to_string());
+        };
+        let pr = players_root(&st);
+        let mut p = e(model::load_player(&pr, &player_id))?;
+        if !p.sync_id.is_empty() {
+            return Err(format!("{} is already synced.", p.name));
+        }
+        let pp = PlayerPaths::new(&pr, &player_id);
+        let _g = st.busy.lock().unwrap();
+        p.sync_id = e(sync::share(&ctx, &pp, &p.name))?;
+        e(model::save_player(&pr, &p))
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+#[tauri::command]
+fn sync_remote_players(st: S) -> R<Vec<sync::RemoteView>> {
+    let Some(ctx) = sync_ctx(&st) else {
+        return Ok(vec![]);
+    };
+    e(sync::remote_players(&ctx))
+}
+
+/// Link a shared player to a local one; with no local player, make one with the shared name.
+#[tauri::command]
+fn sync_join(st: S, sync_id: String, player_id: Option<String>) -> R<String> {
+    e(assert_quiet(&st))?;
+    let Some(ctx) = sync_ctx(&st) else {
+        return Err("Choose a sync folder under Paths & import first.".into());
+    };
+    let pr = players_root(&st);
+    let players = model::list_players(&pr);
+    if let Some(p) = players.iter().find(|p| p.sync_id == sync_id) {
+        return Err(format!(
+            "{} is already linked to that shared player.",
+            p.name
+        ));
+    }
+    let remote = e(sync::remote_players(&ctx))?;
+    let Some(r) = remote.iter().find(|r| r.sync_id == sync_id) else {
+        return Err("That player isn't in the sync folder.".into());
+    };
+    let mut p = match player_id.filter(|s| !s.is_empty()) {
+        Some(id) => e(model::load_player(&pr, &id))?,
+        None => {
+            let cfg = st.cfg.lock().unwrap().clone();
+            e(model::create_player(&st.root, &cfg, &r.name))?
+        }
+    };
+    if !p.sync_id.is_empty() {
+        return Err(format!(
+            "{} is already synced with another shared player.",
+            p.name
+        ));
+    }
+    let pp = PlayerPaths::new(&pr, &p.id);
+    e(pp.ensure())?;
+    e(sync::join(&ctx, &pp, &sync_id))?;
+    p.sync_id = sync_id;
+    e(model::save_player(&pr, &p))?;
+    Ok(p.id)
+}
+
+#[tauri::command]
+fn sync_stop(st: S, player_id: String) -> R<()> {
+    let pr = players_root(&st);
+    let mut p = e(model::load_player(&pr, &player_id))?;
+    if p.sync_id.is_empty() {
+        return Ok(());
+    }
+    if st
+        .run
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|r| r.player_id == player_id)
+    {
+        return Err("Close the game first.".into());
+    }
+    if let Some(ctx) = sync_ctx(&st) {
+        sync::stop(&ctx, &PlayerPaths::new(&pr, &player_id), &p.sync_id);
+    }
+    p.sync_id.clear();
+    e(model::save_player(&pr, &p))
+}
+
+#[tauri::command]
+fn sync_history(st: S, player_id: String) -> R<Vec<sync::HistoryItem>> {
+    let (ctx, p, pp) = e(synced(&st, &player_id))?;
+    e(sync::history(&ctx, &pp, &p.sync_id))
+}
+
+/// At start: send what a previous run left and clear this PC's leftover locks.
+fn recover_sync(st: Arc<AppState>) {
+    std::thread::spawn(move || {
+        let Some(ctx) = sync_ctx(&st) else { return };
+        if assert_quiet(&st).is_err() || ctx.reachable().is_err() {
+            return;
+        }
+        let cfg = st.cfg.lock().unwrap().clone();
+        let pr = cfg.players_root(&st.root);
+        for p in model::list_players(&pr)
+            .into_iter()
+            .filter(|p| !p.sync_id.is_empty())
+        {
+            let pp = PlayerPaths::new(&pr, &p.id);
+            let s = sync::status(&ctx, &pp, &p.sync_id, false);
+            if s.state == "pushPending" || s.state == "staleOwnLock" {
+                let (count, pinned) = keep_of(&cfg, &p);
+                let Ok(_g) = st.busy.try_lock() else { return };
+                match sync::sync_now(
+                    &ctx,
+                    &pp,
+                    &p.sync_id,
+                    &sync::Keep {
+                        count,
+                        pinned: &pinned,
+                    },
+                ) {
+                    Ok(m) => ctx.log(&format!("{}: at start: {m}", p.sync_id)),
+                    Err(x) => ctx.log(&format!("{}: at start: {x:#}", p.sync_id)),
+                }
+            }
+        }
+    });
+}
+
 // ---------- state ----------
 
 #[derive(Serialize)]
@@ -113,6 +427,7 @@ struct PlayerCard {
     chapter: Option<String>,
     saves: usize,
     data_dir: String,
+    sync: Option<sync::Status>,
 }
 
 #[derive(Serialize)]
@@ -145,6 +460,8 @@ fn get_state(st: S) -> R<AppView> {
     let cfg = st.cfg.lock().unwrap().clone();
     let pr = cfg.players_root(&st.root);
     let ch = load_chapters(&st);
+    let ctx = sync_ctx(&st);
+    let running_player = st.run.lock().unwrap().as_ref().map(|r| r.player_id.clone());
     let players = model::list_players(&pr)
         .into_iter()
         .map(|p| {
@@ -157,7 +474,22 @@ fn get_state(st: S) -> R<AppView> {
             let mission = last.and_then(|e| e.info.mission.clone());
             let percent = last.and_then(|e| e.info.percent);
             let chapter = mission.as_ref().map(|m| ch.place(m, percent).group);
+            let sync = match (&ctx, p.sync_id.is_empty()) {
+                (Some(c), false) => Some(sync::status(
+                    c,
+                    &pp,
+                    &p.sync_id,
+                    running_player.as_deref() == Some(&p.id),
+                )),
+                (None, false) => Some(sync::Status {
+                    state: "unreachable".into(),
+                    detail: "No sync folder is set on this PC.".into(),
+                    ..Default::default()
+                }),
+                _ => None,
+            };
             PlayerCard {
+                sync,
                 saves: lib.len(),
                 data_dir: pp.data().display().to_string(),
                 player: p,
@@ -564,7 +896,14 @@ fn play(
         player.console.clone()
     };
     let args = run::expand(&kind.play, &cfg, &st.root, &console);
-    e(run::start(
+    let shared = if player.sync_id.is_empty() {
+        None
+    } else {
+        let (ctx, p, pp) = e(synced(&st, &player.id))?;
+        e(sync::check_prepared(&ctx, &pp, &p.sync_id))?;
+        Some((ctx, p.sync_id))
+    };
+    let r = run::start(
         app,
         st.inner().clone(),
         run::Launch {
@@ -575,7 +914,13 @@ fn play(
             args,
             extra_env: vec![],
         },
-    ))
+    );
+    if r.is_err() {
+        if let Some((ctx, id)) = shared {
+            sync::release_lock(&ctx, &id);
+        }
+    }
+    e(r)
 }
 
 /// Preload, Translate shaders or Show active paths (spec 7.2, 15.2).
@@ -968,6 +1313,10 @@ fn main() {
             root.portable
         ),
     );
+    let mut cfg = cfg;
+    if ensure_machine(&mut cfg) {
+        let _ = cfg.save(&root);
+    }
     let state = Arc::new(AppState {
         root,
         cfg: Mutex::new(cfg),
@@ -976,6 +1325,7 @@ fn main() {
         run: Mutex::new(None),
         busy: Mutex::new(()),
     });
+    recover_sync(state.clone());
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
@@ -1013,7 +1363,18 @@ fn main() {
             import_library,
             default_saves_folder,
             open_path,
-            read_log_tail
+            read_log_tail,
+            set_sync,
+            sync_status,
+            sync_prepare,
+            sync_now,
+            sync_resolve,
+            sync_force_unlock,
+            sync_share,
+            sync_remote_players,
+            sync_join,
+            sync_stop,
+            sync_history
         ])
         .run(tauri::generate_context!())
         .expect("error while running the launcher");

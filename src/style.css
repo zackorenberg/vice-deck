@@ -80,3 +80,17 @@ table.saves { table-layout: fixed; }
 .modal-head { position: sticky; top: 0; background: var(--panel); padding: 14px 0 10px; z-index: 1; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
 .modal > :first-child:not(.modal-head) { margin-top: 18px; }
 .check { display: inline-flex; gap: 10px; align-items: center; justify-self: start; }
+/* sync */
+.card .sync { font-size: 12px; margin-top: 4px; opacity: .9; }
+.s-conflict, .s-unreachable { color: var(--warn); }
+.s-lockedOther { color: #9fb4ff; }
+.s-inSync { color: var(--ok); }
+.syncpanel { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.syncpanel > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+table.conflict, table.hist { width: 100%; border-collapse: collapse; margin: 8px 0; }
+table.conflict td, table.conflict th, table.hist td, table.hist th { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.hist tr.base { background: rgba(79, 140, 255, .08); }
+.spinner { width: 28px; height: 28px; border: 3px solid rgba(128,128,128,.3); border-top-color: #4f8cff; border-radius: 50%; animation: spin 1s linear infinite; margin: 10px auto; }
+@keyframes spin { to { transform: rotate(360deg); } }
+table.conflict td.differs { background: rgba(224, 169, 64, .12); }
+.modal-head { display: flex; align-items: center; gap: 8px; }

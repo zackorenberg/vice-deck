@@ -37,5 +37,10 @@ cd src-tauri && cargo test
 - `ini.rs`, `settings.rs` — schema from the layer's own settings.ini comments; write before launch, diff after exit.
 - `run.rs` — environment (all `LARP_*`/`VODKA_*` stripped from the parent first), launch, piped output, progress, post-run.
 - `defaults/layer_kinds.json`, `defaults/errors.json` — written beside the config on first start; user-editable.
+- `sync.rs` — optional folder sync of one player's live saves between PCs (off until a sync folder is
+  set under Paths & import). Immutable snapshots with parent links in `<folder>\playthrough-sync`,
+  a lock taken at game start and removed at game end (15 s re-check for two PCs pressing Play at
+  once), pull before launch, push after exit, keep-one-side conflicts (every side is archived),
+  sync history with session start and end. Log: `logs\sync.log`. Tests: `cargo test sync`.
 
-Not built yet: NVIDIA shader heap (elevated, 15.3), Full first-time prepare, Bundle logs, player zip export for the second PC.
+Not built yet: NVIDIA shader heap (elevated, 15.3), Full first-time prepare, Bundle logs.

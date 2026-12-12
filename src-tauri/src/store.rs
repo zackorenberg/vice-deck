@@ -137,6 +137,13 @@ pub struct Config {
     pub default_profile: String,
     pub save_manager_dir: String,
     pub theme: String,
+    /// Optional shared folder for player sync; empty = sync off.
+    pub sync_folder: String,
+    /// This PC's name as other PCs see it.
+    pub machine_name: String,
+    /// Random id of this PC; regenerated when the folder moves to another computer.
+    pub machine_id: String,
+    pub machine_host: String,
 }
 
 impl Default for Config {
@@ -153,6 +160,10 @@ impl Default for Config {
             default_profile: String::new(),
             save_manager_dir: String::new(),
             theme: "dark".into(),
+            sync_folder: String::new(),
+            machine_name: String::new(),
+            machine_id: String::new(),
+            machine_host: String::new(),
         }
     }
 }

@@ -30,6 +30,8 @@ pub struct Player {
     /// Library entry id → note / pinned.
     pub notes: BTreeMap<String, String>,
     pub pinned_saves: Vec<String>,
+    /// Shared-player id in the sync folder; empty = not synced.
+    pub sync_id: String,
 }
 
 impl Default for Player {
@@ -50,6 +52,7 @@ impl Default for Player {
             pinned_backups: vec![],
             notes: BTreeMap::new(),
             pinned_saves: vec![],
+            sync_id: String::new(),
         }
     }
 }

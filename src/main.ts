@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { open as pick } from "@tauri-apps/plugin-dialog";
-import { api, AppView, Install, KeyInfo, Player, Profile, Progress, RunEnded, Schema } from "./api";
+import { api, AppView, Install, KeyInfo, Player, PlayerCard, Profile, Progress, RunEnded, Schema, SyncStatus } from "./api";
 
 type View = "players" | "settings" | "installs" | "paths" | "tools" | "trouble" | "running";
 let view: View = "players";
@@ -94,7 +94,7 @@ function render() {
   const app = document.getElementById("app")!;
   const prev = document.querySelector("main");
   const keep = prev && prev.dataset.view === view ? prev.scrollTop : 0;
-  const navItem = (v: View, label: string) => h("button", { class: view === v ? "on" : "", onclick: () => { view = v; render(); } }, label);
+  const navItem = (v: View, label: string) => h("button", { class: view === v ? "on" : "", onclick: () => { view = v; void run(refresh); } }, label);
   const nav = h("nav", {},
     h("h1", {}, "Playthrough Launcher"),
     navItem("players", "Players"), navItem("settings", "Settings"), navItem("installs", "Installs"),
@@ -133,6 +133,7 @@ function viewPlayers(m: HTMLElement) {
     const p = c.player;
     cards.append(h("div", { class: `card ${p.id === S.config.currentPlayer ? "on" : ""}`, onclick: () => run(async () => { await api.selectPlayer(p.id); await refresh(); }) },
       h("div", { class: "name" }, h("span", { class: "dot", style: `background:${p.color}` }), p.name, p.locked ? h("span", { class: "badge" }, "locked") : null),
+      c.sync ? h("div", { class: `sync s-${c.sync.state}`, title: c.sync.detail }, syncLabel(c.sync)) : null,
       h("div", { class: "meta" }, c.saves ? `${pct(c.percent)} · ${c.chapter ?? ""}` : "No saves yet", h("br"), c.mission ?? "", h("br"), p.lastPlayed ? `Played ${p.lastPlayed.replace("T", " ").slice(0, 16)}` : ""),
       h("div", { class: "icons", onclick: (e: Event) => e.stopPropagation() },
         btn("Archive", () => openArchive(p.id), "b", { title: "Archived saves and backups" }),
@@ -162,7 +163,8 @@ function viewPlayers(m: HTMLElement) {
       h("span", { class: "spacer" }),
       btn("Back up now", async () => { const r = await api.backupNow(p.id); await refresh(); return r; }, "b", { disabled: !!S.running }),
       btn("Preload", () => startRun(() => api.tool("preload", p.id)), "b", { disabled: !!S.running || !inst }),
-      btn(`▶ Play as ${p.name}`, () => startRun(() => api.play(p.id)), "b primary", { disabled: !!S.running || !inst })),
+      btn(`▶ Play as ${p.name}`, () => playFlow(cur), "b primary", { disabled: !!S.running || !inst })),
+    cur.sync ? syncPanel(cur) : null,
     h("p", { class: "muted small" }, inst ? `${inst.name} · data ${cur.dataDir}` : ""),
     warn.length ? h("div", { class: "warn", style: "margin:10px 0" }, ...warn.map((w) => h("div", {}, `⚠ ${w}`))) : null,
     p.lastSummary ? h("p", {}, `Last run: ${p.lastSummary}`) : null));
@@ -188,8 +190,174 @@ function editPlayer(p: Player) {
   const confirmBox = h("input", { placeholder: "Type the name to delete", style: "flex:1;min-width:220px" }) as HTMLInputElement;
   modal(h("h2", {}, `Player: ${p.name}`), field("Name", name), field("Colour", color), field("Install", install), field("Console", consoleSel), field("Locked", h("span", { class: "check" }, locked, h("span", { class: "muted small" }, "restores need the player's name typed"))),
     h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Cancel", closeModal), btn("Save", async () => { await api.updatePlayer(d); closeModal(); await refresh(); }, "b primary")),
+    ...syncSection(p),
     h("h3", {}, "Delete"), h("p", { class: "muted small" }, "Moves the player's folder (saves, library, backups) to _to_delete. Nothing is erased."),
     h("div", { class: "row" }, confirmBox, btn("Delete player", async () => { const r = await api.deletePlayer(p.id, confirmBox.value); closeModal(); await refresh(); return `Moved to ${r}`; }, "b danger")));
+}
+
+// ---------- sync ----------
+const SYNC_LABEL: Record<string, string> = {
+  inSync: "✓ In sync", ahead: "↑ Saves to send", newer: "↓ Newer saves", pushPending: "↑ Send pending",
+  staleOwnLock: "↑ Lock left on this PC", lockedOther: "🔒 Playing elsewhere", playingHere: "● Playing here",
+  waiting: "… Saves arriving", conflict: "⚠ Conflict", unreachable: "⚠ Folder unreachable",
+};
+function syncLabel(s: SyncStatus) {
+  return s.state === "lockedOther" && s.lockMachine ? `🔒 Playing on ${s.lockMachine}` : SYNC_LABEL[s.state] ?? s.state;
+}
+const when = (t: string) => (t ? new Date(t).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
+
+/** Play: a synced player checks the folder and takes the lock first (up to ~20 s). */
+async function playFlow(c: PlayerCard) {
+  const p = c.player;
+  if (!p.syncId) return startRun(() => api.play(p.id));
+  modal(h("h2", {}, `Starting ${p.name}`), h("p", {}, "Checking the sync folder and taking the lock so no other PC starts this player. This takes about 15 seconds."), h("div", { class: "spinner" }));
+  let r;
+  try {
+    r = await api.syncPrepare(p.id);
+  } catch (e) {
+    closeModal();
+    throw e;
+  }
+  if (!r.ready) {
+    await refresh();
+    return syncDialog(p, r.status);
+  }
+  closeModal();
+  await startRun(() => api.play(p.id));
+  if (r.notes.length) toast(r.notes.join(" "));
+}
+
+function syncPanel(c: PlayerCard) {
+  const s = c.sync!;
+  const p = c.player;
+  return h("div", { class: `syncpanel s-${s.state}` },
+    h("span", {}, h("b", {}, syncLabel(s)), s.state === "inSync" ? null : h("span", { class: "muted" }, ` ${s.detail}`)),
+    h("span", { class: "spacer" }),
+    s.state === "conflict" || s.state === "lockedOther" || s.state === "unreachable" ? btn("Details…", () => syncDialog(p, s)) : null,
+    btn("Sync now", () => syncNowFlow(p), "b", { disabled: !!S.running }),
+    btn("History", () => syncHistory(p)));
+}
+
+/** Sync now; a conflict found on the way opens the keep-which-side dialog. */
+async function syncNowFlow(p: Player) {
+  try {
+    const r = await api.syncNow(p.id);
+    await refresh();
+    return r;
+  } catch (e) {
+    await refresh();
+    const s = S.players.find((x) => x.player.id === p.id)?.sync;
+    if (s?.state === "conflict") return syncDialog(p, s);
+    throw e;
+  }
+}
+
+/** Why Play can't go ahead, and what to do about it. */
+function syncDialog(p: Player, s: SyncStatus) {
+  const retry = btn("Retry", () => { closeModal(); const c = S.players.find((x) => x.player.id === p.id); if (c) return playFlow(c); });
+  const later = btn("Decide later", closeModal);
+  if (s.state === "conflict") {
+    const names = [...new Set(s.sides.flatMap((x) => x.slots.map((y) => y.name)))].sort();
+    const head = h("tr", {}, h("th", {}, "Slot"), ...s.sides.map((x) => h("th", {}, x.thisPc && x.id === "local" ? `This PC (${x.machine})` : `${x.machine}${x.created ? ` · ${when(x.created)}` : ""}`)));
+    const rows = names.map((n) => h("tr", {}, h("td", {}, n), ...s.sides.map((x) => {
+      const y = x.slots.find((z) => z.name === n);
+      const differs = new Set(s.sides.map((o) => o.slots.find((z) => z.name === n)?.hash ?? "")).size > 1;
+      return h("td", { class: differs ? "differs" : "" }, y ? `${y.title ?? "?"} · ${pct(y.percent)}` : h("span", { class: "muted" }, "—"));
+    })));
+    const furthest = h("tr", {}, h("td", {}, h("b", {}, "Furthest save")), ...s.sides.map((x) => h("td", {}, h("b", {}, pct(x.furthest)))));
+    modal(h("h2", {}, `${p.name}: choose which saves to keep`),
+      h("p", {}, "Both this PC and another PC have saves the other doesn't, so they can't be combined. Keep one side as a whole. The other side's saves go into this PC's archive, so you can still restore any of them into a slot later."),
+      h("table", { class: "conflict" }, h("thead", {}, head), h("tbody", {}, ...rows, furthest)),
+      h("div", { class: "row" }, h("span", { class: "spacer" }), later,
+        ...s.sides.map((x) => btn(`${x.suggested ? "★ " : ""}Keep ${x.id === "local" ? "this PC's" : `${x.machine}'s`} saves`, async () => {
+          const r = await api.syncResolve(p.id, x.id); closeModal(); await refresh(); return r;
+        }, x.suggested ? "b primary" : "b"))),
+      h("p", { class: "muted small" }, "★ marks the side with the furthest save. Highlighted slots differ between the sides."));
+    return;
+  }
+  if (s.state === "lockedOther") {
+    const confirmBox = h("input", { placeholder: "Type the player's name", style: "flex:1;min-width:220px" }) as HTMLInputElement;
+    modal(h("h2", {}, `${p.name} is in use`), h("p", {}, s.detail),
+      h("p", { class: "muted" }, "Only one PC can play a player at a time. Wait until the other PC closes the game, then press Play again."),
+      h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Close", closeModal), retry),
+      h("h3", {}, "Force unlock"),
+      h("p", { class: "muted small" }, `Only if ${s.lockMachine || "the other PC"} crashed or lost its connection. Saves it made since its last sync will show up as a conflict when it comes back, and you'll choose which to keep.`),
+      h("div", { class: "row" }, confirmBox, btn("Force unlock", async () => { const r = await api.syncForceUnlock(p.id, confirmBox.value); closeModal(); await refresh(); return r; }, "b danger")));
+    return;
+  }
+  if (s.state === "unreachable") {
+    modal(h("h2", {}, "Sync folder unreachable"), h("p", {}, s.detail),
+      h("p", { class: "muted" }, "A synced player can't start without the folder, because the launcher can't check whether another PC is playing it. Start the cloud app or reconnect the drive, then retry. Or stop syncing this player to play it on this PC only."),
+      h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Close", closeModal),
+        btn("Stop syncing this player", async () => { if (!confirm(`Stop syncing ${p.name} on this PC? Its saves stay here; nothing in the sync folder changes.`)) return; await api.syncStop(p.id); closeModal(); await refresh(); return "Sync stopped for this player."; }), retry));
+    return;
+  }
+  modal(h("h2", {}, s.state === "waiting" ? "Saves still arriving" : "Can't start yet"), h("p", {}, s.detail),
+    h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Close", closeModal), retry));
+}
+
+async function syncHistory(p: Player) {
+  const items = await api.syncHistory(p.id);
+  const kind: Record<string, string> = { session: "Session", share: "Shared", resolve: "Conflict resolved", "sync-now": "Sync now" };
+  modal(h("div", { class: "modal-head" }, h("h2", {}, `${p.name}: sync history`), h("span", { class: "spacer" }), btn("Close", closeModal)),
+    items.length
+      ? h("table", { class: "hist" },
+        h("thead", {}, h("tr", {}, h("th", {}, "When"), h("th", {}, "PC"), h("th", {}, "What"), h("th", {}, "Session"), h("th", {}, "Furthest"))),
+        h("tbody", {}, ...items.map((i) => h("tr", { class: i.isBase ? "base" : "" },
+          h("td", {}, when(i.manifest.created), i.isBase ? h("span", { class: "badge" }, "this PC's saves") : null),
+          h("td", {}, i.manifest.machine, i.thisPc ? h("span", { class: "muted" }, " (this PC)") : null),
+          h("td", {}, kind[i.manifest.kind] ?? i.manifest.kind, h("div", { class: "muted small" }, i.manifest.summary)),
+          h("td", {}, i.manifest.sessionStart ? `${when(i.manifest.sessionStart)} → ${i.manifest.sessionEnd ? new Date(i.manifest.sessionEnd).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "?"}` : ""),
+          h("td", {}, pct(i.manifest.furthest))))))
+      : h("p", { class: "muted" }, "Nothing in the sync folder yet."));
+}
+
+function syncSection(p: Player): HTMLElement[] {
+  if (!S.config.syncFolder) return [h("h3", {}, "Sync"), h("p", { class: "muted small" }, "Sync is off. Choose a sync folder under Paths & import to share this player's saves with another PC.")];
+  if (!p.syncId) return [h("h3", {}, "Sync"), h("p", { class: "muted small" }, "Shares only this player's game saves through the sync folder. Settings and backups stay on each PC."),
+    h("div", { class: "row" }, btn("Share this player", async () => { await api.syncShare(p.id); closeModal(); await refresh(); return `${p.name} is now synced.`; }, "b primary"))];
+  return [h("h3", {}, "Sync"), h("p", { class: "muted small" }, `Synced as ${p.syncId}.`),
+    h("div", { class: "row" },
+      btn("Sync now", () => { closeModal(); return syncNowFlow(p); }),
+      btn("History", () => syncHistory(p)),
+      btn("Stop syncing", async () => { if (!confirm(`Stop syncing ${p.name} on this PC? Its saves stay here; nothing in the sync folder changes.`)) return; await api.syncStop(p.id); closeModal(); await refresh(); return "Sync stopped for this player."; }))];
+}
+
+function viewSync(m: HTMLElement) {
+  const d = { folder: S.config.syncFolder, name: S.config.machineName };
+  const name = h("input", { value: d.name, oninput: (e: Event) => (d.name = (e.target as HTMLInputElement).value) });
+  m.append(h("h3", {}, "Sync between PCs (optional)"),
+    h("div", { class: "panel" },
+      h("p", { class: "muted small" }, "Off until you choose a folder. Pick one both PCs can see (Dropbox, Google Drive, a mapped drive); the cloud app moves the files. Only the game saves of players you share are synced, and a player can only be played on one PC at a time."),
+      field("Sync folder", ...pathInput(d.folder, (v) => (d.folder = v))), field("This PC's name", name),
+      h("div", { class: "row" },
+        S.config.syncFolder ? btn("Turn sync off", async () => { if (!confirm("Turn sync off on this PC? Shared players can't start until it's back on or you stop syncing them.")) return; await api.setSync("", d.name); await refresh(); return "Sync is off."; }) : null,
+        h("span", { class: "spacer" }),
+        btn("Open sync log", () => api.open(`${S.root}\\logs\\sync.log`)),
+        btn("Save", async () => { await api.setSync(d.folder, d.name); await refresh(); return d.folder ? "Sync folder saved." : "Sync is off."; }, "b primary"))));
+  if (!S.config.syncFolder) return;
+  const list = h("div", {}, h("p", { class: "muted" }, "Reading the sync folder…"));
+  m.append(h("h3", {}, "Shared players in the sync folder"), h("div", { class: "panel" }, list));
+  void api.syncRemote().then((rs) => {
+    const unlinked = S.players.filter((x) => !x.player.syncId);
+    list.replaceChildren(rs.length
+      ? h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Player"), h("th", {}, "Latest"), h("th", {}, "On this PC"), h("th", {}))),
+        h("tbody", {}, ...rs.map((r) => {
+          const local = S.players.find((x) => x.player.syncId === r.syncId);
+          const target = h("select", {}, h("option", { value: "" }, "as a new player"), ...unlinked.map((x) => h("option", { value: x.player.id }, `into ${x.player.name}`))) as HTMLSelectElement;
+          return h("tr", {},
+            h("td", {}, r.name, h("div", { class: "muted small" }, `shared by ${r.createdBy}`)),
+            h("td", {}, r.latest ? `${r.latest.machine} · ${when(r.latest.created)} · ${pct(r.latest.furthest)}` : "no saves yet", r.lockedBy ? h("div", { class: "muted small" }, `🔒 playing on ${r.lockedBy}`) : null),
+            h("td", {}, local ? local.player.name : h("span", { class: "muted" }, "not joined")),
+            h("td", {}, local ? null : h("span", { class: "row" }, target, btn("Join", async () => {
+              const id = await api.syncJoin(r.syncId, target.value || undefined);
+              await api.selectPlayer(id);
+              await refresh();
+              return "Joined. The saves come in when you press Play or Sync now.";
+            }, "b primary"))));
+        })))
+      : h("p", { class: "muted" }, "No shared players yet. Share one from its ⋯ menu."));
+  }).catch((e) => list.replaceChildren(h("p", { class: "warn" }, String(e))));
 }
 
 // ---------- archive ----------
@@ -464,6 +632,7 @@ function viewPaths(m: HTMLElement) {
       field("Save-manager folder (import)", ...pathInput(c.saveManagerDir, (v) => (c.saveManagerDir = v))), field("Theme", theme),
       h("p", { class: "muted small" }, `Launcher data: ${S.root} ${S.portable ? "(portable: paths inside the launcher folder are kept relative)" : "(not portable: put portable.flag beside the exe to keep everything there)"}`),
       h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Save", async () => { await api.savePaths(c); await refresh(); return "Saved."; }, "b primary"))));
+  viewSync(m);
   const cur = current();
   m.append(h("h3", {}, `Import into ${cur ? cur.player.name : "(pick a player first)"}`));
   if (!cur) return;
@@ -617,3 +786,5 @@ void listen<RunEnded>("run-ended", async (ev) => {
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
 void refresh().catch((e) => toast(String(e), true));
+
+window.addEventListener("focus", () => { if (!document.querySelector(".modal-bg")) void run(refresh); });
