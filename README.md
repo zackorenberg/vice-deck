@@ -84,9 +84,10 @@ A player's folder `players\<id>\`:
 
 ## First setup
 
-1. **Installs → Find installs next to the launcher.** This scans up to three folders above the
-   launcher for `larp-v*` / `vodka-v*` folders that contain `larp.exe` or `vodka.exe`, either
-   directly or under `target\release`. Check each install's cache folder and save it.
+1. **Installs → Detect from a folder…** Pick a layer's folder (the repo, its `portable` folder,
+   `target\release`, or an unzipped release) and the form fills in. See [Installs](#installs).
+   **Find installs next to the launcher** does the same for every `larp*` / `vodka*` folder up to
+   three levels above the launcher.
 2. **Paths & import.** Set the game folder (the one with `game_scarlett_master.exe`), and the
    save-manager folder if you want to import its library.
 3. **Players → +.** Name the player. In **Paths & import**:
@@ -218,6 +219,31 @@ The table warns about:
 
 One install is the default. Each player can use another.
 
+**Detect from a folder…** searches the folder you pick, four levels down, for `larp.exe` and
+`vodka.exe`, and fills in every field it can for each one:
+
+| Layout | Recognised by | Where the fields come from |
+| --- | --- | --- |
+| Source build | the exe in `<repo>\target\release` | `<repo>\vodka-env.cmd` / `larp-env.cmd`, then `target\shader-replace`, `target\release\streamline`, `SDL3.dll` beside the exe |
+| Portable export | the exe beside `<kind>-env.cmd` or `cache\` (what `export-portable.cmd` makes), in `<repo>\portable` or copied anywhere | its own env script, then `shader-replace\`, `streamline\`, `dlss\`, `cache\`, `SDL3.dll` beside the exe |
+| Release download | the exe at the top of the folder | files beside the exe |
+
+- The env script's `set "NAME=value"` lines are read, with `%~dp0` and earlier variables
+  expanded. The cache, shader-replace, DLSS, Streamline and SDL paths come from the script first.
+- The console comes from `--console series-s` / `series-x` in the script.
+- Other `LARP_*` / `VODKA_*` settings in the script, such as `LARP_RT` or
+  `LARP_KEEP_GRAPHICS_PIPELINES`, go into **Extra environment**. Settings the launcher manages
+  itself (game, data, bindings, and the path fields) are left out.
+- DLSS falls back to a `dlss*` SDK folder next to the layers, for example
+  `dlss-310.9.16\bin\x64`.
+- A cache inside a folder holding `.larp-root` is refused by the layer, so in that case a
+  `<install>-cache` folder beside it is suggested instead.
+- If the script names a game folder and none is set yet, the form offers **Use it**.
+- Under the form, each field says where its value came from, and anything to check is
+  flagged ⚠.
+
+Nothing is saved until you press **Save**.
+
 ## Paths and import
 
 - **Game folder:** where `game_scarlett_master.exe` is.
@@ -225,8 +251,8 @@ One install is the default. Each player can use another.
 - **Backups kept per player:** 60 by default.
 - **Save-manager folder** and **Theme**.
 - **Import into <selected player>:**
-  - **larp's default folder** or **Choose a saves folder…** copies a `...\7952987A\saves`
-    folder in. It never moves it, and follows a junction. The player's current saves are
+  - **larp's default folder** or **Choose a saves folder…** copies a saves folder in. You can
+    pick the `saves` folder itself, or the `7952987A`, data or portable folder that holds it. It never moves it, and follows a junction. The player's current saves are
     zipped, archived and moved to `_to_delete` first.
   - **Import library** copies `saves.ps1` library entries. Saves already present are skipped
     by hash, and `saves.ps1` keeps working on its own copy.
@@ -445,7 +471,7 @@ Requirements: Rust (stable), Node 22, and the WebView2 runtime.
 ```powershell
 npx --yes pnpm@10 install --frozen-lockfile
 npx --yes pnpm@10 tauri build     # exe: src-tauri\target\release\playthrough-launcher.exe
-cd src-tauri; cargo test          # 11 tests, including two-PC sync tests
+cd src-tauri; cargo test          # 13 tests, including two-PC sync and install detection
 ```
 
 For development, `npx pnpm@10 tauri dev` runs the launcher with hot reload. The environment
@@ -472,6 +498,7 @@ handy for running two "PCs" side by side on one machine against one sync folder.
 - **`store.rs`:** the data folder, portable mode and `config.json`.
 - **`procs.rs`:** detecting running layers, and keeping Windows awake.
 - **`errors.rs`:** the troubleshooting database.
+- **`detect.rs`:** finding installs in a folder and filling in their paths.
 - **`main.rs`:** the commands the UI calls.
 - **`src/main.ts`, `src/api.ts`, `src/style.css`:** the UI, plain TypeScript with no framework.
 - **`scripts/make-release.ps1`:** the release package.

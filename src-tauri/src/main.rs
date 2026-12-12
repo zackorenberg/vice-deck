@@ -2,6 +2,7 @@
 //! Playthrough Launcher: players, settings profiles and save archives for larp-family layers.
 
 mod chapters;
+mod detect;
 mod errors;
 mod ini;
 mod kinds;
@@ -626,64 +627,44 @@ fn set_default_install(st: S, id: String) -> R<()> {
     e(cfg.save(&st.root))
 }
 
-/// Installs found beside the launcher's folder (or in `folder`): `<name>\target\release\{larp,vodka}.exe`
-/// or `<name>\{larp,vodka}.exe`, with `<name>-cache` as the cache when it exists.
+/// Installs inside `folder`, or (with no folder) in the folders next to the launcher, up to three
+/// levels up. Exes already in the list are left out.
 #[tauri::command]
-fn find_installs(st: S, folder: Option<String>) -> R<Vec<Install>> {
-    // The launcher may sit in a subfolder (project_launcher\release): look up to three levels up.
-    let bases: Vec<PathBuf> = match folder.filter(|f| !f.trim().is_empty()) {
-        Some(f) => vec![PathBuf::from(f)],
-        None => st
-            .root
-            .exe_dir
-            .ancestors()
-            .skip(1)
-            .take(3)
-            .map(Path::to_path_buf)
-            .collect(),
-    };
-    let known: Vec<PathBuf> = st
+fn find_installs(st: S, folder: Option<String>) -> R<Vec<detect::Detected>> {
+    let known: Vec<String> = st
         .cfg
         .lock()
         .unwrap()
         .installs
         .iter()
-        .map(|i| st.root.resolve(&i.exe))
+        .map(|i| st.root.resolve(&i.exe).display().to_string().to_lowercase())
         .collect();
-    let mut out: Vec<Install> = vec![];
-    for base in bases {
-        let Ok(rd) = std::fs::read_dir(&base) else {
-            continue;
-        };
-        for d in rd.flatten().filter(|d| d.path().is_dir()) {
-            let name = d.file_name().to_string_lossy().into_owned();
-            for (kind, exe) in [("vodka", "vodka.exe"), ("larp", "larp.exe")] {
-                for cand in [
-                    d.path().join("target").join("release").join(exe),
-                    d.path().join(exe),
-                ] {
-                    if cand.is_file()
-                        && !known.contains(&cand)
-                        && !out.iter().any(|o| Path::new(&o.exe) == cand)
-                    {
-                        // VODKA's caches are often shared between versions: take the newest sibling <kind>-*-cache.
-                        let own = base.join(format!("{name}-cache"));
-                        let cache = if own.is_dir() { own } else { PathBuf::new() };
-                        let sr = d.path().join("target").join("shader-replace");
-                        let label = name.replace("-v", " v").replace("vodka", "VODKA");
-                        out.push(Install {
-                            name: label,
-                            kind: kind.into(),
-                            exe: cand.display().to_string(),
-                            cache_dir: cache.display().to_string(),
-                            shader_replace: if kind == "vodka" && sr.is_dir() {
-                                sr.display().to_string()
-                            } else {
-                                String::new()
-                            },
-                            ..Default::default()
-                        });
-                        break;
+    let mut out: Vec<detect::Detected> = vec![];
+    let mut push = |d: detect::Detected| {
+        let k = d.install.exe.to_lowercase();
+        if !known.contains(&k) && !out.iter().any(|o| o.install.exe.to_lowercase() == k) {
+            out.push(d);
+        }
+    };
+    match folder.filter(|f| !f.trim().is_empty()) {
+        Some(f) => {
+            let f = PathBuf::from(f.trim());
+            if !f.is_dir() {
+                return Err(format!("{} isn't a folder.", f.display()));
+            }
+            detect::detect(&f).into_iter().for_each(&mut push);
+        }
+        None => {
+            // The launcher may sit in a subfolder (project_launcher\release).
+            for base in st.root.exe_dir.ancestors().skip(1).take(3) {
+                let Ok(rd) = std::fs::read_dir(base) else { continue };
+                let mut dirs: Vec<PathBuf> =
+                    rd.flatten().map(|d| d.path()).filter(|p| p.is_dir()).collect();
+                dirs.sort();
+                for d in dirs {
+                    let n = d.file_name().unwrap().to_string_lossy().to_lowercase();
+                    if n.starts_with("larp") || n.starts_with("vodka") {
+                        detect::detect(&d).into_iter().for_each(&mut push);
                     }
                 }
             }
@@ -1237,10 +1218,7 @@ fn import_saves(st: S, player_id: String, source: String) -> R<String> {
     let cfg = st.cfg.lock().unwrap().clone();
     let pr = cfg.players_root(&st.root);
     let pp = PlayerPaths::new(&pr, &player_id);
-    let src = std::fs::canonicalize(&source).map_err(|x| format!("{source}: {x}"))?;
-    if saves::slots(&src).map(|s| s.is_empty()).unwrap_or(true) {
-        return Err(format!("No save slots under {source}"));
-    }
+    let src = e(find_saves_folder(Path::new(source.trim())))?;
     e(post_run_saves(&st, &cfg, &player_id, None))?;
     let _g = st.busy.lock().unwrap();
     if pp.saves().exists()
@@ -1253,6 +1231,29 @@ fn import_saves(st: S, player_id: String, source: String) -> R<String> {
     let n = e(util::copy_tree(&src, &pp.saves()))?;
     let added = e(saves::archive(&pp.saves(), &pp.library(), Some("import")))?;
     Ok(format!("Copied {n} files; {} saves archived", added.len()))
+}
+
+/// The saves folder for an import: the folder itself, or `saves` under a `7952987A`, data,
+/// portable or layer folder picked instead.
+fn find_saves_folder(picked: &Path) -> Result<PathBuf> {
+    let src = std::fs::canonicalize(picked)
+        .map_err(|x| anyhow::anyhow!("{}: {x}", picked.display()))?;
+    let t = store::TITLE_ID;
+    for cand in [
+        src.clone(),
+        src.join("saves"),
+        src.join(t).join("saves"),
+        src.join("data").join(t).join("saves"),
+        src.join("portable").join("data").join(t).join("saves"),
+    ] {
+        if saves::slots(&cand).map(|s| !s.is_empty()).unwrap_or(false) {
+            return Ok(cand);
+        }
+    }
+    bail!(
+        "No saves found in {}. Pick the saves folder (…\\{t}\\saves) or the data folder that holds it.",
+        picked.display()
+    )
 }
 
 #[tauri::command]

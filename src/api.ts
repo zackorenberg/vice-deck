@@ -4,6 +4,7 @@ export type Install = {
   id: string; name: string; kind: string; exe: string; cacheDir: string; shaderReplace: string;
   dlssPath: string; streamlineDir: string; sdlPath: string; console: string; extraEnv: string[];
 };
+export type Detected = { install: Install; found: string[]; check: string[]; gameDir: string | null; layout: string };
 export type Config = {
   installs: Install[]; defaultInstall: string; gameDir: string; gameExeName: string; playersRoot: string;
   backupKeep: number; currentPlayer: string; defaultProfile: string; saveManagerDir: string; theme: string;
@@ -46,7 +47,7 @@ export const api = {
   saveInstall: (install: Install, makeDefault: boolean) => invoke<Install>("save_install", { install, makeDefault }),
   removeInstall: (id: string) => invoke<void>("remove_install", { id }),
   setDefaultInstall: (id: string) => invoke<void>("set_default_install", { id }),
-  findInstalls: (folder?: string) => invoke<Install[]>("find_installs", { folder }),
+  findInstalls: (folder?: string) => invoke<Detected[]>("find_installs", { folder }),
   createPlayer: (name: string) => invoke<Player>("create_player", { name }),
   updatePlayer: (player: Player) => invoke<void>("update_player", { player }),
   selectPlayer: (id: string) => invoke<void>("select_player", { id }),

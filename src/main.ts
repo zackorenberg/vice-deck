@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { open as pick } from "@tauri-apps/plugin-dialog";
-import { api, AppView, Install, KeyInfo, Player, PlayerCard, Profile, Progress, RunEnded, Schema, SyncStatus } from "./api";
+import { api, AppView, Detected, Install, KeyInfo, Player, PlayerCard, Profile, Progress, RunEnded, Schema, SyncStatus } from "./api";
 
 type View = "players" | "settings" | "installs" | "paths" | "tools" | "trouble" | "running";
 let view: View = "players";
@@ -53,13 +53,38 @@ async function run(f: () => unknown) {
   }
 }
 
+/** Yes/no in the launcher's own style; stacks above an open dialog without closing it. */
+function ask(text: string, yes = "OK"): Promise<boolean> {
+  return new Promise((resolve) => {
+    const done = (v: boolean) => { bg.remove(); resolve(v); };
+    const ok = btn(yes, () => done(true), "b primary");
+    const bg = h("div", { class: "modal-bg ask", onclick: (e: Event) => { if (e.target === bg) done(false); } },
+      h("div", { class: "modal small-modal", onkeydown: (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); done(false); } } },
+        h("p", {}, text), h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Cancel", () => done(false)), ok)));
+    document.body.append(bg);
+    ok.focus();
+  });
+}
+
+/** True while a native file dialog is open: its closing refocuses the window, which must not re-render a form. */
+let picking = false;
 async function pickFolder(current?: string) {
-  const r = await pick({ directory: true, defaultPath: current || undefined });
-  return typeof r === "string" ? r : null;
+  picking = true;
+  try {
+    const r = await pick({ directory: true, defaultPath: current || undefined });
+    return typeof r === "string" ? r : null;
+  } finally {
+    setTimeout(() => (picking = false), 500);
+  }
 }
 async function pickFile(current?: string, ext?: string[]) {
-  const r = await pick({ directory: false, defaultPath: current || undefined, filters: ext ? [{ name: ext.join(", "), extensions: ext }] : undefined });
-  return typeof r === "string" ? r : null;
+  picking = true;
+  try {
+    const r = await pick({ directory: false, defaultPath: current || undefined, filters: ext ? [{ name: ext.join(", "), extensions: ext }] : undefined });
+    return typeof r === "string" ? r : null;
+  } finally {
+    setTimeout(() => (picking = false), 500);
+  }
 }
 function pathInput(value: string, onchange: (v: string) => void, file = false, ext?: string[]): [HTMLElement, HTMLElement] {
   const i = h("input", { value, onchange: () => onchange(i.value) }) as HTMLInputElement;
@@ -79,7 +104,7 @@ function modal(...kids: Kid[]) {
   document.body.append(bg);
 }
 function closeModal() {
-  document.querySelector(".modal-bg")?.remove();
+  document.querySelector(".modal-bg:not(.ask)")?.remove();
 }
 
 // ---------- render ----------
@@ -289,7 +314,7 @@ function syncDialog(p: Player, s: SyncStatus) {
     modal(h("h2", {}, "Sync folder unreachable"), h("p", {}, s.detail),
       h("p", { class: "muted" }, "A synced player can't start without the folder, because the launcher can't check whether another PC is playing it. Start the cloud app or reconnect the drive, then retry. Or stop syncing this player to play it on this PC only."),
       h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Close", closeModal),
-        btn("Stop syncing this player", async () => { if (!confirm(`Stop syncing ${p.name} on this PC? Its saves stay here; nothing in the sync folder changes.`)) return; await api.syncStop(p.id); closeModal(); await refresh(); return "Sync stopped for this player."; }), retry));
+        btn("Stop syncing this player", async () => { if (!await ask(`Stop syncing ${p.name} on this PC? Its saves stay here; nothing in the sync folder changes.`)) return; await api.syncStop(p.id); closeModal(); await refresh(); return "Sync stopped for this player."; }), retry));
     return;
   }
   modal(h("h2", {}, s.state === "waiting" ? "Saves still arriving" : "Can't start yet"), h("p", {}, s.detail),
@@ -320,7 +345,7 @@ function syncSection(p: Player): HTMLElement[] {
     h("div", { class: "row" },
       btn("Sync now", () => { closeModal(); return syncNowFlow(p); }),
       btn("History", () => syncHistory(p)),
-      btn("Stop syncing", async () => { if (!confirm(`Stop syncing ${p.name} on this PC? Its saves stay here; nothing in the sync folder changes.`)) return; await api.syncStop(p.id); closeModal(); await refresh(); return "Sync stopped for this player."; }))];
+      btn("Stop syncing", async () => { if (!await ask(`Stop syncing ${p.name} on this PC? Its saves stay here; nothing in the sync folder changes.`)) return; await api.syncStop(p.id); closeModal(); await refresh(); return "Sync stopped for this player."; }))];
 }
 
 function viewSync(m: HTMLElement) {
@@ -331,7 +356,7 @@ function viewSync(m: HTMLElement) {
       h("p", { class: "muted small" }, "Off until you choose a folder. Pick one both PCs can see (Dropbox, Google Drive, a mapped drive); the cloud app moves the files. Only the game saves of players you share are synced, and a player can only be played on one PC at a time."),
       field("Sync folder", ...pathInput(d.folder, (v) => (d.folder = v))), field("This PC's name", name),
       h("div", { class: "row" },
-        S.config.syncFolder ? btn("Turn sync off", async () => { if (!confirm("Turn sync off on this PC? Shared players can't start until it's back on or you stop syncing them.")) return; await api.setSync("", d.name); await refresh(); return "Sync is off."; }) : null,
+        S.config.syncFolder ? btn("Turn sync off", async () => { if (!await ask("Turn sync off on this PC? Shared players can't start until it's back on or you stop syncing them.")) return; await api.setSync("", d.name); await refresh(); return "Sync is off."; }) : null,
         h("span", { class: "spacer" }),
         btn("Open sync log", () => api.open(`${S.root}\\logs\\sync.log`)),
         btn("Save", async () => { await api.setSync(d.folder, d.name); await refresh(); return d.folder ? "Sync folder saved." : "Sync is off."; }, "b primary"))));
@@ -429,7 +454,7 @@ async function openArchive(playerId: string, tab: "saves" | "backups" = "saves")
         h("td", {}, h("div", { class: "row" },
           btn(pinned ? "Unpin" : "Pin", async () => { await api.pinBackup(playerId, name, !pinned); await openArchive(playerId, "backups"); }),
           btn("Restore whole folder", async () => {
-            if (!confirm(`Replace ${A.player.name}'s saves folder with ${name}? The current folder is zipped and archived first, then moved to _to_delete.`)) return;
+            if (!await ask(`Replace ${A.player.name}'s saves folder with ${name}? The current folder is zipped and archived first, then moved to _to_delete.`)) return;
             const r = await api.restoreBackup(playerId, name, confirmName());
             await openArchive(playerId, "backups");
             return r;
@@ -533,7 +558,7 @@ async function renderEditor(el: HTMLElement) {
     h("input", { placeholder: "Search", value: settingsSearch, oninput: (e: Event) => { settingsSearch = (e.target as HTMLInputElement).value; filter(); } }),
     target.kind === "profile" && profile ? btn("Make default", async () => { await api.saveProfile(profile, true); await refresh(); }) : null,
     target.kind === "profile" && profile ? btn("Rename", async () => { const n = prompt("Name", profile.name); if (n) { await api.saveProfile({ ...profile, name: n, values }, false); await refresh(); } }) : null,
-    target.kind === "profile" && profile ? btn("Delete", async () => { if (confirm(`Delete profile ${profile.name}? (moved to _to_delete)`)) { await api.deleteProfile(profile.id); settingsTarget = null; await refresh(); } }, "b danger") : null));
+    target.kind === "profile" && profile ? btn("Delete", async () => { if (await ask(`Delete profile ${profile.name}? (moved to _to_delete)`)) { await api.deleteProfile(profile.id); settingsTarget = null; await refresh(); } }, "b danger") : null));
   for (const section of schema.sections) {
     el.append(h("h3", {}, `[${section}]`));
     for (const k of schema.keys.filter((x) => x.section === section)) {
@@ -576,13 +601,12 @@ const blankInstall = (): Install => ({ id: "", name: "", kind: S.kinds.includes(
 
 function viewInstalls(m: HTMLElement) {
   m.append(h("div", { class: "row" }, h("h2", {}, "Installs"), h("span", { class: "spacer" }),
-    btn("Find installs next to the launcher", async () => {
-      const found = await api.findInstalls();
-      if (!found.length) return "Nothing new found beside the launcher's folder.";
-      modal(h("h2", {}, "Found"), h("p", { class: "muted" }, "Pick one to fill the form; check the cache folder before saving."),
-        ...found.map((f) => h("div", { class: "row" }, h("span", {}, `${f.name} (${f.kind})`), h("span", { class: "muted small" }, f.exe), h("span", { class: "spacer" }),
-          btn("Use", () => { editingInstall = f; closeModal(); render(); }))));
-    }),
+    btn("Detect from a folder…", async () => {
+      const f = await pickFolder();
+      if (!f) return;
+      showFound(await api.findInstalls(f), `Nothing new found in ${f}. Pick the layer's folder, its portable folder or target\\release.`);
+    }, "b primary"),
+    btn("Find installs next to the launcher", async () => showFound(await api.findInstalls(), "Nothing new found beside the launcher's folder.")),
     btn("Add", () => { editingInstall = blankInstall(); render(); })));
   const t = h("table", {}, h("tr", {}, ...["Name", "Kind", "Cache", "Status", ""].map((x) => h("th", {}, x))));
   for (const v of S.installs) {
@@ -594,11 +618,22 @@ function viewInstalls(m: HTMLElement) {
         btn("Edit", () => { editingInstall = { ...i, extraEnv: [...i.extraEnv] }; render(); }),
         btn("Duplicate", () => { editingInstall = { ...i, id: "", name: `${i.name} copy`, extraEnv: [...i.extraEnv] }; render(); }),
         btn("Folder", () => api.open(i.exe)),
-        btn("Remove", async () => { if (confirm(`Remove ${i.name} from the list? Its files stay.`)) { await api.removeInstall(i.id); await refresh(); } }, "b danger")))));
+        btn("Remove", async () => { if (await ask(`Remove ${i.name} from the list? Its files stay.`)) { await api.removeInstall(i.id); await refresh(); } }, "b danger")))));
   }
-  if (!S.installs.length) t.append(h("tr", {}, h("td", { colspan: "5", class: "muted" }, "No installs yet. Use Find installs or Add.")));
+  if (!S.installs.length) t.append(h("tr", {}, h("td", { colspan: "5", class: "muted" }, "No installs yet. Use Detect from a folder, Find installs or Add.")));
   m.append(t);
   if (editingInstall) m.append(installForm(editingInstall));
+}
+
+let detectedNotes: Detected | null = null;
+function showFound(found: Detected[], none: string) {
+  if (!found.length) return none;
+  const use = (f: Detected) => { editingInstall = f.install; detectedNotes = f; closeModal(); render(); };
+  if (found.length === 1) { use(found[0]); return "Filled in from the folder. Check the fields, then Save."; }
+  modal(h("h2", {}, "Found"), h("p", { class: "muted" }, "Pick one to fill in the form. Check it before saving."),
+    ...found.map((f) => h("div", { class: "row" },
+      h("span", {}, h("b", {}, f.install.name), ` · ${f.install.kind} · ${f.layout}`, h("div", { class: "muted small" }, f.install.exe)),
+      h("span", { class: "spacer" }), btn("Use", () => use(f)))));
 }
 
 function installForm(d: Install) {
@@ -614,9 +649,15 @@ function installForm(d: Install) {
     field("Name", name), field("Kind", kind), field("Executable", ...path("exe", true)), field("Cache folder", ...path("cacheDir")),
     field("Shader replace", ...path("shaderReplace")), field("DLSS folder", ...path("dlssPath")), field("Streamline folder", ...path("streamlineDir")), field("SDL folder", ...path("sdlPath")),
     field("Console", consoleSel), field("Extra environment (NAME=value per line)", env), field("Make default", mk),
+    detectedNotes && detectedNotes.install === d ? h("div", { class: "detected" },
+      h("div", { class: "small" }, h("b", {}, `Detected (${detectedNotes.layout} layout)`)),
+      ...detectedNotes.found.map((x) => h("div", { class: "muted small" }, `✓ ${x}`)),
+      ...detectedNotes.check.map((x) => h("div", { class: "warn small" }, `⚠ ${x}`)),
+      detectedNotes.gameDir && !S.gameExeFound ? h("div", { class: "row small" }, `Game folder from the script: ${detectedNotes.gameDir}`,
+        btn("Use it", async () => { await api.savePaths({ gameDir: detectedNotes!.gameDir!, gameExeName: S.config.gameExeName, playersRoot: S.config.playersRoot, backupKeep: S.config.backupKeep, saveManagerDir: S.config.saveManagerDir, theme: S.config.theme }); await refresh(); return "Game folder set."; })) : null) : null,
     h("p", { class: "muted small" }, "Changing a LARP_* value changes the warm-cache identity: the next start loads from the cache instead of starting warm."),
-    h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Cancel", () => { editingInstall = null; render(); }),
-      btn("Save", async () => { await api.saveInstall(d, mk.checked); editingInstall = null; await refresh(); }, "b primary")));
+    h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Cancel", () => { editingInstall = null; detectedNotes = null; render(); }),
+      btn("Save", async () => { await api.saveInstall(d, mk.checked); editingInstall = null; detectedNotes = null; await refresh(); }, "b primary")));
 }
 
 // ---------- paths & import ----------
@@ -638,11 +679,11 @@ function viewPaths(m: HTMLElement) {
   if (!cur) return;
   const id = cur.player.id;
   m.append(h("div", { class: "panel" },
-    h("p", {}, "Saves folder: copies (never moves) a ...\\7952987A\\saves folder into this player. A junction is followed. The player's current saves are zipped, archived and moved to _to_delete first."),
+    h("p", {}, "Saves folder: copies (never moves) a saves folder into this player. Pick the saves folder itself, or the 7952987A, data or portable folder that holds it. A junction is followed. The player's current saves are zipped, archived and moved to _to_delete first."),
     h("div", { class: "row" },
       btn("larp's default folder", async () => {
         const f = await api.defaultSavesFolder();
-        if (!confirm(`Copy ${f} into ${cur.player.name}?`)) return;
+        if (!await ask(`Copy ${f} into ${cur.player.name}?`)) return;
         const r = await api.importSaves(id, f);
         await refresh();
         return r;
@@ -727,7 +768,7 @@ function viewRunning(m: HTMLElement) {
         p?.complete ? h("span", { class: "ok" }, "· all queued pipelines made") : null,
         h("span", { class: "spacer" }),
         btn("Stop", async () => { await api.stop(false); return "Asked the game to close. If it is still running in 45 s, use Force stop."; }),
-        btn("Force stop", async () => { if (confirm("Terminate the layer now? Work already finished stays in the cache.")) await api.stop(true); }, "b danger")),
+        btn("Force stop", async () => { if (await ask("Terminate the layer now? Work already finished stays in the cache.")) await api.stop(true); }, "b danger")),
       frac !== null ? h("div", { class: "bar", style: "margin-top:8px" }, h("div", { style: `width:${(frac * 100).toFixed(1)}%` })) : null,
       r.mode !== "play" ? h("p", { class: "muted small" }, "The first minutes are slow (the largest compute and ray-tracing pipelines come first), so an early ETA is pessimistic. Do not use the game window a warm-up opens.") : null),
     h("pre", { class: "log", id: "log" }, logLines.slice(-400).join("\n")));
@@ -787,4 +828,9 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal
 
 void refresh().catch((e) => toast(String(e), true));
 
-window.addEventListener("focus", () => { if (!document.querySelector(".modal-bg")) void run(refresh); });
+// Coming back to the window refreshes the player cards (another PC may have synced), but never
+// a screen with a form on it: that would throw away what was typed or picked.
+window.addEventListener("focus", () => {
+  if (picking || view !== "players" || document.querySelector(".modal-bg")) return;
+  void run(refresh);
+});

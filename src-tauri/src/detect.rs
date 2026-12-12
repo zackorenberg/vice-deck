@@ -1,0 +1,419 @@
+//! Find layer installs inside a folder and fill in every path that can be found.
+//!
+//! Layouts handled:
+//! - source build: `<repo>\target\release\{larp,vodka}.exe`, shaders in `<repo>\target\shader-replace`,
+//!   settings in `<repo>\{larp,vodka}-env.cmd`;
+//! - portable export (`export-portable.cmd`): `<dir>\{larp,vodka}.exe` beside `shader-replace\`,
+//!   `streamline\`, `dlss\`, `cache\`, `SDL3.dll` and `{larp,vodka}-env.cmd`, either still inside
+//!   the repo (`<repo>\portable`) or copied anywhere;
+//! - release download: the exe at the top of the folder with its files beside it.
+//!
+//! The env script is read first (its `set "NAME=value"` lines, with `%~dp0` and earlier variables
+//! expanded); what it doesn't name is looked for on disk.
+use crate::store::Install;
+use crate::util::under_larp_root;
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Detected {
+    pub install: Install,
+    /// One line per field: where its value came from.
+    pub found: Vec<String>,
+    /// Fields that are still empty or need a look.
+    pub check: Vec<String>,
+    /// The game folder the env script names, if any.
+    pub game_dir: Option<String>,
+    /// build, portable or release
+    pub layout: String,
+}
+
+const KINDS: [(&str, &str); 2] = [("vodka", "vodka.exe"), ("larp", "larp.exe")];
+/// Folders never worth walking into (cargo output, caches, data, VCS, front ends).
+const SKIP: [&str; 16] = [
+    "deps", "build", "incremental", "examples", ".fingerprint", "debug", ".git", "node_modules",
+    "cache", "data", "_to_delete", "streamline", "dlss", "d3d12", "shader-replace", "src",
+];
+
+fn find_exes(dir: &Path, depth: usize, out: &mut Vec<(String, PathBuf)>) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    let mut subdirs = vec![];
+    for e in rd.flatten() {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        if p.is_dir() {
+            if depth > 0 && !SKIP.contains(&name.as_str()) && !name.ends_with("-cache") {
+                subdirs.push(p);
+            }
+        } else if let Some((kind, _)) = KINDS.iter().find(|(_, exe)| *exe == name) {
+            out.push((kind.to_string(), p));
+        }
+    }
+    subdirs.sort();
+    for d in subdirs {
+        find_exes(&d, depth - 1, out);
+    }
+}
+
+/// `set "NAME=value"` lines of a .cmd file, in order, with `%~dp0` and `%NAME%` expanded.
+/// Lines inside `if` blocks and values that still hold a `%` are left out.
+pub fn read_env_cmd(path: &Path) -> BTreeMap<String, String> {
+    let mut vars: BTreeMap<String, String> = BTreeMap::new();
+    let Ok(text) = crate::util::read_text(path) else {
+        return vars;
+    };
+    let dp0 = format!(
+        "{}\\",
+        path.parent().unwrap_or(Path::new(".")).display()
+    );
+    for line in text.lines() {
+        let l = line.trim();
+        let Some(rest) = l
+            .strip_prefix("set \"")
+            .or_else(|| l.strip_prefix("SET \""))
+        else {
+            continue;
+        };
+        let Some(body) = rest.strip_suffix('"') else { continue };
+        let Some((k, v)) = body.split_once('=') else { continue };
+        let mut v = v.replace("%~dp0", &dp0);
+        for (name, val) in &vars {
+            v = v.replace(&format!("%{name}%"), val);
+        }
+        if v.contains('%') {
+            continue;
+        }
+        vars.insert(k.trim().to_string(), v);
+    }
+    vars
+}
+
+fn norm(p: &Path) -> String {
+    // `a\b\..\c` → `a\c` without touching the disk (canonicalize would add \\?\).
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out.display().to_string()
+}
+
+fn has(dir: &Path, file: &str) -> bool {
+    dir.join(file).is_file()
+}
+
+/// Settings the launcher sets itself (per player or from the install fields).
+const MANAGED: [&str; 11] = [
+    "LARP_GAME_DIR",
+    "LARP_GAME_EXE",
+    "LARP_CACHE_DIR",
+    "LARP_DATA_DIR",
+    "LARP_MNK_BINDINGS",
+    "LARP_SHADER_REPLACE",
+    "LARP_DLSS_PATH",
+    "LARP_STREAMLINE_DIR",
+    "LARP_SDL_PATH",
+    "LARP_CONSOLE_ARG",
+    "VODKA_CONSOLE_ARG",
+];
+
+pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
+    let exe_dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let in_target = exe_dir
+        .parent()
+        .is_some_and(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("target")));
+    let repo = if in_target {
+        exe_dir.parent().unwrap().parent().unwrap().to_path_buf()
+    } else if exe_dir
+        .file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case("portable"))
+        && exe_dir.parent().is_some_and(|p| p.join(".larp-root").exists())
+    {
+        exe_dir.parent().unwrap().to_path_buf()
+    } else {
+        exe_dir.clone()
+    };
+    let layout = if in_target {
+        "build"
+    } else if has(&exe_dir, &format!("{kind}-env.cmd")) || exe_dir.join("cache").is_dir() {
+        "portable"
+    } else {
+        "release"
+    };
+    let mut found = vec![];
+    let mut check = vec![];
+
+    // The env script beside the exe (portable) or at the repo's top (build).
+    // The repo's script describes its build; a portable folder has its own.
+    let mut scripts = vec![exe_dir.join(format!("{kind}-env.cmd"))];
+    if in_target {
+        scripts.push(repo.join(format!("{kind}-env.cmd")));
+    }
+    let script = scripts.into_iter().find(|p| p.is_file());
+    let env = script.as_deref().map(read_env_cmd).unwrap_or_default();
+    let script_name = script
+        .as_ref()
+        .map(|s| s.file_name().unwrap().to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let from_env = |var: &str, found: &mut Vec<String>, label: &str| -> Option<String> {
+        let v = env.get(var)?.trim().to_string();
+        if v.is_empty() || !Path::new(&v).exists() {
+            return None;
+        }
+        found.push(format!("{label}: {var} in {script_name}"));
+        Some(norm(Path::new(&v)))
+    };
+    let first_dir = |cands: Vec<PathBuf>, test: &dyn Fn(&Path) -> bool| -> Option<String> {
+        cands.into_iter().find(|p| p.is_dir() && test(p)).map(|p| norm(&p))
+    };
+
+    let shader_replace = from_env("LARP_SHADER_REPLACE", &mut found, "Shader replace").or_else(|| {
+        let r = first_dir(
+            vec![
+                repo.join("target").join("shader-replace"),
+                exe_dir.join("shader-replace"),
+            ],
+            &|p| fs::read_dir(p).map(|mut r| r.next().is_some()).unwrap_or(false),
+        );
+        if r.is_some() {
+            found.push("Shader replace: found on disk".into());
+        }
+        r
+    });
+    let streamline = from_env("LARP_STREAMLINE_DIR", &mut found, "Streamline").or_else(|| {
+        let r = first_dir(vec![exe_dir.join("streamline")], &|p| has(p, "sl.interposer.dll"));
+        if r.is_some() {
+            found.push("Streamline: streamline\\ beside the exe".into());
+        }
+        r
+    });
+    let dlss = from_env("LARP_DLSS_PATH", &mut found, "DLSS").or_else(|| {
+        let mut cands = vec![exe_dir.join("dlss")];
+        // A DLSS SDK unpacked next to the layers (dlss-310.9.16\bin\x64).
+        if let Some(parent) = repo.parent() {
+            if let Ok(rd) = fs::read_dir(parent) {
+                let mut sdks: Vec<PathBuf> = rd
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| {
+                        p.is_dir()
+                            && p.file_name()
+                                .is_some_and(|n| n.to_string_lossy().to_lowercase().starts_with("dlss"))
+                    })
+                    .collect();
+                sdks.sort();
+                sdks.reverse();
+                for s in sdks {
+                    cands.push(s.join("bin").join("x64"));
+                    cands.push(s);
+                }
+            }
+        }
+        let r = first_dir(cands, &|p| has(p, "nvngx_dlss.dll"));
+        if let Some(d) = &r {
+            found.push(format!("DLSS: found on disk ({d})"));
+        }
+        r
+    });
+    let sdl = from_env("LARP_SDL_PATH", &mut found, "SDL").or_else(|| {
+        if has(&exe_dir, "SDL3.dll") {
+            found.push("SDL: SDL3.dll beside the exe".into());
+            Some(norm(&exe_dir))
+        } else {
+            None
+        }
+    });
+    // The cache: the script's, else cache\ beside the exe (not inside a .larp-root tree, which the
+    // layer refuses), else <repo>-cache next to the repo.
+    let env_cache = from_env("LARP_CACHE_DIR", &mut found, "Cache");
+    let env_cache = match env_cache {
+        Some(c) if under_larp_root(Path::new(&c)).is_some() => {
+            found.pop();
+            check.push(format!(
+                "Cache: {script_name} names {c}, inside a folder holding .larp-root, which the layer refuses. A folder outside it is suggested instead."
+            ));
+            None
+        }
+        other => other,
+    };
+    let cache = env_cache.or_else(|| {
+        let own = exe_dir.join("cache");
+        if own.is_dir() && under_larp_root(&own).is_none() {
+            found.push("Cache: cache\\ beside the exe".into());
+            return Some(norm(&own));
+        }
+        let sib = repo.with_file_name(format!(
+            "{}-cache",
+            repo.file_name().unwrap().to_string_lossy()
+        ));
+        if sib.is_dir() {
+            found.push("Cache: the folder named <install>-cache beside it".into());
+        } else {
+            check.push(format!(
+                "Cache: none found; {} is suggested (the layer creates it). Installs of the same kind can share one.",
+                sib.display()
+            ));
+        }
+        Some(norm(&sib))
+    });
+    let console = ["VODKA_CONSOLE_ARG", "LARP_CONSOLE_ARG"]
+        .iter()
+        .find_map(|k| env.get(*k))
+        .map(|v| {
+            if v.contains("series-s") {
+                "series-s"
+            } else if v.contains("series-x") {
+                "series-x"
+            } else {
+                ""
+            }
+        })
+        .unwrap_or("")
+        .to_string();
+    if !console.is_empty() {
+        found.push(format!("Console: {console} from {script_name}"));
+    }
+    let extra_env: Vec<String> = env
+        .iter()
+        .filter(|(k, _)| {
+            let u = k.to_ascii_uppercase();
+            (u.starts_with("LARP_") || u.starts_with("VODKA_")) && !MANAGED.contains(&u.as_str())
+        })
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect();
+    if !extra_env.is_empty() {
+        found.push(format!(
+            "Extra environment: {} setting{} from {script_name}",
+            extra_env.len(),
+            if extra_env.len() == 1 { "" } else { "s" }
+        ));
+    }
+    if kind == "vodka" && in_target && shader_replace.is_none() {
+        check.push("Shader replace: not found. Build the shaders (target\\shader-replace) first.".into());
+    }
+    if streamline.is_none() {
+        check.push("Streamline: not found (only needed for DLSS frame generation).".into());
+    }
+    let game_dir = env
+        .get("LARP_GAME_DIR")
+        .filter(|g| Path::new(g).join("game_scarlett_master.exe").is_file())
+        .cloned()
+        .or_else(|| {
+            // Portable exports remember it in game-dir.txt.
+            crate::util::read_text(&exe_dir.join("game-dir.txt"))
+                .ok()
+                .map(|t| t.trim().trim_matches('"').to_string())
+                .filter(|g| Path::new(g).join("game_scarlett_master.exe").is_file())
+        });
+
+    let base = repo.file_name().unwrap().to_string_lossy().into_owned();
+    let mut name = base.replace("-v", " v").replace("vodka", "VODKA");
+    if layout == "portable" && exe_dir != repo {
+        name.push_str(" (portable)");
+    }
+    Detected {
+        install: Install {
+            name,
+            kind: kind.into(),
+            exe: exe.display().to_string(),
+            cache_dir: cache.unwrap_or_default(),
+            shader_replace: shader_replace.unwrap_or_default(),
+            dlss_path: dlss.unwrap_or_default(),
+            streamline_dir: streamline.unwrap_or_default(),
+            sdl_path: sdl.unwrap_or_default(),
+            console,
+            extra_env,
+            ..Default::default()
+        },
+        found,
+        check,
+        game_dir,
+        layout: layout.into(),
+    }
+}
+
+/// Every install inside `folder` (searching four levels down).
+pub fn detect(folder: &Path) -> Vec<Detected> {
+    let mut exes = vec![];
+    // The folder itself may be target\release or the exe's folder.
+    find_exes(folder, 4, &mut exes);
+    exes.into_iter()
+        .map(|(kind, exe)| detect_exe(&kind, &exe))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layouts() {
+        let t = tempfile::tempdir().unwrap();
+        // A source build with an env script.
+        let repo = t.path().join("vodka-v9.0.0");
+        fs::create_dir_all(repo.join("target/release/streamline")).unwrap();
+        fs::create_dir_all(repo.join("target/shader-replace/x")).unwrap();
+        fs::write(repo.join(".larp-root"), "").unwrap();
+        fs::write(repo.join("target/release/vodka.exe"), "").unwrap();
+        fs::write(repo.join("target/release/SDL3.dll"), "").unwrap();
+        fs::write(repo.join("target/release/streamline/sl.interposer.dll"), "").unwrap();
+        fs::create_dir_all(t.path().join("shared-cache")).unwrap();
+        fs::write(
+            repo.join("vodka-env.cmd"),
+            format!(
+                "@echo off\r\nset \"LARP_CACHE_DIR={}\"\r\nset \"LARP_SHADER_REPLACE=%~dp0target\\shader-replace\"\r\nset \"LARP_RT=hardware\"\r\nset \"VODKA_CONSOLE_ARG=--console series-s\"\r\nset \"LARP_GAME_EXE=%GAMEDIR%\\x.exe\"\r\n",
+                t.path().join("shared-cache").display()
+            ),
+        )
+        .unwrap();
+        // The same repo's portable export, still inside it.
+        let port = repo.join("portable");
+        fs::create_dir_all(port.join("dlss")).unwrap();
+        fs::create_dir_all(port.join("cache")).unwrap();
+        fs::write(port.join("vodka.exe"), "").unwrap();
+        fs::write(port.join("dlss/nvngx_dlss.dll"), "").unwrap();
+
+        let mut d = detect(&repo);
+        d.sort_by(|a, b| a.install.exe.cmp(&b.install.exe));
+        assert_eq!(d.len(), 2);
+        let (p, b) = (&d[0], &d[1]);
+        assert_eq!(b.layout, "build");
+        assert_eq!(b.install.name, "VODKA v9.0.0");
+        assert!(b.install.shader_replace.ends_with(r"target\shader-replace"), "{}", b.install.shader_replace);
+        assert!(b.install.cache_dir.ends_with("shared-cache"));
+        assert!(b.install.streamline_dir.ends_with("streamline"));
+        assert!(b.install.sdl_path.ends_with("release"));
+        assert_eq!(b.install.console, "series-s");
+        assert_eq!(b.install.extra_env, vec!["LARP_RT=hardware".to_string()]);
+
+        assert_eq!(p.layout, "portable");
+        assert_eq!(p.install.name, "VODKA v9.0.0 (portable)");
+        assert!(p.install.dlss_path.ends_with("dlss"));
+        // portable\cache is inside the repo's .larp-root tree: a sibling cache is suggested.
+        assert!(p.install.cache_dir.ends_with("vodka-v9.0.0-cache"), "{}", p.install.cache_dir);
+        assert!(!p.check.is_empty());
+    }
+
+    /// The real folders on this PC (skipped elsewhere).
+    #[test]
+    fn real_folders() {
+        let base = Path::new(r"D:\Games");
+        if !base.exists() {
+            return;
+        }
+        for f in ["vodka-v0.7.0", "vodka-v0.6.0", "larp-v1.3.0", "larp-v1.2.6-rc2"] {
+            for d in detect(&base.join(f)) {
+                eprintln!("{f} [{}] {:#?}\n  found {:?}\n  check {:?}\n  game {:?}", d.layout, d.install, d.found, d.check, d.game_dir);
+                assert!(!d.install.cache_dir.is_empty());
+            }
+        }
+    }
+}
