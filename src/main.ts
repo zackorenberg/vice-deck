@@ -138,7 +138,7 @@ function render() {
   const navItem = (v: View, label: string) => h("button", { class: view === v ? "on" : "", onclick: () => { view = v; void run(refresh); } }, label);
   const nav = h("nav", {},
     h("h1", {}, "Playthrough Launcher"), S.version ? h("div", { class: "muted small", id: "version", style: "margin:-6px 0 8px" }, `v${S.version}`) : null,
-    navItem("players", "Players"), navItem("settings", "Settings"), navItem("installs", "Installs"),
+    navItem("players", "Play"), navItem("settings", "Settings"), navItem("installs", "Installs"),
     navItem("paths", "Options & paths"), navItem("tools", "Tools"), navItem("trouble", "Troubleshooting"),
     S.running || lastRun ? h("button", { class: `run ${view === "running" ? "on" : ""}`, onclick: () => { view = "running"; render(); } }, S.running ? `● Running: ${S.running.mode}` : "Last run") : null,
   );
@@ -165,7 +165,7 @@ const startRun = async (f: () => Promise<unknown>) => {
 
 function viewPlayers(m: HTMLElement) {
   const cur = current();
-  m.append(h("div", { class: "row" }, h("h2", {}, "Players"), h("span", { class: "spacer" }),
+  m.append(h("div", { class: "row" }, h("h2", {}, "Play"), h("span", { class: "spacer" }),
     S.config.installs.length ? h("span", { class: "muted" }, "Default install") : null,
     S.config.installs.length
       ? h("select", { onchange: (e: Event) => run(async () => { await api.setDefaultInstall((e.target as HTMLSelectElement).value); await refresh(); }) },
@@ -196,21 +196,68 @@ function viewPlayers(m: HTMLElement) {
   if (!S.config.installs.length) warn.push("No install yet: add one under Installs.");
   if (!S.gameExeFound) warn.push("Game folder not set or game exe missing: see Paths & import.");
   if (S.runningLayers.length && !S.running) warn.push(`${S.runningLayers.join(", ")} is running outside the launcher.`);
-  m.append(h("div", { class: "panel" },
+  m.append(playPanel(cur, inst, warn, overrides));
+}
+
+/** The current player's Play panel: the choices that matter before a run, each saved as it's
+ *  changed, then the buttons. Everything here is also in the player's ⋯ dialog. */
+function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overrides: number): HTMLElement {
+  const p = cur.player;
+  const kind = inst ? S.kindDefs?.[inst.kind] : undefined;
+  const iv = S.installs.find((x) => x.install.id === inst?.id);
+  const save = async (change: Partial<Player>) => { await api.updatePlayer({ ...p, ...change }); await refresh(); };
+  const setOpt = (key: string, val: string) => {
+    const o = { ...p.options };
+    if (val) o[key] = val; else delete o[key];
+    return save({ options: o });
+  };
+  const sel = (id: string, value: string, choices: [string, string][], onchange: (v: string) => unknown, title = "") =>
+    h("select", { id, title, onchange: (e: Event) => run(() => onchange((e.target as HTMLSelectElement).value)) },
+      ...choices.map(([v, l]) => h("option", { value: v, selected: v === value }, l)));
+  const quick = (label: string, control: HTMLElement, note?: Kid) => h("label", { class: "q" }, h("span", { class: "ql" }, label), control, note ? h("span", { class: "muted small" }, note) : null);
+  const defInst = S.config.installs.find((i) => i.id === S.config.defaultInstall);
+  const consoleName: Record<string, string> = { "series-x": "Series X", "series-s": "Series S" };
+  const items: HTMLElement[] = [
+    quick("Install", sel("q-install", p.install, [["", `Default (${defInst?.name ?? "none"})`], ...S.config.installs.map((i) => [i.id, i.name] as [string, string])], (v) => save({ install: v }))),
+    quick("Profile", sel("q-profile", p.profile, [["", `Default (${S.profiles.find((x) => x.id === S.config.defaultProfile)?.name ?? "none"})`], ...S.profiles.map((x) => [x.id, x.name] as [string, string])], (v) => save({ profile: v })),
+      `${overrides} setting override${overrides === 1 ? "" : "s"}`),
+    quick("Console", sel("q-console", p.console, [["", `The install's (${consoleName[inst?.console ?? ""] ?? "layer default"})`], ["series-x", "Series X"], ["series-s", "Series S"]], (v) => save({ console: v }))),
+  ];
+  if (kind?.mods) {
+    items.push(quick("Mods", h("span", { class: "qrow" },
+      sel("q-mods", p.mods, [["", "Install's mods folder"], ...(kind.mods.dirEnv ? [["player", "Own folder, then the install's"] as [string, string]] : []), ["off", "None"]], (v) => save({ mods: v })),
+      btn("Manage…", () => modsDialog(p.id), "b small"))));
+  }
+  const opts = kind?.launchOptions ?? [];
+  const dlss = opts.find((o) => o.key === "dlss5");
+  if (dlss && inst) {
+    const instOn = inst.options?.dlss5 === "on";
+    const ready = iv?.dlss5 === "ready";
+    items.push(quick("DLSS 5 (experimental)", h("span", { class: "qrow" },
+      sel("q-dlss5", p.options.dlss5 ?? "", [["", `Install's (${instOn ? "On" : "Off"})`], ["on", "On"], ["off", "Off"]], (v) => setOpt("dlss5", v), dlss.about),
+      btn(ready ? "Files…" : "Set up…", () => dlss5Dialog(p.id), "b small")),
+      ready ? null : h("span", { class: (p.options.dlss5 ?? (instOn ? "on" : "off")) === "on" ? "bad" : "muted small" },
+        `${iv?.dlss5 === "incomplete" ? "files incomplete" : "not set up"}${(p.options.dlss5 ?? (instOn ? "on" : "off")) === "on" ? ": Play will refuse until it is" : ""}`)));
+  }
+  const rest = opts.filter((o) => o.key !== "dlss5");
+  const changed = rest.filter((o) => p.options[o.key]).length;
+  const more = rest.length ? h("details", { class: "more-opts", id: "q-more" },
+    h("summary", {}, `Launch options${changed ? ` (${changed} set for ${p.name})` : ""}`),
+    h("div", { class: "quick" }, ...rest.map((o) => quick(o.label,
+      sel(`q-opt-${o.key}`, p.options[o.key] ?? "", [["", `Install's (${choiceLabel(o, inst?.options?.[o.key]) ?? "layer default"})`], ...o.choices.map((c) => [c.value, c.label] as [string, string])], (v) => setOpt(o.key, v), o.about))))) : null;
+  return h("div", { class: "panel play" },
     h("div", { class: "row" },
-      h("span", {}, "Profile"),
-      h("select", { onchange: (e: Event) => run(async () => { await api.updatePlayer({ ...p, profile: (e.target as HTMLSelectElement).value }); await refresh(); }) },
-        h("option", { value: "" }, `Default (${S.profiles.find((x) => x.id === S.config.defaultProfile)?.name ?? "none"})`),
-        ...S.profiles.map((x) => h("option", { value: x.id, selected: x.id === p.profile }, x.name))),
-      h("span", { class: "muted" }, `${overrides} override${overrides === 1 ? "" : "s"}`),
+      h("h3", { style: "margin:0" }, `${p.name}`),
+      h("span", { class: "muted small" }, inst ? `${inst.name} · data ${cur.dataDir}` : ""),
       h("span", { class: "spacer" }),
       btn("Back up now", async () => { const r = await api.backupNow(p.id); await refresh(); return r; }, "b", { disabled: !!S.running }),
       btn("Preload", () => startRun(() => api.tool("preload", p.id)), "b", { disabled: !!S.running || !inst }),
       btn(`▶ Play as ${p.name}`, () => playFlow(cur), "b primary", { disabled: !!S.running || !inst })),
-    cur.sync ? syncPanel(cur) : null,
-    h("p", { class: "muted small" }, inst ? `${inst.name} · data ${cur.dataDir}` : ""),
     warn.length ? h("div", { class: "warn", style: "margin:10px 0" }, ...warn.map((w) => h("div", {}, `⚠ ${w}`))) : null,
-    p.lastSummary ? h("p", {}, `Last run: ${p.lastSummary}`) : null));
+    h("div", { class: "quick" }, ...items),
+    more,
+    cur.sync ? syncPanel(cur) : null,
+    p.lastSummary ? h("p", { class: "small" }, `Last run: ${p.lastSummary}`) : null);
 }
 
 function newPlayer() {

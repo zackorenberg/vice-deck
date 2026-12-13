@@ -105,21 +105,34 @@ A player's folder `players\<id>\`:
 ## Players
 
 A player is one playthrough: its own saves, archive, backups, bindings and settings
-overrides. The cards on **Players** show:
+overrides. The cards on **Play** show:
 
 - the completion % and chapter of the latest save;
 - the latest mission;
 - when the player last played;
 - the sync state, for synced players.
 
-Click a card to select that player. Its buttons:
+Click a card to select that player. Under the cards, the player's **Play panel** has the
+choices that matter before a run, each saved for that player as soon as it changes:
+
+- **Install**, **Profile** and **Console**;
+- **Mods** (the install's folder, the player's own folder then the install's, or none), with
+  **Manage…** for the mod list;
+- **DLSS 5 (experimental)**: on, off or the install's choice, with **Set up…** for its files.
+  It says when the files aren't set up;
+- **Launch options**, folded underneath: resolution, DLSS preset and the rest.
+
+Then **Back up now**, **Preload** and **▶ Play**. The same choices are also in the player's ⋯
+dialog.
+
+The card's buttons:
 
 - **Saves:** live slots, every archived save, and backups (see [The archive](#the-archive)).
 - **Settings:** this player's overrides.
 - **⋯:** edit the player.
   - **Name** and **Colour**.
   - **Install:** which install this player uses. The default is the one chosen at the top of
-    the Players screen.
+    the Play screen.
   - **Console:** Series X or Series S, or the install's own setting.
   - **Locked:** restores then need the player's name typed.
   - **Save manager:** also copy this player's archived saves into the save manager's `library`

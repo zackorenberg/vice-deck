@@ -475,6 +475,8 @@ struct InstallView {
     warnings: Vec<String>,
     shares_cache_with: Vec<String>,
     has_schema: bool,
+    /// DLSS 5 files beside the layer: "ready", "incomplete" or "" (none).
+    dlss5: String,
 }
 
 #[derive(Serialize)]
@@ -569,6 +571,17 @@ fn get_state(st: S) -> R<AppView> {
                     .map(|o| o.name.clone())
                     .collect(),
                 has_schema: settings::schema_path(&st.root, &i.id).exists(),
+                dlss5: {
+                    let d = dlss5::status(&st.root.resolve(&i.exe));
+                    if d.ready {
+                        "ready"
+                    } else if d.exists {
+                        "incomplete"
+                    } else {
+                        ""
+                    }
+                    .to_string()
+                },
                 install: i.clone(),
             }
         })

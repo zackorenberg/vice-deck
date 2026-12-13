@@ -39,7 +39,7 @@ export function fakeState() {
     lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, options: {}, mods: "",
   };
   const state: AppView = {
-    version: "0.10.3", root: "C:\\L", exeDir: "C:\\L", portable: true,
+    version: "0.11.0", root: "C:\\L", exeDir: "C:\\L", portable: true,
     config: {
       installs: [{ id: "vodka-070", name: "VODKA 0.7.0", kind: "vodka", exe: "D:\\vodka\\vodka.exe", cacheDir: "D:\\cache", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [], options: { resolution: "2560x1440" } }],
       defaultInstall: "vodka-070", gameDir: "D:\\game", gameExeName: "game_scarlett_master.exe", playersRoot: "players", backupKeep: 10, currentPlayer: "zac",
@@ -48,7 +48,7 @@ export function fakeState() {
     players: [{ player, percent: 35.6, mission: "Afternoon Delight", chapter: "Chapter 2", saves: 2, dataDir: "C:\\L\\players\\zac\\data", sync: null }],
     profiles: [], installs: [], kinds: ["vodka"], kindDefs: { vodka }, running: null, runningLayers: [], gameExeFound: true,
   };
-  state.installs = state.config.installs.map((install) => ({ install, problems: [], warnings: ["Cache folder is inside D:\\vodka (holds .larp-root). Fine for a release or portable layer; a source build would refuse it."], sharesCacheWith: [], hasSchema: true }));
+  state.installs = state.config.installs.map((install) => ({ install, problems: [], warnings: ["Cache folder is inside D:\\vodka (holds .larp-root). Fine for a release or portable layer; a source build would refuse it."], sharesCacheWith: [], hasSchema: true, dlss5: "" }));
   // What the checks return; tests change these.
   const results: Record<string, Check> = {
     gpu: check("gpu", "ok", "NVIDIA GeForce RTX 5070 Ti · 16 GB video memory"),
@@ -93,7 +93,7 @@ export function fakeState() {
           const i = { ...(a.install as AppView["config"]["installs"][0]) };
           if (!i.id) i.id = "new-install";
           state.config.installs = [...state.config.installs.filter((x) => x.id !== i.id), i];
-          state.installs = state.config.installs.map((install) => ({ install, problems: [], warnings: [], sharesCacheWith: [], hasSchema: true }));
+          state.installs = state.config.installs.map((install) => ({ install, problems: [], warnings: [], sharesCacheWith: [], hasSchema: true, dlss5: "" }));
           return i;
         }
         case "update_player": Object.assign(player, a.player); state.players[0].player = { ...player }; return "";

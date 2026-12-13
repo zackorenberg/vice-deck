@@ -8,6 +8,7 @@ git tag (`v0.4.0` …) on its commit.
 
 | Version | Commit | Branch | What changed |
 |---|---|---|---|
+| 0.11.0 | (this tag) | feature/dlss5 | The Players screen is now Play, and the selected player's Play panel has the switches you need before a run: install, profile, console, mods (with Manage…) and DLSS 5 (with Set up…), each saved as it changes, and the other launch options folded underneath |
 | 0.10.3 | (this tag) | feature/dlss5 | Fix: DLSS 5's ReShade read its settings and looked for add-ons beside the layer's exe, so the RenoDX add-on never loaded; RESHADE_BASE_PATH_OVERRIDE now points it at its own folder, ReShade.ini tells the add-on where the model is (NRRuntimePath), and LoadFromDllMain=1 is taken out. The DLSS 5 check warns when the NVIDIA driver is older than the model's 615.00 |
 | 0.10.2 | (this tag) | feature/dlss5 | A player's Archive button is now Saves; its views are Live slots, All saves, Backups, in that order, and the open one is coloured |
 | 0.10.1 | (this tag) | feature/dlss5 | Fix: with DLSS 5 on, ReShade refused to load under the layer (Windows error 1114); the launcher now sets RESHADE_DISABLE_LOADING_CHECK=1 for those runs |

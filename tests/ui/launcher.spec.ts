@@ -200,7 +200,7 @@ test.describe("Play", () => {
 
   test("FPS stays hidden when turned off", async ({ page }) => {
     await page.evaluate(() => { (window as unknown as { __fake: { state: { config: { showFps: boolean } } } }).__fake.state.config.showFps = false; });
-    await nav(page, "Players");
+    await nav(page, "Play");
     await page.locator("button", { hasText: "Play as Zac" }).click();
     await emit(page, "run-progress", { left: 0, done: null, total: null, queued: null, complete: true, elapsedSecs: 60, rate: null, etaSecs: null, fps: 60, frameMs: 16.7 });
     await expect(page.locator("#runpanel")).toContainText("pipelines loaded");
@@ -271,7 +271,7 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.10.3");
+  await expect(page.locator("#version")).toHaveText("v0.11.0");
   await nav(page, "Installs");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");
@@ -316,4 +316,19 @@ test("a player's Saves: Live slots, All saves, Backups, with the open one colour
   await expect(head.locator('[data-tab="slots"]')).toHaveClass(/primary/);
   await expect(head.locator('[data-tab="saves"]')).not.toHaveClass(/primary/);
   await expect(page.locator(".modal")).toContainText("slot0");
+});
+
+test("the Play panel has the mods and DLSS 5 switches, saved for the player as they change", async ({ page }) => {
+  const play = page.locator(".panel.play");
+  await expect(play.locator("#q-mods")).toBeVisible();
+  await expect(play.locator("#q-dlss5")).toBeVisible();
+  await expect(play).toContainText("not set up");
+  await play.locator("#q-dlss5").selectOption("on");
+  await expect.poll(async () => ((await calls(page, "update_player")).at(-1)?.args.player as { options: Record<string, string> })?.options).toEqual({ dlss5: "on" });
+  await play.locator("#q-mods").selectOption("off");
+  await expect.poll(async () => ((await calls(page, "update_player")).at(-1)?.args.player as { mods: string })?.mods).toBe("off");
+  // The rest of the launch options sit folded underneath, without DLSS 5 twice.
+  await play.locator("#q-more summary").click();
+  await expect(play.locator("#q-more select")).not.toHaveCount(0);
+  await expect(play.locator("#q-more #q-opt-dlss5")).toHaveCount(0);
 });
