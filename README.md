@@ -586,8 +586,8 @@ saves into it, and share that player.
 ## Making a release
 
 Every build handed out gets its own version (see `CHANGELOG.md`). Before a release, raise it
-with `scripts\bump-version.ps1 -Version 0.7.0` (a feature raises the middle number, a fix the
-last) and add a line to the changelog. `make-release.ps1` refuses a version already tagged on
+with `scripts\bump-version.ps1 -Version 0.9.0` (numbered 0.Minor.Revision: a feature or change
+raises Minor, a bug fix Revision) and add a line to the changelog. `make-release.ps1` refuses a version already tagged on
 another commit, and tags the release commit `v<version>`. The window shows the version under
 its title.
 

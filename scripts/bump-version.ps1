@@ -3,8 +3,8 @@
   Set the launcher's version in package.json, src-tauri\Cargo.toml and src-tauri\tauri.conf.json.
 
 .DESCRIPTION
-  Every build handed out gets its own version (see CHANGELOG.md): a new feature raises the
-  middle number (0.6.0 -> 0.7.0), a fix the last one (0.6.0 -> 0.6.1). make-release.ps1 refuses
+  Every build handed out gets its own version, 0.Minor.Revision (see CHANGELOG.md): a feature
+  or change raises Minor (0.8.0 -> 0.9.0), a bug fix on that build raises Revision (0.8.0 -> 0.8.1). make-release.ps1 refuses
   a version already tagged on another commit.
 
 .EXAMPLE
