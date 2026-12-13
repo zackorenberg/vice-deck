@@ -345,6 +345,19 @@ fn dlss5_for_run(
             inst.name
         );
     }
+    match crate::dlss5::park_stray_ini(exe, &root.root) {
+        Ok(m) if !m.is_empty() => crate::log(
+            root,
+            &format!(
+                "DLSS 5: an old ReShade.ini beside the exe, unused since 0.10.3, moved to {m:?}"
+            ),
+        ),
+        Err(x) => crate::log(
+            root,
+            &format!("DLSS 5: old ReShade.ini beside the exe: {x:#}"),
+        ),
+        _ => {}
+    }
     let mut plan = crate::dlss5::plan(exe, kind.mods.as_ref(), &player.mods, player_mods)?;
     crate::dlss5::sync_copies(exe, plan.copy_to.as_deref(), &folders, &bin)?;
     if let Some(id) = reshade_profile(inst, player) {

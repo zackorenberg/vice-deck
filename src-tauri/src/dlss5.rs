@@ -496,6 +496,35 @@ pub fn sync_copies(
     Ok(())
 }
 
+/// ReShade.ini and ReShade.log beside the game's exe, left by DLSS 5 runs from before ReShade
+/// was pointed at its own folder (0.10.2 and older): ReShade wrote them there, and no ReShade
+/// reads them now. Moved to `_to_delete` (under `root`), unless a ReShade of the person's own
+/// sits beside the exe (a proxy dll), whose files they are.
+pub fn park_stray_ini(exe: &Path, root: &Path) -> Result<Vec<PathBuf>> {
+    let dir = exe.parent().unwrap_or(Path::new("."));
+    let own = [
+        "ReShade64.dll",
+        "dxgi.dll",
+        "d3d11.dll",
+        "d3d12.dll",
+        "dinput8.dll",
+        "opengl32.dll",
+    ]
+    .iter()
+    .any(|d| dir.join(d).is_file());
+    let mut moved = vec![];
+    if own {
+        return Ok(moved);
+    }
+    for n in ["ReShade.ini", "ReShade.log"] {
+        let p = dir.join(n);
+        if p.is_file() {
+            moved.push(crate::util::move_to_delete(root, &p)?);
+        }
+    }
+    Ok(moved)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -709,6 +738,25 @@ mod tests {
         assert!(
             b.iter()
                 .any(|(t, _, s)| t == "RTX20-40" && *s == 165_830_144)
+        );
+    }
+
+    #[test]
+    fn stray_ini_beside_the_exe_is_parked_unless_a_reshade_of_its_own_is_there() {
+        let t = tempfile::tempdir().unwrap();
+        let exe = t.path().join("vodka.exe");
+        std::fs::write(t.path().join("ReShade.ini"), "[GENERAL]").unwrap();
+        std::fs::write(t.path().join("ReShade.log"), "x").unwrap();
+        std::fs::write(t.path().join("dxgi.dll"), "x").unwrap();
+        assert!(park_stray_ini(&exe, t.path()).unwrap().is_empty());
+        std::fs::remove_file(t.path().join("dxgi.dll")).unwrap();
+        assert_eq!(park_stray_ini(&exe, t.path()).unwrap().len(), 2);
+        assert!(!t.path().join("ReShade.ini").exists());
+        assert_eq!(
+            std::fs::read_dir(t.path().join("_to_delete"))
+                .unwrap()
+                .count(),
+            2
         );
     }
 }
