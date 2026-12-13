@@ -97,7 +97,21 @@ impl Root {
             let p = self.root.join(name);
             if !p.exists() {
                 crate::util::atomic_write(&p, text.as_bytes(), false)?;
-            } else if name == "chapters.json" {
+            } else if name != "chapters.json" {
+                // layer_kinds.json and errors.json: a newer shipped file replaces an older one
+                // (the old one is kept as <name>.v<N>.bak).
+                let shipped: serde_json::Value = serde_json::from_str(text)?;
+                let old: Option<serde_json::Value> = crate::util::read_json(&p).ok();
+                let ver =
+                    |v: &serde_json::Value| v.get("version").and_then(|x| x.as_u64()).unwrap_or(0);
+                if let Some(old) = old {
+                    if ver(&old) < ver(&shipped) {
+                        let _ =
+                            std::fs::copy(&p, self.root.join(format!("{name}.v{}.bak", ver(&old))));
+                        crate::util::atomic_write(&p, text.as_bytes(), false)?;
+                    }
+                }
+            } else {
                 // A newer shipped list replaces an older one, keeping what the user assigned.
                 let shipped: crate::chapters::Chapters = serde_json::from_str(text)?;
                 if let Ok(old) = crate::chapters::Chapters::load(&p) {
@@ -134,6 +148,8 @@ pub struct Install {
     pub console: String,
     /// `NAME=value` lines.
     pub extra_env: Vec<String>,
+    /// Launch option key → choice value; missing or empty = the layer's default.
+    pub options: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -157,6 +173,13 @@ pub struct Config {
     /// Random id of this PC; regenerated when the folder moves to another computer.
     pub machine_id: String,
     pub machine_host: String,
+    /// FPS and frame time in the run view.
+    pub show_fps: bool,
+    /// Minimize while playing; the launcher stays idle until the game exits.
+    pub minimize_while_playing: bool,
+    /// PC check id → run before Play. A check missing here uses its default (on, except the
+    /// ones that need administrator rights).
+    pub checks_before_play: std::collections::BTreeMap<String, bool>,
 }
 
 impl Default for Config {
@@ -177,6 +200,9 @@ impl Default for Config {
             machine_name: String::new(),
             machine_id: String::new(),
             machine_host: String::new(),
+            show_fps: true,
+            minimize_while_playing: false,
+            checks_before_play: Default::default(),
         }
     }
 }
@@ -212,5 +238,45 @@ impl Config {
 
     pub fn install(&self, id: &str) -> Option<&Install> {
         self.installs.iter().find(|i| i.id == id)
+    }
+}
+
+#[cfg(test)]
+mod upgrade_tests {
+    use super::*;
+
+    #[test]
+    fn older_kinds_and_errors_files_are_replaced_and_kept() {
+        let t = tempfile::tempdir().unwrap();
+        let root = Root {
+            exe_dir: t.path().into(),
+            root: t.path().into(),
+            portable: true,
+        };
+        std::fs::write(
+            t.path().join("layer_kinds.json"),
+            r#"{"version":1,"kinds":{}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            t.path().join("errors.json"),
+            r#"{"version":9,"entries":[]}"#,
+        )
+        .unwrap();
+        root.ensure_defaults().unwrap();
+        let kinds = std::fs::read_to_string(t.path().join("layer_kinds.json")).unwrap();
+        assert!(kinds.contains("launchOptions"), "upgraded");
+        assert!(t.path().join("layer_kinds.json.v1.bak").is_file());
+        let errors = std::fs::read_to_string(t.path().join("errors.json")).unwrap();
+        assert!(
+            errors.contains(r#""version":9"#),
+            "a newer user file is left alone"
+        );
+        // Running again changes nothing.
+        root.ensure_defaults().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(t.path().join("layer_kinds.json")).unwrap(),
+            kinds
+        );
     }
 }

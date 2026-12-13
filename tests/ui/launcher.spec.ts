@@ -1,0 +1,241 @@
+// UI tests for the launcher's tools, options, launch options, mods, Play checks and the run view.
+// Run with `pnpm test:ui` (Edge; the fake back end is in fake.ts).
+import { expect, Page, test } from "@playwright/test";
+
+type Call = { cmd: string; args: Record<string, unknown> };
+const calls = (page: Page, cmd: string) => page.evaluate((c) => ((window as unknown as { __calls: Call[] }).__calls).filter((x) => x.cmd === c), cmd);
+const emit = (page: Page, event: string, payload: unknown) =>
+  page.evaluate(([e, p]) => (window as unknown as { __emit: (e: string, p: unknown) => Promise<void> }).__emit(e as string, p), [event, payload] as const);
+const nav = (page: Page, label: string) => page.locator("nav button", { hasText: label }).click();
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/tests/ui/harness.html");
+  await expect(page.locator("nav h1")).toHaveText("Playthrough Launcher");
+});
+
+test.describe("Tools: PC checks", () => {
+  test("each check runs on its own", async ({ page }) => {
+    await nav(page, "Tools");
+    const line = page.locator('[data-check-line="gpu"]');
+    await expect(line).toContainText("Graphics card");
+    await line.locator('[data-run="gpu"]').click();
+    await expect(line).toContainText("RTX 5070 Ti");
+    const c = await calls(page, "pc_checks");
+    expect(c.at(-1)!.args.ids).toEqual(["gpu"]);
+    // The others haven't run.
+    await expect(page.locator('[data-check-line="pagefile"]')).not.toContainText("Fixed and small");
+  });
+
+  test("Run all shows every result, with fix buttons and admin badges", async ({ page }) => {
+    await nav(page, "Tools");
+    await page.locator("#run-all-checks").click();
+    const pf = page.locator('[data-check-line="pagefile"]');
+    await expect(pf).toContainText("Fixed and small");
+    await expect(pf.locator(".badge", { hasText: "admin" })).toBeVisible();
+    await expect(pf.locator("button", { hasText: "Set to System Managed" })).toBeVisible();
+    expect((await calls(page, "pc_checks")).at(-1)!.args.ids).toEqual([]);
+  });
+
+  test("an admin fix asks first, then applies and checks again", async ({ page }) => {
+    await nav(page, "Tools");
+    await page.locator("#run-all-checks").click();
+    await page.locator('[data-check-line="pagefile"] button', { hasText: "Set to System Managed" }).click();
+    const ask = page.locator(".modal-bg.ask");
+    await expect(ask).toContainText("administrator rights");
+    await expect(ask).toContainText("after a restart");
+    await ask.locator("button", { hasText: "Cancel" }).click();
+    expect(await calls(page, "pc_fix")).toHaveLength(0);
+    await page.locator('[data-check-line="pagefile"] button', { hasText: "Set to System Managed" }).click();
+    await page.locator(".modal-bg.ask button", { hasText: "Continue" }).click();
+    await expect(page.locator('[data-check-line="pagefile"]')).toContainText("Fixed.");
+    expect((await calls(page, "pc_fix"))[0].args.id).toBe("pagefile");
+  });
+});
+
+test.describe("Tools: install files and shader preparation", () => {
+  test("install files list results and copy the script command", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await nav(page, "Tools");
+    await page.locator("#check-files").click();
+    const dlss = page.locator('[data-component="DLSS"]');
+    await expect(dlss).toContainText("Not installed");
+    await expect(page.locator('[data-component="D3D12"] button')).toHaveCount(0);
+    await dlss.locator("button", { hasText: "Copy command" }).click();
+    await expect(page.locator(".toast")).toContainText("Get-DLSS.cmd");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('"C:\\L\\scripts\\Get-DLSS.cmd" "D:\\vodka"');
+  });
+
+  test("the three preparation modes start translate with the mode", async ({ page }) => {
+    await nav(page, "Tools");
+    const prep = page.locator("#prepare");
+    await expect(prep.locator("button")).toHaveText(["Full", "Balanced", "Fast"]);
+    await prep.locator("button", { hasText: "Balanced" }).click();
+    expect((await calls(page, "tool"))[0].args.tool).toBe("translate:balanced");
+    await expect(page.locator("main h2")).toContainText("translate");
+  });
+});
+
+test.describe("Options", () => {
+  test("defaults: FPS on, minimize off, admin checks off before Play", async ({ page }) => {
+    await nav(page, "Options & paths");
+    await expect(page.locator("#opt-fps")).toBeChecked();
+    await expect(page.locator("#opt-minimize")).not.toBeChecked();
+    await expect(page.locator("#bp-gpu")).toBeChecked();
+    await expect(page.locator("#bp-gamefiles")).toBeChecked();
+    for (const id of ["pagefile", "nvprofile", "hags"]) await expect(page.locator(`#bp-${id}`)).not.toBeChecked();
+  });
+
+  test("saving sends every toggle", async ({ page }) => {
+    await nav(page, "Options & paths");
+    await page.locator("#opt-minimize").check();
+    await page.locator("#opt-fps").uncheck();
+    await page.locator("#bp-pagefile").check();
+    await page.locator("#bp-gpu").uncheck();
+    await page.locator("#launcher-options button", { hasText: "Save" }).click();
+    await expect(page.locator(".toast")).toHaveText("Saved.");
+    const a = (await calls(page, "save_launcher_options"))[0].args;
+    expect(a.showFps).toBe(false);
+    expect(a.minimizeWhilePlaying).toBe(true);
+    expect(a.checksBeforePlay).toEqual({ pagefile: true, gpu: false });
+  });
+});
+
+test.describe("Launch options", () => {
+  test("an install's options start at the layer default and are saved", async ({ page }) => {
+    await nav(page, "Installs");
+    await page.locator("tr", { hasText: "VODKA 0.7.0" }).locator("button", { hasText: "Edit" }).click();
+    const res = page.locator('select[data-option="resolution"]');
+    await expect(res).toHaveValue("2560x1440");
+    await expect(page.locator('select[data-option="dlss_preset"]')).toHaveValue("");
+    await expect(page.locator('select[data-option="dlss_preset"] option').first()).toHaveText("Layer default");
+    await page.locator('select[data-option="dlss_preset"]').selectOption("J");
+    await res.selectOption("");
+    await page.locator(".panel button", { hasText: "Save" }).click();
+    const inst = (await calls(page, "save_install"))[0].args.install as { options: Record<string, string> };
+    expect(inst.options).toEqual({ dlss_preset: "J" });
+  });
+
+  test("a player's options start at the install's", async ({ page }) => {
+    await page.locator(".card button.more").first().click();
+    const res = page.locator('.modal select[data-option="resolution"]');
+    await expect(res).toHaveValue("");
+    await expect(res.locator("option").first()).toHaveText("The install's (2560 × 1440)");
+    await expect(page.locator('.modal select[data-option="dlss_preset"] option').first()).toHaveText("The install's (layer default)");
+    await res.selectOption("1920x1080");
+    await page.locator(".modal button", { hasText: "Save" }).click();
+    const p = (await calls(page, "update_player"))[0].args.player as { options: Record<string, string>; mods: string };
+    expect(p.options).toEqual({ resolution: "1920x1080" });
+    expect(p.mods).toBe("");
+  });
+
+  test("adding an install shows its files and offers the admin checks", async ({ page }) => {
+    await nav(page, "Installs");
+    await page.locator("main button", { hasText: /^Add$/ }).click();
+    await page.locator(".panel label", { hasText: "Name" }).locator("input").fill("New VODKA");
+    await page.locator(".panel button", { hasText: "Save" }).click();
+    const m = page.locator(".modal");
+    await expect(m).toContainText("New VODKA added");
+    await expect(m.locator('[data-component="DLSS"]')).toBeVisible();
+    await expect(m).toContainText("Windows pagefile, NVIDIA shader cache profile, Hardware-accelerated GPU scheduling");
+    await m.locator("button", { hasText: "Run these checks" }).click();
+    await expect(m.locator('[data-check="pagefile"]')).toContainText("Fixed and small");
+    expect((await calls(page, "pc_checks")).at(-1)!.args.ids).toEqual(["pagefile", "nvprofile", "hags"]);
+  });
+});
+
+test.describe("Mods", () => {
+  test("lists both folders and turns a mod on", async ({ page }) => {
+    await nav(page, "Tools");
+    await page.locator("main button", { hasText: "Mods…" }).click();
+    const inst = page.locator('.modal [data-scope="install"]').first();
+    await expect(inst).toContainText("ViceHook.dll");
+    await expect(page.locator('.modal [data-scope="player"]').first()).toContainText("Empty.");
+    await inst.locator('[data-mod="fov.asi"] input[type=checkbox]').check();
+    const c = (await calls(page, "mods_set_enabled"))[0].args;
+    expect(c).toMatchObject({ scope: "install", name: "fov.asi", on: true });
+    await expect(page.locator('.modal [data-mod="fov.asi"] input[type=checkbox]')).toBeChecked();
+  });
+
+  test("removing asks first", async ({ page }) => {
+    await nav(page, "Tools");
+    await page.locator("main button", { hasText: "Mods…" }).click();
+    await page.locator('.modal [data-mod="ViceHook.dll"] button', { hasText: "Remove" }).click();
+    await expect(page.locator(".modal-bg.ask")).toContainText("_to_delete");
+    await page.locator(".modal-bg.ask button", { hasText: "OK" }).click();
+    expect((await calls(page, "mods_remove"))[0].args.name).toBe("ViceHook.dll");
+  });
+});
+
+test.describe("Play", () => {
+  test("a failed check before Play asks, and Cancel doesn't start", async ({ page }) => {
+    await page.evaluate(() => (window as unknown as { __fake: { setBeforePlay: (c: unknown[]) => void } }).__fake.setBeforePlay([
+      { id: "gamefiles", title: "Game files", status: "bad", detail: "Missing: appdata0.rpf.", fix: null, admin: false, reboot: false },
+    ]));
+    await page.locator("button", { hasText: "Play as Zac" }).click();
+    const m = page.locator(".modal");
+    await expect(m).toContainText("Before you play");
+    await expect(m).toContainText("Missing: appdata0.rpf.");
+    await m.locator("button", { hasText: "Cancel" }).click();
+    expect(await calls(page, "play")).toHaveLength(0);
+    await page.locator("button", { hasText: "Play as Zac" }).click();
+    await page.locator(".modal button", { hasText: "Play anyway" }).click();
+    expect(await calls(page, "play")).toHaveLength(1);
+    expect((await calls(page, "pc_checks")).every((c) => c.args.beforePlay === true)).toBe(true);
+  });
+
+  test("with nothing failing, Play starts straight away", async ({ page }) => {
+    await page.locator("button", { hasText: "Play as Zac" }).click();
+    await expect(page.locator("main h2")).toContainText("play");
+    expect(await calls(page, "play")).toHaveLength(1);
+  });
+
+  test("the run view shows FPS and frame time", async ({ page }) => {
+    await page.locator("button", { hasText: "Play as Zac" }).click();
+    await expect(page.locator("#runpanel")).toBeVisible();
+    await emit(page, "run-progress", { left: 0, done: null, total: null, queued: null, complete: true, elapsedSecs: 60, rate: null, etaSecs: null, fps: 59.6, frameMs: 16.78 });
+    await expect(page.locator("#fps")).toHaveText("60 FPS · 16.8 ms");
+    await expect(page.locator("#runpanel")).toContainText("pipelines loaded");
+  });
+
+  test("FPS stays hidden when turned off", async ({ page }) => {
+    await page.evaluate(() => { (window as unknown as { __fake: { state: { config: { showFps: boolean } } } }).__fake.state.config.showFps = false; });
+    await nav(page, "Players");
+    await page.locator("button", { hasText: "Play as Zac" }).click();
+    await emit(page, "run-progress", { left: 0, done: null, total: null, queued: null, complete: true, elapsedSecs: 60, rate: null, etaSecs: null, fps: 60, frameMs: 16.7 });
+    await expect(page.locator("#runpanel")).toContainText("pipelines loaded");
+    await expect(page.locator("#fps")).toHaveCount(0);
+  });
+
+  test("minimized play: idle, then reading the log, then the crash explained", async ({ page }) => {
+    await page.locator("button", { hasText: "Play as Zac" }).click();
+    await emit(page, "run-idle", true);
+    await expect(page.locator("#runpanel")).toContainText("idle until the game exits");
+    // Progress is never sent while idle; the panel ignores nothing else either.
+    await emit(page, "run-idle", false);
+    await expect(page.locator("#runpanel")).toContainText("Reading the session log");
+    await page.evaluate(() => { (window as unknown as { __fake: { state: { running: unknown } } }).__fake.state.running = null; });
+    await emit(page, "run-ended", {
+      mode: "play", playerId: "zac", code: -2147483645, elapsedSecs: 600, summary: "0 h 10 min, backup made, 0 new saves archived", backup: null, archived: 0,
+      settingsChanges: [], log: "C:\\L\\run.log", notes: [], shaderSummary: null,
+      crash: "larp: unhandled exception 0x80000003 at larp-image-b99f.dll+0x3e42541",
+      errors: [{ id: "missing-ttdb", codes: ["0x80000003"], logPatterns: [], title: "Missing game file: ttdb_graphics.ttpf", causes: ["The file is missing."], steps: ["Re-copy the game dump."], actions: [], source: "test" }],
+    });
+    await expect(page.locator("main")).toContainText("Missing game file: ttdb_graphics.ttpf");
+    await expect(page.locator("#crash")).toContainText("0x3e42541");
+    await expect(page.locator("main")).toContainText("Exit code -2147483645 (0x80000003)");
+  });
+
+  test("a shader preparation run ends with its counts and warnings", async ({ page }) => {
+    await nav(page, "Tools");
+    await page.locator("#prepare button", { hasText: "Full" }).click();
+    await page.evaluate(() => { (window as unknown as { __fake: { state: { running: unknown } } }).__fake.state.running = null; });
+    await emit(page, "run-ended", {
+      mode: "translate", playerId: "zac", code: 0, elapsedSecs: 120, summary: "Translate ended (code 0) after 2 min", backup: null, archived: 0, settingsChanges: [], errors: [], log: "x", crash: null,
+      shaderSummary: "Shader preparation finished: 40 / 40 · 30 cached · 8 newly translated · 1200 pipelines · 2 skipped",
+      notes: ["3 replacement shaders in the shader-replace folder are retired by this version."],
+    });
+    await page.locator("nav button.run").click();
+    await expect(page.locator("#shader-summary")).toContainText("8 newly translated");
+    await expect(page.locator("main")).toContainText("retired by this version");
+  });
+});

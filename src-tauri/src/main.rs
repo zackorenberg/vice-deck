@@ -7,10 +7,13 @@ mod errors;
 mod ini;
 mod kinds;
 mod model;
+mod mods;
+mod output;
 mod procs;
 mod run;
 mod saves;
 mod settings;
+mod setup;
 mod store;
 mod sync;
 mod util;
@@ -483,6 +486,8 @@ struct AppView {
     profiles: Vec<Profile>,
     installs: Vec<InstallView>,
     kinds: Vec<String>,
+    /// Each kind's launch options, preparation modes and mods support.
+    kind_defs: BTreeMap<String, kinds::Kind>,
     running: Option<run::RunInfo>,
     running_layers: Vec<String>,
     game_exe_found: bool,
@@ -578,6 +583,7 @@ fn get_state(st: S) -> R<AppView> {
         profiles: model::list_profiles(&st.root),
         installs,
         kinds: kinds.kinds.keys().cloned().collect(),
+        kind_defs: kinds.kinds.clone(),
         running: st.run.lock().unwrap().clone(),
         running_layers: procs::running_layers(&kinds.process_names()),
         config: cfg,
@@ -605,6 +611,24 @@ fn save_paths(
     cfg.backup_keep = backup_keep.max(1);
     cfg.save_manager_dir = st.root.store(&save_manager_dir);
     cfg.theme = theme;
+    e(cfg.save(&st.root))
+}
+
+/// Launcher options: FPS in the run view, minimize while playing, checks before Play.
+#[tauri::command]
+fn save_launcher_options(
+    st: S,
+    show_fps: bool,
+    minimize_while_playing: bool,
+    checks_before_play: BTreeMap<String, bool>,
+) -> R<()> {
+    let mut cfg = st.cfg.lock().unwrap();
+    cfg.show_fps = show_fps;
+    cfg.minimize_while_playing = minimize_while_playing;
+    cfg.checks_before_play = checks_before_play
+        .into_iter()
+        .filter(|(k, _)| setup::CHECKS.iter().any(|c| c.id == k))
+        .collect();
     e(cfg.save(&st.root))
 }
 
@@ -746,6 +770,8 @@ fn update_player(st: S, player: Player) -> R<String> {
     cur.overrides = player.overrides;
     let turned_on = player.copy_to_save_manager && !cur.copy_to_save_manager;
     cur.copy_to_save_manager = player.copy_to_save_manager;
+    cur.options = player.options;
+    cur.mods = player.mods;
     e(model::save_player(&pr, &cur))?;
     if turned_on {
         // Bring the save manager's library up to date now, not only after the next session.
@@ -950,6 +976,7 @@ fn play(
             player,
             args,
             extra_env: vec![],
+            idle: cfg.minimize_while_playing,
         },
     );
     if r.is_err() {
@@ -958,6 +985,20 @@ fn play(
         }
     }
     e(r)
+}
+
+/// The translate command with `{prepareArgs}` replaced by the mode's arguments.
+fn prepare_template(template: &[String], prepare: &[String]) -> Vec<String> {
+    template
+        .iter()
+        .flat_map(|a| {
+            if a == "{prepareArgs}" {
+                prepare.to_vec()
+            } else {
+                vec![a.clone()]
+            }
+        })
+        .collect()
 }
 
 /// Preload, Translate shaders or Show active paths (spec 7.2, 15.2).
@@ -990,18 +1031,31 @@ fn tool(
                 env,
             )
         }
-        "translate" => (
-            run::Mode::Translate,
-            run::expand(
-                kind.translate
-                    .as_ref()
-                    .ok_or("This kind cannot translate shaders on its own")?,
-                &cfg,
-                &st.root,
-                &console,
-            ),
-            vec![],
-        ),
+        "translate" | "translate:full" | "translate:balanced" | "translate:fast" => {
+            let template = kind
+                .translate
+                .as_ref()
+                .ok_or("This kind cannot translate shaders on its own")?;
+            let mode = tool.strip_prefix("translate:").unwrap_or("full");
+            let prepare = if kind.prepare_modes.is_empty() {
+                vec![]
+            } else {
+                kind.prepare_modes
+                    .get(mode)
+                    .cloned()
+                    .ok_or(format!("{} has no {mode} preparation mode", kind.label))?
+            };
+            (
+                run::Mode::Translate,
+                run::expand(
+                    &prepare_template(template, &prepare),
+                    &cfg,
+                    &st.root,
+                    &console,
+                ),
+                vec![],
+            )
+        }
         "config" => (run::Mode::Config, vec!["config".into()], vec![]),
         _ => return Err(format!("Unknown tool {tool}")),
     };
@@ -1015,6 +1069,7 @@ fn tool(
             player,
             args,
             extra_env,
+            idle: false,
         },
     ))
 }
@@ -1354,6 +1409,263 @@ fn open_path(path: String) -> R<()> {
     cmd.spawn().map(|_| ()).map_err(|x| x.to_string())
 }
 
+// ---------- PC checks, install files, mods ----------
+
+#[tauri::command]
+fn pc_check_list() -> Vec<setup::CheckInfo> {
+    setup::CHECKS.to_vec()
+}
+
+/// The install the tools work on: the one named, else the current player's, else the default.
+fn tool_install(st: &AppState, install_id: Option<String>) -> Option<store::Install> {
+    let cfg = st.cfg.lock().unwrap().clone();
+    let id = install_id.filter(|s| !s.is_empty()).or_else(|| {
+        model::load_player(&cfg.players_root(&st.root), &cfg.current_player)
+            .ok()
+            .map(|p| p.install)
+            .filter(|s| !s.is_empty())
+    });
+    id.and_then(|i| cfg.install(&i).cloned())
+        .or_else(|| cfg.install(&cfg.default_install).cloned())
+}
+
+fn with_setup<T>(st: &AppState, install_id: Option<String>, f: impl FnOnce(&setup::Ctx) -> T) -> T {
+    let cfg = st.cfg.lock().unwrap().clone();
+    let inst = tool_install(st, install_id);
+    let kind = inst
+        .as_ref()
+        .and_then(|i| st.kinds.lock().unwrap().kinds.get(&i.kind).cloned());
+    let ctx = setup::Ctx {
+        root: &st.root,
+        install: inst.as_ref(),
+        kind: kind.as_ref(),
+        game_dir: if cfg.game_dir.trim().is_empty() {
+            PathBuf::new()
+        } else {
+            st.root.resolve(&cfg.game_dir)
+        },
+        game_exe_name: cfg.game_exe_name.clone(),
+    };
+    f(&ctx)
+}
+
+/// Run PC checks: the ids given, all when empty, or with `before_play` the ones turned on for
+/// before Play. Off the UI thread (reading Windows' settings takes a second).
+#[tauri::command]
+async fn pc_checks(
+    st: State<'_, Arc<AppState>>,
+    ids: Vec<String>,
+    install_id: Option<String>,
+    before_play: Option<bool>,
+) -> R<Vec<setup::Check>> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let ids = if before_play == Some(true) {
+            let cfg = st.cfg.lock().unwrap().clone();
+            let on: Vec<String> = setup::CHECKS
+                .iter()
+                .filter(|c| setup::before_play(&cfg.checks_before_play, c.id))
+                .map(|c| c.id.to_string())
+                .collect();
+            if on.is_empty() {
+                return Ok(vec![]);
+            }
+            on
+        } else {
+            ids
+        };
+        Ok(with_setup(&st, install_id, |ctx| setup::run(&ids, ctx)))
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+#[tauri::command]
+async fn pc_fix(st: State<'_, Arc<AppState>>, id: String, install_id: Option<String>) -> R<String> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let r = with_setup(&st, install_id, |ctx| setup::apply(&id, ctx));
+        if let Ok(m) = &r {
+            log(&st.root, &format!("PC check fix {id}: {m}"));
+        }
+        e(r)
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstallFiles {
+    install_name: String,
+    files: Vec<setup::FileResult>,
+    game: setup::Check,
+    shaders: Option<setup::Check>,
+    scripts_dir: String,
+}
+
+/// The `scripts` folder shipped beside the launcher (the repository's in development).
+fn scripts_dir(st: &AppState) -> PathBuf {
+    let shipped = st.root.exe_dir.join("scripts");
+    if shipped.join("get-runtimes.ps1").is_file() {
+        return shipped;
+    }
+    st.root
+        .exe_dir
+        .ancestors()
+        .map(|a| a.join("release-scripts"))
+        .find(|d| d.join("get-runtimes.ps1").is_file())
+        .unwrap_or(shipped)
+}
+
+#[tauri::command]
+async fn install_files(
+    st: State<'_, Arc<AppState>>,
+    install_id: Option<String>,
+) -> R<InstallFiles> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        with_setup(&st, install_id, |ctx| {
+            let inst = ctx.install.ok_or("Add an install first.")?;
+            Ok(InstallFiles {
+                install_name: inst.name.clone(),
+                files: setup::check_files(inst, ctx.root, &setup::runtimes()),
+                game: setup::check_game_files(&ctx.game_dir, &ctx.game_exe_name),
+                shaders: Some(setup::check_shader_replace(inst, ctx.root)),
+                scripts_dir: scripts_dir(&st).display().to_string(),
+            })
+        })
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModsView {
+    /// The layer loads native mods at all.
+    supported: bool,
+    /// A player can have their own folder (the layer takes a mods folder variable).
+    player_folders: bool,
+    install_name: String,
+    install_dir: String,
+    install_files: Vec<mods::ModFile>,
+    player_dir: String,
+    player_files: Vec<mods::ModFile>,
+    /// The player's choice: "" the install's, "player", "off".
+    mode: String,
+}
+
+fn mods_dirs(
+    st: &AppState,
+    player_id: &str,
+    install_id: Option<String>,
+) -> Result<(
+    PathBuf,
+    PathBuf,
+    store::Install,
+    Option<kinds::ModsSupport>,
+    Player,
+)> {
+    let (player, inst, kind) = launch_parts(st, Some(player_id.to_string()), install_id)?;
+    let pr = players_root(st);
+    let pp = model::PlayerPaths::new(&pr, &player.id);
+    Ok((
+        mods::install_dir(&st.root.resolve(&inst.exe)),
+        pp.mods(),
+        inst,
+        kind.mods,
+        player,
+    ))
+}
+
+#[tauri::command]
+fn mods_view(st: S, player_id: String, install_id: Option<String>) -> R<ModsView> {
+    let (idir, pdir, inst, support, player) = e(mods_dirs(&st, &player_id, install_id))?;
+    Ok(ModsView {
+        supported: support.is_some(),
+        player_folders: support.as_ref().is_some_and(|m| m.dir_env.is_some()),
+        install_name: inst.name,
+        install_files: mods::list(&idir),
+        install_dir: idir.display().to_string(),
+        player_files: mods::list(&pdir),
+        player_dir: pdir.display().to_string(),
+        mode: player.mods,
+    })
+}
+
+fn mods_target(
+    st: &AppState,
+    scope: &str,
+    player_id: &str,
+    install_id: Option<String>,
+) -> Result<PathBuf> {
+    assert_quiet(st)?;
+    let (idir, pdir, ..) = mods_dirs(st, player_id, install_id)?;
+    match scope {
+        "install" => Ok(idir),
+        "player" => Ok(pdir),
+        _ => bail!("Unknown mods folder {scope}"),
+    }
+}
+
+#[tauri::command]
+fn mods_set_enabled(
+    st: S,
+    scope: String,
+    player_id: String,
+    install_id: Option<String>,
+    name: String,
+    on: bool,
+) -> R<()> {
+    let dir = e(mods_target(&st, &scope, &player_id, install_id))?;
+    e(mods::set_enabled(&dir, &name, on))
+}
+
+#[tauri::command]
+fn mods_add(
+    st: S,
+    scope: String,
+    player_id: String,
+    install_id: Option<String>,
+    files: Vec<String>,
+) -> R<Vec<String>> {
+    let dir = e(mods_target(&st, &scope, &player_id, install_id))?;
+    let files: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
+    e(mods::add(&dir, &files, &st.root.root.join("_to_delete")))
+}
+
+#[tauri::command]
+fn mods_remove(
+    st: S,
+    scope: String,
+    player_id: String,
+    install_id: Option<String>,
+    name: String,
+) -> R<String> {
+    let dir = e(mods_target(&st, &scope, &player_id, install_id))?;
+    e(mods::remove(&dir, &name, &st.root.root.join("_to_delete"))).map(|p| p.display().to_string())
+}
+
+#[tauri::command]
+fn mods_add_reshade(
+    st: S,
+    scope: String,
+    player_id: String,
+    install_id: Option<String>,
+    dll: String,
+    addons: Vec<String>,
+) -> R<Vec<String>> {
+    let dir = e(mods_target(&st, &scope, &player_id, install_id))?;
+    let addons: Vec<PathBuf> = addons.into_iter().map(PathBuf::from).collect();
+    e(mods::add_reshade(
+        &dir,
+        Path::new(&dll),
+        &addons,
+        &st.root.root.join("_to_delete"),
+    ))
+}
+
 #[tauri::command]
 fn read_log_tail(path: String, lines: usize) -> R<String> {
     let t = e(util::read_text(Path::new(&path)))?;
@@ -1436,6 +1748,16 @@ fn main() {
             default_saves_folder,
             open_path,
             read_log_tail,
+            pc_check_list,
+            save_launcher_options,
+            pc_checks,
+            pc_fix,
+            install_files,
+            mods_view,
+            mods_set_enabled,
+            mods_add,
+            mods_remove,
+            mods_add_reshade,
             set_sync,
             sync_status,
             sync_prepare,

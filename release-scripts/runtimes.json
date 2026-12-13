@@ -1,0 +1,292 @@
+{
+  "version": 1,
+  "_note": "Runtime files the layers load, with the publisher's download and the SHA-256 of each file. Read by the launcher's file check and by get-runtimes.ps1. Versions match VODKA v0.7.0's own downloader.",
+  "components": [
+    {
+      "id": "D3D12",
+      "label": "Microsoft Direct3D 12 Agility SDK 1.620.2",
+      "folder": "D3D12",
+      "required": true,
+      "kinds": [
+        "larp",
+        "vodka"
+      ],
+      "purpose": "Required: the layer creates no device without it (Windows 10's own Direct3D 12 stops at shader model 6.5).",
+      "signer": "Microsoft Corporation",
+      "archive": "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/1.620.2/microsoft.direct3d.d3d12.1.620.2.nupkg",
+      "archiveSha256": "70489669C2BBEAF318B62D72B0AC3E753D521387BFC848C9763791C4E920BFCC",
+      "files": [
+        {
+          "name": "D3D12Core.dll",
+          "sha256": "70A6D47D335B4A15180544C01A35B84474522A369DC582D85FE057313A3AEAA0",
+          "source": "build/native/bin/x64/D3D12Core.dll"
+        },
+        {
+          "name": "LICENSE.txt",
+          "sha256": "C30B054818F141F016901BBB6260069BED3BDB0EE30BBAD52F389258EC1A50AF"
+        },
+        {
+          "name": "LICENSE-CODE.txt",
+          "sha256": "903DF5512F7D02609FED0C780A9B704F5A3EEB6E4D84EBE42A29845C81899A3C"
+        }
+      ],
+      "check": [
+        "D3D12Core.dll"
+      ]
+    },
+    {
+      "id": "DLSS",
+      "label": "NVIDIA DLSS 310.9.16",
+      "folder": "dlss",
+      "installField": "dlssPath",
+      "required": false,
+      "kinds": [
+        "larp",
+        "vodka"
+      ],
+      "purpose": "DLSS upscaling on NVIDIA RTX cards.",
+      "signer": "NVIDIA Corporation",
+      "base": "https://github.com/NVIDIA/DLSS/raw/9981c6350dc58c0ce21f024fd65e31e851c31689",
+      "files": [
+        {
+          "name": "nvngx_dlss.dll",
+          "sha256": "D00B5B0AB29C3CA101B70C3A5ECB3A01B7EF33766A3383A28A18623083E6123E",
+          "source": "lib/Windows_x86_64/rel/nvngx_dlss.dll"
+        },
+        {
+          "name": "LICENSE.txt",
+          "sha256": "D4216E39EBEF5F9B50A6712EBB37BEEB5379862A67733A9999C651F21592AAF0"
+        }
+      ],
+      "check": [
+        "nvngx_dlss.dll"
+      ]
+    },
+    {
+      "id": "DLSSRR",
+      "label": "NVIDIA DLSS Ray Reconstruction 310.9.16",
+      "folder": "dlss",
+      "installField": "dlssPath",
+      "required": false,
+      "kinds": [
+        "larp",
+        "vodka"
+      ],
+      "purpose": "DLSS Ray Reconstruction (optional).",
+      "signer": "NVIDIA Corporation",
+      "base": "https://github.com/NVIDIA/DLSS/raw/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/rel",
+      "files": [
+        {
+          "name": "nvngx_dlssd.dll",
+          "sha256": "B49435AE346F227FEAFE7BBE937D88277EA0EE7323975EC06488F377FDB46CEE"
+        }
+      ],
+      "check": [
+        "nvngx_dlssd.dll"
+      ]
+    },
+    {
+      "id": "Streamline",
+      "label": "NVIDIA Streamline 2.14.16",
+      "folder": "streamline",
+      "installField": "streamlineDir",
+      "required": false,
+      "kinds": [
+        "larp",
+        "vodka"
+      ],
+      "purpose": "DLSS Frame Generation and Reflex.",
+      "signer": "NVIDIA Corporation",
+      "archive": "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip",
+      "archiveSha256": "32041E51DB0CAB709A271B72A352281B690C2ABBD669A827809401A5DD23956B",
+      "files": [
+        {
+          "name": "sl.interposer.dll",
+          "sha256": "B1D7395AEBD7B9722841D64DCF7433680020B6A8E421F851C16D5BA0C2182EDF",
+          "source": "bin/x64/sl.interposer.dll"
+        },
+        {
+          "name": "sl.common.dll",
+          "sha256": "38EEA3B4209AFC455636EA372B5933D65FCC13BECEC6C84D101DCFC4D8648F75",
+          "source": "bin/x64/sl.common.dll"
+        },
+        {
+          "name": "sl.dlss_g.dll",
+          "sha256": "3ED9538DF724993BEA8A050195A6A78B9C8C8A566D5B05ADE477AAB3C390E90F",
+          "source": "bin/x64/sl.dlss_g.dll"
+        },
+        {
+          "name": "sl.reflex.dll",
+          "sha256": "443577E869352436FF7EC8F4D9C90418D3E95368436CE219261E0F4F07A38122",
+          "source": "bin/x64/sl.reflex.dll"
+        },
+        {
+          "name": "sl.pcl.dll",
+          "sha256": "5698C38E722318681F215C9FE68E45B9BEDD51378ACC699D8EEE26E961E57770",
+          "source": "bin/x64/sl.pcl.dll"
+        },
+        {
+          "name": "nvngx_dlssg.dll",
+          "sha256": "8D59D49B36410DD6B62FEF2503A5871D347415BD85D943FA0848563A95DD50C7",
+          "source": "bin/x64/nvngx_dlssg.dll"
+        },
+        {
+          "name": "license.txt",
+          "sha256": "7B6F23E7D6F3AD6292F9308D2B42CDC3D82AE4E9B2ABB55F230279D83BEDD43D"
+        },
+        {
+          "name": "3rd-party-licenses.md",
+          "sha256": "CB251639994465F31D2178C16ACEDF1FF4F9CEF1C370A09782ED36D4C86C1DCA"
+        },
+        {
+          "name": "nvngx_dlss.license.txt",
+          "sha256": "3027F23CA5A46DD9CB8183FBD522983A86F64D7DAAC5982912BF9F214671F294",
+          "source": "bin/x64/nvngx_dlss.license.txt"
+        },
+        {
+          "name": "reflex.license.txt",
+          "sha256": "EBF83C07FB3B2939908C3795D887AFDE3161C89A28BA391724EFC784CE1BDABE",
+          "source": "bin/x64/reflex.license.txt"
+        }
+      ],
+      "check": [
+        "sl.interposer.dll",
+        "sl.common.dll",
+        "sl.dlss_g.dll",
+        "sl.reflex.dll",
+        "sl.pcl.dll",
+        "nvngx_dlssg.dll"
+      ]
+    },
+    {
+      "id": "MFG",
+      "label": "Universal MFG-Unlocker 1.7.3 (dashdogy/MFG-Unlocker)",
+      "folder": "mfg",
+      "required": false,
+      "kinds": [
+        "larp",
+        "vodka"
+      ],
+      "purpose": "DLSS Frame Generation on RTX 20/30/40 cards (used when LARP_MFG_UNLOCKER is set).",
+      "archive": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.7.3/MFGUnlocker-v1.7.3.zip",
+      "archiveSha256": "004A22747FD00AA0EA906B5D9A6F2F7EF35578631B7F3849DA73CBA811CD1222",
+      "files": [
+        {
+          "name": "MFGUnlocker.dll",
+          "sha256": "AE31D1D40AD47C017E7A61C94B40EE828475EBC544BF4A84711C70B7FA46DB7C"
+        }
+      ],
+      "check": [
+        "MFGUnlocker.dll"
+      ]
+    },
+    {
+      "id": "FSR",
+      "label": "AMD FidelityFX SDK 2.4.0",
+      "folder": "fsr",
+      "required": false,
+      "kinds": [
+        "larp",
+        "vodka"
+      ],
+      "purpose": "FSR upscaling and frame generation.",
+      "signer": "Advanced Micro Devices",
+      "base": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/raw/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX",
+      "files": [
+        {
+          "name": "amd_fidelityfx_loader_dx12.dll",
+          "sha256": "E2191D3C0828BE45EB8AFFD4E3EC0378F2293ADC345B772A7170EDCF3B021ECB",
+          "source": "signedbin/amd_fidelityfx_loader_dx12.dll"
+        },
+        {
+          "name": "amd_fidelityfx_upscaler_dx12.dll",
+          "sha256": "AAD4FCCCCB29084A655F9A4F9F613BD22C8C03FB4A0F8840148CC6543B4CCACE",
+          "source": "signedbin/amd_fidelityfx_upscaler_dx12.dll"
+        },
+        {
+          "name": "amd_fidelityfx_framegeneration_dx12.dll",
+          "sha256": "E6843252F58B0341A0D80F6A20BC0D840643EE95BC48C22CAC08745344577BB6",
+          "source": "signedbin/amd_fidelityfx_framegeneration_dx12.dll"
+        },
+        {
+          "name": "LICENSE.md",
+          "sha256": "32357259B965D6A8001E9E508BA60EDA6034027C5923A7D226FFBAFF813C2BFB",
+          "source": "docs/license.md"
+        }
+      ],
+      "check": [
+        "amd_fidelityfx_loader_dx12.dll",
+        "amd_fidelityfx_upscaler_dx12.dll",
+        "amd_fidelityfx_framegeneration_dx12.dll"
+      ]
+    },
+    {
+      "id": "XeSS",
+      "label": "Intel XeSS SDK 3.0.2",
+      "folder": "xess",
+      "required": false,
+      "kinds": [
+        "vodka"
+      ],
+      "purpose": "XeSS upscaling and frame generation.",
+      "signer": "Intel Corporation",
+      "archive": "https://github.com/intel/xess/releases/download/v3.0.2/XeSS_SDK_3.0.2.zip",
+      "archiveSha256": "88B8A373F30E33F3558A77A93E634F11B8132FC3047EA1A8EDEEAD32B8471990",
+      "files": [
+        {
+          "name": "libxess.dll",
+          "sha256": "251659DD84A3E84DE67C886A4186E01F3ECA49B00641906FE38BB6B807E5D5B7",
+          "source": "bin/libxess.dll"
+        },
+        {
+          "name": "libxess_fg.dll",
+          "sha256": "EC5E0C65E075570C6EDE72618BB666D0BE0C2E10B2EA9762C0FE8CB8E375AB27",
+          "source": "bin/libxess_fg.dll"
+        },
+        {
+          "name": "libxell.dll",
+          "sha256": "D2030DCD694FDA8F2EC7E044B13E6DB8F0B56D4BA9113A5EFAD334E3F3DED8C7",
+          "source": "bin/libxell.dll"
+        },
+        {
+          "name": "LICENSE.txt",
+          "sha256": "784BE42C39A4A4D03CF85D88E15E59D75828FCA773CE45B8DBFFFBD7EAF208DF",
+          "source": "LICENSE.txt"
+        }
+      ],
+      "check": [
+        "libxess.dll",
+        "libxess_fg.dll",
+        "libxell.dll"
+      ]
+    },
+    {
+      "id": "SDL3",
+      "label": "SDL3 3.4.20",
+      "folder": "",
+      "installField": "sdlPath",
+      "required": false,
+      "kinds": [
+        "larp",
+        "vodka"
+      ],
+      "purpose": "Controller support through SDL (PlayStation pads and others).",
+      "archive": "https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20-win32-x64.zip",
+      "archiveSha256": "368BED8B24E44AD9EA372990814F2343FCFB9E468ABB7F8F4A3BC146C7304752",
+      "files": [
+        {
+          "name": "SDL3.dll",
+          "sha256": "66844F10251CC1C10619ED5D8E4E3224F564900EE6D69BA87D63DE782ADDAE40"
+        },
+        {
+          "name": "sdl3-license.txt",
+          "sha256": "1C040B8271B37E5076359F8FD54240E371114112924D2DF81EF87C7D6A1DFDFD",
+          "source": "LICENSE.txt"
+        }
+      ],
+      "check": [
+        "SDL3.dll"
+      ]
+    }
+  ]
+}

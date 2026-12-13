@@ -97,3 +97,8 @@ table.conflict td.differs { background: rgba(224, 169, 64, .12); }
 .detected { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 2px; }
 .small-modal { max-width: 460px; }
 .modal-bg.ask { z-index: 60; }
+.checkline { border-bottom: 1px solid var(--line); padding: 6px 0; }
+.checkrow { margin: 4px 0; }
+.fps { font-variant-numeric: tabular-nums; color: var(--ok); }
+table.files td, table.mods td { vertical-align: top; }
+h4 { margin: 12px 0 4px; }

@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { open as pick } from "@tauri-apps/plugin-dialog";
-import { api, AppView, Detected, Install, KeyInfo, Player, PlayerCard, Profile, Progress, RunEnded, Schema, SyncStatus } from "./api";
+import { api, AppView, Check, CheckInfo, Detected, Install, InstallFiles, KeyInfo, LaunchOption, ModFile, Player, PlayerCard, Profile, Progress, RunEnded, Schema, SyncStatus } from "./api";
 
 type View = "players" | "settings" | "installs" | "paths" | "tools" | "trouble" | "running";
 let view: View = "players";
@@ -12,6 +12,13 @@ let settingsTarget: { kind: "profile"; id: string } | { kind: "player"; id: stri
 let settingsInstall = "";
 let settingsSearch = "";
 let editingInstall: Install | null = null;
+/** Minimized while playing: nothing is shown or counted until the game exits. */
+let idle = false;
+/** The game exited and the launcher is reading its log (after an idle run). */
+let readingLog = false;
+let checkInfos: CheckInfo[] = [];
+const checkResults: Record<string, Check> = {};
+let filesResult: InstallFiles | null = null;
 
 // ---------- tiny DOM helper ----------
 type Attrs = Record<string, unknown>;
@@ -86,6 +93,15 @@ async function pickFile(current?: string, ext?: string[]) {
     setTimeout(() => (picking = false), 500);
   }
 }
+async function pickFiles(ext?: string[]) {
+  picking = true;
+  try {
+    const r = await pick({ directory: false, multiple: true, filters: ext ? [{ name: ext.join(", "), extensions: ext }] : undefined });
+    return Array.isArray(r) ? r : typeof r === "string" ? [r] : [];
+  } finally {
+    setTimeout(() => (picking = false), 500);
+  }
+}
 function pathInput(value: string, onchange: (v: string) => void, file = false, ext?: string[]): [HTMLElement, HTMLElement] {
   const i = h("input", { value, onchange: () => onchange(i.value) }) as HTMLInputElement;
   const b = btn("…", async () => {
@@ -123,7 +139,7 @@ function render() {
   const nav = h("nav", {},
     h("h1", {}, "Playthrough Launcher"),
     navItem("players", "Players"), navItem("settings", "Settings"), navItem("installs", "Installs"),
-    navItem("paths", "Paths & import"), navItem("tools", "Tools"), navItem("trouble", "Troubleshooting"),
+    navItem("paths", "Options & paths"), navItem("tools", "Tools"), navItem("trouble", "Troubleshooting"),
     S.running || lastRun ? h("button", { class: `run ${view === "running" ? "on" : ""}`, onclick: () => { view = "running"; render(); } }, S.running ? `● Running: ${S.running.mode}` : "Last run") : null,
   );
   const main = h("main", { "data-view": view });
@@ -141,6 +157,8 @@ const startRun = async (f: () => Promise<unknown>) => {
   logLines.length = 0;
   lastRun = null;
   progress = null;
+  idle = false;
+  readingLog = false;
   view = "running";
   await refresh();
 };
@@ -203,8 +221,23 @@ function newPlayer() {
   i.focus();
 }
 
+/** One select per launch option of a kind. `values` is changed in place; "" removes the key. */
+function optionFields(kind: string, values: Record<string, string>, defaultLabel: (o: LaunchOption) => string): HTMLElement[] {
+  const k = S.kindDefs?.[kind];
+  if (!k?.launchOptions?.length) return [];
+  return k.launchOptions.map((o) => {
+    const sel = h("select", { "data-option": o.key, title: o.about, onchange: () => { if (sel.value) values[o.key] = sel.value; else delete values[o.key]; } },
+      h("option", { value: "" }, defaultLabel(o)),
+      ...o.choices.map((c) => h("option", { value: c.value, selected: values[o.key] === c.value }, c.label))) as HTMLSelectElement;
+    return field(o.label, sel, h("span", { class: "muted small" }, o.about));
+  });
+}
+const choiceLabel = (o: LaunchOption, v: string | undefined) => o.choices.find((c) => c.value === v)?.label;
+
 function editPlayer(p: Player) {
-  const d = { ...p };
+  const d = { ...p, options: { ...(p.options ?? {}) }, mods: p.mods ?? "" };
+  const pInst = S.config.installs.find((i) => i.id === (d.install || S.config.defaultInstall));
+  const kindDef = pInst ? S.kindDefs?.[pInst.kind] : undefined;
   const name = h("input", { value: d.name, oninput: (e: Event) => (d.name = (e.target as HTMLInputElement).value) });
   const color = h("input", { type: "color", value: d.color, oninput: (e: Event) => (d.color = (e.target as HTMLInputElement).value) });
   const install = h("select", { onchange: (e: Event) => (d.install = (e.target as HTMLSelectElement).value) },
@@ -214,9 +247,17 @@ function editPlayer(p: Player) {
   const locked = h("input", { type: "checkbox", checked: d.locked, onchange: (e: Event) => (d.locked = (e.target as HTMLInputElement).checked) });
   const toSm = h("input", { type: "checkbox", checked: d.copyToSaveManager, onchange: (e: Event) => (d.copyToSaveManager = (e.target as HTMLInputElement).checked) });
   const confirmBox = h("input", { placeholder: "Type the name to delete", style: "flex:1;min-width:220px" }) as HTMLInputElement;
+  const modsSel = h("select", { onchange: (e: Event) => (d.mods = (e.target as HTMLSelectElement).value) },
+    ...[["", "The install's mods folder"], ...(kindDef?.mods?.dirEnv ? [["player", "This player's own folder, then the install's"]] : []), ["off", "None (no mods)"]]
+      .map(([v, l]) => h("option", { value: v, selected: v === d.mods }, l)));
+  const opts = pInst ? optionFields(pInst.kind, d.options, (o) => `The install's (${choiceLabel(o, pInst.options?.[o.key]) ?? "layer default"})`) : [];
   modal(h("h2", {}, `Player: ${p.name}`), field("Name", name), field("Colour", color), field("Install", install), field("Console", consoleSel), field("Locked", h("span", { class: "check" }, locked, h("span", { class: "muted small" }, "restores need the player's name typed"))),
     field("Save manager", h("span", { class: "check" }, toSm, h("span", { class: "muted small" },
       S.config.saveManagerDir ? `also copy this player's saves into ${S.config.saveManagerDir}\\library` : "set the save-manager folder under Paths first"))),
+    opts.length ? h("h3", {}, "Launch options") : null,
+    opts.length ? h("p", { class: "muted small" }, `Each starts at the install's choice (${pInst!.name}). Change the install first if you change the Install above.`) : null,
+    ...opts,
+    kindDef?.mods ? field("Mods", modsSel, btn("Manage…", () => modsDialog(p.id))) : null,
     h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Cancel", closeModal), btn("Save", async () => { const r = await api.updatePlayer(d); closeModal(); await refresh(); return r || undefined; }, "b primary")),
     ...syncSection(p),
     h("h3", {}, "Delete"), h("p", { class: "muted small" }, "Moves the player's folder (saves, library, backups) to _to_delete. Nothing is erased."),
@@ -235,8 +276,29 @@ function syncLabel(s: SyncStatus) {
 const when = (t: string) => (t ? new Date(t).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
 
 /** Play: a synced player checks the folder and takes the lock first (up to ~20 s). */
+/** The checks turned on for before Play; true to go on. A failed check asks "Play anyway?". */
+async function preflight(p: Player): Promise<boolean> {
+  modal(h("h2", {}, "Checking your PC"), h("p", { class: "muted" }, "The checks turned on under Options & paths."), h("div", { class: "spinner" }));
+  let res: Check[];
+  try {
+    res = await api.checks([], installOf(p)?.id, true);
+  } finally {
+    closeModal();
+  }
+  for (const c of res) checkResults[c.id] = c;
+  const bad = res.filter((c) => c.status === "bad");
+  if (!bad.length) return true;
+  return new Promise((resolve) => {
+    const done = (v: boolean) => { closeModal(); resolve(v); };
+    modal(h("h2", {}, "Before you play"), ...bad.map((c) => checkRow(c, installOf(p)?.id)),
+      h("p", { class: "muted small" }, "Fix it here or under Tools, or play anyway."),
+      h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Cancel", () => done(false)), btn("Play anyway", () => done(true), "b primary")));
+  });
+}
+
 async function playFlow(c: PlayerCard) {
   const p = c.player;
+  if (!(await preflight(p))) return;
   if (!p.syncId) return startRun(() => api.play(p.id));
   modal(h("h2", {}, `Starting ${p.name}`), h("p", {}, "Checking the sync folder and taking the lock so no other PC starts this player. This takes about 15 seconds."), h("div", { class: "spinner" }));
   let r;
@@ -600,7 +662,7 @@ async function renderEditor(el: HTMLElement) {
 }
 
 // ---------- installs ----------
-const blankInstall = (): Install => ({ id: "", name: "", kind: S.kinds.includes("vodka") ? "vodka" : S.kinds[0] ?? "", exe: "", cacheDir: "", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [] });
+const blankInstall = (): Install => ({ id: "", name: "", kind: S.kinds.includes("vodka") ? "vodka" : S.kinds[0] ?? "", exe: "", cacheDir: "", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [], options: {} });
 
 function viewInstalls(m: HTMLElement) {
   m.append(h("div", { class: "row" }, h("h2", {}, "Installs"), h("span", { class: "spacer" }),
@@ -618,8 +680,9 @@ function viewInstalls(m: HTMLElement) {
       h("td", {}, i.kind), h("td", { class: "small" }, i.cacheDir, v.sharesCacheWith.length ? h("div", { class: "muted" }, `shared with ${v.sharesCacheWith.join(", ")}`) : null),
       h("td", { class: "small" }, v.problems.length ? h("span", { class: "bad" }, v.problems.join(" ")) : h("span", { class: "ok" }, "OK"), v.hasSchema ? null : h("div", { class: "muted" }, "no settings schema yet")),
       h("td", {}, h("div", { class: "row" },
-        btn("Edit", () => { editingInstall = { ...i, extraEnv: [...i.extraEnv] }; render(); }),
-        btn("Duplicate", () => { editingInstall = { ...i, id: "", name: `${i.name} copy`, extraEnv: [...i.extraEnv] }; render(); }),
+        btn("Edit", () => { editingInstall = { ...i, extraEnv: [...i.extraEnv], options: { ...(i.options ?? {}) } }; render(); }),
+        btn("Duplicate", () => { editingInstall = { ...i, id: "", name: `${i.name} copy`, extraEnv: [...i.extraEnv], options: { ...(i.options ?? {}) } }; render(); }),
+        btn("Check", () => afterAddInstall(i, false)),
         btn("Folder", () => api.open(i.exe)),
         btn("Remove", async () => { if (await ask(`Remove ${i.name} from the list? Its files stay.`)) { await api.removeInstall(i.id); await refresh(); } }, "b danger")))));
   }
@@ -643,7 +706,9 @@ function installForm(d: Install) {
   const path = (k: "exe" | "cacheDir" | "shaderReplace" | "dlssPath" | "streamlineDir" | "sdlPath", file = false) =>
     pathInput(d[k], (v) => (d[k] = v), file, file ? ["exe"] : undefined);
   const name = h("input", { value: d.name, oninput: (e: Event) => (d.name = (e.target as HTMLInputElement).value) });
-  const kind = h("select", { onchange: (e: Event) => (d.kind = (e.target as HTMLSelectElement).value) }, ...S.kinds.map((k) => h("option", { value: k, selected: k === d.kind }, k)));
+  d.options ??= {};
+  const kind = h("select", { onchange: (e: Event) => { d.kind = (e.target as HTMLSelectElement).value; render(); } }, ...S.kinds.map((k) => h("option", { value: k, selected: k === d.kind }, k)));
+  const opts = optionFields(d.kind, d.options, () => "Layer default");
   const consoleSel = h("select", { onchange: (e: Event) => (d.console = (e.target as HTMLSelectElement).value) },
     ...[["", "Layer default"], ["series-x", "Series X"], ["series-s", "Series S"]].map(([v, l]) => h("option", { value: v, selected: v === d.console }, l)));
   const env = h("textarea", { oninput: (e: Event) => (d.extraEnv = (e.target as HTMLTextAreaElement).value.split(/\r?\n/)) }, d.extraEnv.join("\n"));
@@ -651,7 +716,11 @@ function installForm(d: Install) {
   return h("div", { class: "panel" }, h("h3", { style: "margin-top:0" }, d.id ? `Edit ${d.name}` : "New install"),
     field("Name", name), field("Kind", kind), field("Executable", ...path("exe", true)), field("Cache folder", ...path("cacheDir")),
     field("Shader replace", ...path("shaderReplace")), field("DLSS folder", ...path("dlssPath")), field("Streamline folder", ...path("streamlineDir")), field("SDL folder", ...path("sdlPath")),
-    field("Console", consoleSel), field("Extra environment (NAME=value per line)", env), field("Make default", mk),
+    field("Console", consoleSel),
+    opts.length ? h("h3", {}, "Launch options") : null,
+    opts.length ? h("p", { class: "muted small" }, "Layer default leaves the variable unset. Players start at these and can change each one.") : null,
+    ...opts,
+    field("Extra environment (NAME=value per line)", env), field("Make default", mk),
     detectedNotes && detectedNotes.install === d ? h("div", { class: "detected" },
       h("div", { class: "small" }, h("b", {}, `Detected (${detectedNotes.layout} layout)`)),
       ...detectedNotes.found.map((x) => h("div", { class: "muted small" }, `✓ ${x}`)),
@@ -660,7 +729,68 @@ function installForm(d: Install) {
         btn("Use it", async () => { await api.savePaths({ gameDir: detectedNotes!.gameDir!, gameExeName: S.config.gameExeName, playersRoot: S.config.playersRoot, backupKeep: S.config.backupKeep, saveManagerDir: S.config.saveManagerDir, theme: S.config.theme }); await refresh(); return "Game folder set."; })) : null) : null,
     h("p", { class: "muted small" }, "Changing a LARP_* value changes the warm-cache identity: the next start loads from the cache instead of starting warm."),
     h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Cancel", () => { editingInstall = null; detectedNotes = null; render(); }),
-      btn("Save", async () => { await api.saveInstall(d, mk.checked); editingInstall = null; detectedNotes = null; await refresh(); }, "b primary")));
+      btn("Save", async () => {
+        const isNew = !d.id;
+        const saved = await api.saveInstall(d, mk.checked);
+        editingInstall = null;
+        detectedNotes = null;
+        await refresh();
+        if (isNew) await afterAddInstall(saved, true);
+      }, "b primary")));
+}
+
+const ICON: Record<string, string> = { ok: "✓", warn: "⚠", bad: "✗", info: "ℹ" };
+const CLS: Record<string, string> = { ok: "ok", warn: "warn", bad: "bad", info: "muted" };
+
+/** A check's result, with its fix button. */
+function checkRow(c: Check, installId?: string, after?: () => void): HTMLElement {
+  return h("div", { class: "checkrow", "data-check": c.id },
+    h("div", { class: "row" }, h("span", { class: CLS[c.status] }, ICON[c.status]), h("b", {}, c.title), c.admin ? h("span", { class: "badge", title: "Its fix (or the check itself) needs administrator rights" }, "admin") : null,
+      h("span", { class: "spacer" }),
+      c.fix ? btn(c.fix, async () => {
+        if (c.admin && !(await ask(`${c.fix}: Windows will ask for administrator rights.${c.reboot ? " It takes effect after a restart." : ""}`, "Continue"))) return;
+        const r = await api.fix(c.id, installId);
+        const again = await api.checks([c.id], installId);
+        if (again[0]) checkResults[c.id] = again[0];
+        after?.();
+        return r;
+      }, "b primary") : null),
+    h("div", { class: "muted small" }, c.detail));
+}
+
+function fileRows(f: InstallFiles, exeDir: string): HTMLElement {
+  const t = h("table", { class: "files" }, h("tr", {}, ...["", "Component", "Result", ""].map((x) => h("th", {}, x))));
+  for (const r of f.files) {
+    const cmd = `"${f.scriptsDir}\\${r.script}" "${exeDir}"`;
+    t.append(h("tr", { "data-component": r.component }, h("td", { class: CLS[r.status] }, ICON[r.status]), h("td", {}, h("b", {}, r.label), r.required ? h("span", { class: "badge" }, "required") : null, h("div", { class: "muted small" }, r.purpose)),
+      h("td", { class: "small" }, r.detail),
+      h("td", {}, r.status === "ok" ? null : btn("Copy command", async () => { await navigator.clipboard.writeText(cmd); return `Copied: ${cmd}`; }, "b", { title: cmd }))));
+  }
+  return h("div", {}, checkRow(f.game), f.shaders ? checkRow(f.shaders) : null, t,
+    h("p", { class: "muted small" }, "The launcher downloads nothing. The scripts in its scripts folder fetch each file from its publisher and check its SHA-256; run one, then check again."),
+    h("div", { class: "row" }, btn("Open scripts folder", () => api.open(f.scriptsDir)), btn("Open install folder", () => api.open(exeDir))));
+}
+
+const exeFolder = (i: Install) => i.exe.replace(/[\\/][^\\/]*$/, "");
+
+/** After an install is added (or Check is pressed): its files, then the PC checks that need administrator rights. */
+async function afterAddInstall(inst: Install, added: boolean) {
+  modal(h("h2", {}, `Checking ${inst.name}`), h("div", { class: "spinner" }));
+  const f = await api.installFiles(inst.id).catch((e) => { closeModal(); throw e; });
+  filesResult = f;
+  if (!checkInfos.length) checkInfos = await api.checkList();
+  const admin = checkInfos.filter((c) => c.admin);
+  const adminBox = h("div", { id: "admin-checks" },
+    h("p", { class: "muted small" }, `${admin.map((c) => c.title).join(", ")}: their fixes need administrator rights, so they don't run before Play unless you turn them on under Options & paths. Run them once now?`),
+    h("div", { class: "row" }, btn("Run these checks", async () => {
+      adminBox.replaceChildren(h("div", { class: "spinner" }));
+      const res = await api.checks(admin.map((c) => c.id), inst.id);
+      for (const c of res) checkResults[c.id] = c;
+      adminBox.replaceChildren(...(res.length ? res.map((c) => checkRow(c, inst.id)) : [h("p", { class: "muted" }, "Nothing to check on this PC.")]));
+    }, "b primary")));
+  modal(h("h2", {}, added ? `${inst.name} added` : `${inst.name}`), h("h3", {}, "Install files"), fileRows(f, exeFolder(inst)),
+    h("h3", {}, "PC checks that need administrator rights"), adminBox,
+    h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Close", closeModal, "b primary")));
 }
 
 // ---------- paths & import ----------
@@ -676,6 +806,7 @@ function viewPaths(m: HTMLElement) {
       field("Save-manager folder (import; players can copy saves to its library)", ...pathInput(c.saveManagerDir, (v) => (c.saveManagerDir = v))), field("Theme", theme),
       h("p", { class: "muted small" }, `Launcher data: ${S.root} ${S.portable ? "(portable: paths inside the launcher folder are kept relative)" : "(not portable: put portable.flag beside the exe to keep everything there)"}`),
       h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Save", async () => { await api.savePaths(c); await refresh(); return "Saved."; }, "b primary"))));
+  m.append(launcherOptions());
   viewSync(m);
   const cur = current();
   m.append(h("h3", {}, `Import into ${cur ? cur.player.name : "(pick a player first)"}`));
@@ -710,22 +841,126 @@ function viewPaths(m: HTMLElement) {
     }))));
 }
 
+function launcherOptions(): HTMLElement {
+  const o = { showFps: S.config.showFps ?? true, minimizeWhilePlaying: S.config.minimizeWhilePlaying ?? false, checksBeforePlay: { ...(S.config.checksBeforePlay ?? {}) } };
+  const box = h("div", { class: "panel", id: "launcher-options" }, h("h3", { style: "margin-top:0" }, "Launcher options"));
+  const tick = (label: string, on: boolean, set: (v: boolean) => void, note: string, id: string) =>
+    h("label", { class: "check", style: "display:flex;gap:8px;margin:4px 0" }, h("input", { type: "checkbox", id, checked: on, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }), h("span", {}, label, h("span", { class: "muted small" }, ` · ${note}`)));
+  box.append(
+    tick("Show FPS and frame time while playing", o.showFps, (v) => (o.showFps = v), "from the layer's own log lines", "opt-fps"),
+    tick("Minimize while playing", o.minimizeWhilePlaying, (v) => (o.minimizeWhilePlaying = v), "the launcher stays idle (no log, no progress) until the game exits, then reads the log", "opt-minimize"),
+    h("h4", {}, "Checks before Play"));
+  const list = h("div", { id: "before-play" });
+  box.append(list, h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Save", async () => { await api.saveLauncherOptions(o); await refresh(); return "Saved."; }, "b primary")));
+  const fill = () => list.replaceChildren(...checkInfos.map((c) => {
+    const on = o.checksBeforePlay[c.id] ?? !c.admin;
+    return tick(c.title, on, (v) => (o.checksBeforePlay[c.id] = v), c.admin ? `${c.about} Off by default.` : c.about, `bp-${c.id}`);
+  }));
+  if (checkInfos.length) fill();
+  else void api.checkList().then((l) => { checkInfos = l; fill(); });
+  return box;
+}
+
+// ---------- mods ----------
+async function modsDialog(playerId: string) {
+  const v = await api.mods(playerId);
+  const player = S.players.find((c) => c.player.id === playerId)?.player;
+  if (!v.supported) {
+    modal(h("h2", {}, "Mods"), h("p", {}, `${v.installName}'s layer doesn't load native mods.`), h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Close", closeModal)));
+    return;
+  }
+  const again = () => modsDialog(playerId);
+  const reshade = async (scope: string) => {
+    if (!(await ask("Experimental: ReShade is loaded by the layer like any mod, and has to hook Direct3D 12 before the game creates its device, which may not happen. Pick ReShade64.dll (from a ReShade install with add-on support), then any .addon64 files such as RenoDX. Remove it here if the game doesn't start.", "Pick files"))) return;
+    const dll = await pickFile(undefined, ["dll"]);
+    if (!dll) return;
+    const addons = await pickFiles(["addon64"]);
+    const r = await api.modsAddReshade(scope, playerId, dll, addons);
+    await again();
+    return `Added ${r.join(", ")}.`;
+  };
+  const table = (scope: string, files: ModFile[]) => {
+    if (!files.length) return h("p", { class: "muted small" }, "Empty.");
+    return h("table", { class: "mods", "data-scope": scope }, ...files.map((f) => h("tr", { "data-mod": f.name },
+      h("td", {}, h("input", { type: "checkbox", checked: f.enabled, title: f.enabled ? "On: click to turn off (renamed .disabled)" : "Off", onchange: (e: Event) => run(async () => { await api.modSetEnabled(scope, playerId, f.name, (e.target as HTMLInputElement).checked); await again(); }) })),
+      h("td", {}, f.name, f.kind === "addon" ? h("span", { class: "badge" }, "ReShade add-on") : null, !f.loadedByLayer && f.enabled && f.kind !== "addon" ? h("span", { class: "badge" }, "not loaded by the layer") : null),
+      h("td", { class: "muted small" }, `${(f.bytes / 1024).toFixed(0)} KB`),
+      h("td", {}, btn("Remove", async () => { if (!(await ask(`Move ${f.name} to _to_delete?`))) return; await api.modRemove(scope, playerId, f.name); await again(); }, "b danger")))));
+  };
+  const section = (scope: string, title: string, dir: string, files: ModFile[]) => h("div", { class: "panel", "data-scope": scope },
+    h("div", { class: "row" }, h("b", {}, title), h("span", { class: "spacer" }),
+      btn("Open folder", () => api.open(dir)),
+      btn("Add files…", async () => { const f = await pickFiles(["dll", "asi", "ini", "json", "toml", "txt", "addon64"]); if (!f.length) return; await api.modsAdd(scope, playerId, f); await again(); }),
+      btn("ReShade / RenoDX…", () => reshade(scope))),
+    h("div", { class: "muted small" }, dir), table(scope, files));
+  const modeLabel: Record<string, string> = { "": "the install's mods folder", player: "this player's folder, then the install's", off: "no mods (LARP_NO_MODS)" };
+  modal(h("h2", {}, `Mods · ${player?.name ?? playerId}`),
+    h("p", { class: "muted small" }, `Loaded at start: every .dll and .asi that is on. ${player?.name ?? "This player"} uses ${modeLabel[v.mode] ?? v.mode} (change it in the player's ⋯ dialog). Nothing is deleted: removed files go to _to_delete.`),
+    section("install", `${v.installName}: mods folder (every player)`, v.installDir, v.installFiles),
+    v.playerFolders ? section("player", `${player?.name ?? "Player"}'s own folder`, v.playerDir, v.playerFiles) : null,
+    h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Close", closeModal, "b primary")));
+}
+
 // ---------- tools ----------
 function viewTools(m: HTMLElement) {
   const cur = current();
   const inst = installOf(cur?.player);
+  const kind = inst ? S.kindDefs?.[inst.kind] : undefined;
   m.append(h("h2", {}, "Tools"), h("p", { class: "muted" }, `Install: ${inst?.name ?? "none"} · Player: ${cur?.player.name ?? "none"}. One layer process at a time; nothing while the game runs.`));
   const go = (t: string) => () => startRun(() => api.tool(t, cur?.player.id));
   const dis = !!S.running || !inst || !cur;
+  const modes = Object.keys(kind?.prepareModes ?? {});
+  const MODE: Record<string, [string, string]> = {
+    full: ["Full", "every shader and its pipelines (--pipelines): slowest, smoothest first play"],
+    balanced: ["Balanced", "shaders, and the pipelines that are cheap to make (needs a layer that knows --prepare-mode)"],
+    fast: ["Fast", "shaders only; pipelines are made while playing"],
+  };
   m.append(h("div", { class: "panel" },
     h("div", { class: "row" }, btn("Warm / preload pipelines", go("preload"), "b", { disabled: dis }), h("span", { class: "muted small" }, "larp exits by itself; VODKA is closed 60 s after its completion line.")),
-    h("div", { class: "row", style: "margin-top:8px" }, btn("Translate shaders", go("translate"), "b", { disabled: dis || inst?.kind !== "vodka" }), h("span", { class: "muted small" }, "VODKA: prepare-shaders <game dir> --pipelines")),
-    h("div", { class: "row", style: "margin-top:8px" }, btn("Show active paths", go("config"), "b", { disabled: dis })),
+    kind?.translate ? h("div", { class: "row", style: "margin-top:8px", id: "prepare" }, h("span", {}, "Prepare shaders:"),
+      ...(modes.length ? modes : ["full"]).map((md) => btn(MODE[md]?.[0] ?? md, go(modes.length ? `translate:${md}` : "translate"), "b", { disabled: dis, title: MODE[md]?.[1] ?? "" })),
+      h("span", { class: "muted small" }, "Full is what every version knows; the end shows how many were cached, translated and skipped.")) : null,
+    h("div", { class: "row", style: "margin-top:8px" }, btn("Show active paths", go("config"), "b", { disabled: dis }),
+      btn("Mods…", () => cur && modsDialog(cur.player.id), "b", { disabled: !cur || !kind?.mods })),
     h("div", { class: "row", style: "margin-top:8px" },
       btn("Open data folder", () => cur && api.open(cur.dataDir), "b", { disabled: !cur }),
       btn("Open cache folder", () => inst && api.open(inst.cacheDir), "b", { disabled: !inst }),
-      btn("Open launcher logs", () => api.open(`${S.root}\\logs`))),
-    h("p", { class: "muted small" }, "Not in this build yet: NVIDIA shader heap (elevated), Full first-time prepare, Bundle logs.")));
+      btn("Open launcher logs", () => api.open(`${S.root}\\logs`)))));
+
+  // PC checks, each on its own or all together.
+  const checks = h("div", { id: "checks" });
+  const drawChecks = () => checks.replaceChildren(...checkInfos.map((c) => {
+    const r = checkResults[c.id];
+    return h("div", { class: "checkline", "data-check-line": c.id },
+      r ? checkRow(r, inst?.id, drawChecks) : h("div", { class: "row" }, h("span", { class: "muted" }, "·"), h("b", {}, c.title), c.admin ? h("span", { class: "badge" }, "admin") : null, h("span", { class: "spacer" })),
+      h("div", { class: "row" }, h("span", { class: "muted small", style: "flex:1" }, c.about),
+        btn("Run", async () => {
+          const res = await api.checks([c.id], inst?.id);
+          if (res[0]) checkResults[c.id] = res[0];
+          else return `${c.title}: nothing to check on this PC.`;
+          drawChecks();
+        }, "b", { "data-run": c.id })));
+  }));
+  m.append(h("h3", {}, "PC checks"), h("div", { class: "panel" },
+    h("div", { class: "row" }, h("span", { class: "muted small", style: "flex:1" }, "The usual causes of crashes and low frame rates. Choose which run before Play under Options & paths."),
+      btn("Run all", async () => {
+        checks.replaceChildren(h("div", { class: "spinner" }));
+        const res = await api.checks([], inst?.id);
+        for (const c of res) checkResults[c.id] = c;
+        drawChecks();
+      }, "b primary", { id: "run-all-checks" })), checks));
+  if (checkInfos.length) drawChecks();
+  else void api.checkList().then((l) => { checkInfos = l; drawChecks(); });
+
+  // Install files.
+  const files = h("div", { id: "files" }, filesResult && inst && filesResult.installName === inst.name ? fileRows(filesResult, exeFolder(inst)) : null);
+  m.append(h("h3", {}, "Install files"), h("div", { class: "panel" },
+    h("div", { class: "row" }, h("span", { class: "muted small", style: "flex:1" }, "The game files, the shader-replace folder, and the Agility SDK, DLSS, Streamline, FSR, XeSS and SDL3 files beside the layer, checked by SHA-256."),
+      btn("Check install files", async () => {
+        files.replaceChildren(h("div", { class: "spinner" }));
+        filesResult = await api.installFiles(inst?.id);
+        files.replaceChildren(fileRows(filesResult, exeFolder(inst!)));
+      }, "b primary", { disabled: !inst, id: "check-files" })), files));
 }
 
 // ---------- troubleshooting ----------
@@ -774,8 +1009,17 @@ function runPanel() {
   const total = p?.total ?? p?.queued ?? null;
   const left = p?.left ?? (p?.total != null && p.done != null ? p.total - p.done : null);
   const frac = total && left !== null && !p?.complete ? Math.max(0, Math.min(1, 1 - left / total)) : null;
+  if (idle || readingLog) {
+    return h("div", { class: "panel", id: "runpanel" },
+      h("div", { class: "row" }, h("span", {}, readingLog ? "The game has exited. Reading the session log…" : "Minimized while playing: the launcher is idle until the game exits."),
+        h("span", { class: "spacer" }),
+        readingLog ? null : btn("Stop", async () => { await api.stop(false); return "Asked the game to close."; }),
+        readingLog ? null : btn("Force stop", async () => { if (await ask("Terminate the layer now?")) await api.stop(true); }, "b danger")),
+      readingLog ? h("div", { class: "spinner" }) : h("p", { class: "muted small" }, "No log or progress is shown while you play. Saves, backups and errors are handled when it ends."));
+  }
+  const fps = S.config.showFps !== false && p?.fps ? h("span", { class: "fps", id: "fps" }, `${p.fps.toFixed(0)} FPS · ${p.frameMs?.toFixed(1) ?? "?"} ms`) : null;
   return h("div", { class: "panel", id: "runpanel" },
-    h("div", { class: "row" }, h("span", { id: "elapsed" }, `Elapsed ${elapsedText()}`),
+    h("div", { class: "row" }, h("span", { id: "elapsed" }, `Elapsed ${elapsedText()}`), fps,
       p?.complete ? h("span", { class: "ok" }, r.mode === "play" ? "· pipelines loaded" : "· all queued pipelines made")
         : left !== null ? h("span", {}, `· ${left} pipelines left`) : null,
       !p?.complete && p?.rate ? h("span", { class: "muted" }, `· ${p.rate.toFixed(0)}/min`) : null,
@@ -795,7 +1039,7 @@ function elapsedText() {
   return s >= 3600 ? mins(s) : `${Math.floor(s / 60)} min`;
 }
 setInterval(() => {
-  if (view !== "running" || !S?.running || document.hidden) return;
+  if (view !== "running" || !S?.running || document.hidden || idle) return;
   const el = document.getElementById("elapsed");
   const t = `Elapsed ${elapsedText()}`;
   if (el && el.textContent !== t) el.textContent = t;
@@ -804,8 +1048,12 @@ setInterval(() => {
 function endedPanel(e: RunEnded) {
   const player = S.players.find((c) => c.player.id === e.playerId)?.player;
   const panel = h("div", {},
-    h("div", { class: "panel" }, h("p", {}, e.summary), h("p", { class: "muted small" }, `Exit code ${e.code ?? "?"}`), btn("Open log", () => api.open(e.log))),
-    ...e.errors.map(errorPanel));
+    h("div", { class: "panel" }, h("p", {}, e.summary), e.shaderSummary ? h("p", { id: "shader-summary" }, e.shaderSummary) : null,
+      ...(e.notes ?? []).map((n) => h("p", { class: "warn small" }, `⚠ ${n}`)),
+      h("p", { class: "muted small" }, `Exit code ${e.code ?? "?"}${e.code != null && e.code < 0 ? ` (0x${(e.code >>> 0).toString(16).toUpperCase()})` : ""}`), btn("Open log", () => api.open(e.log))),
+    ...e.errors.map(errorPanel),
+    e.crash ? h("div", { class: "panel", id: "crash" }, h("h3", { style: "margin-top:0" }, "The layer's crash record"), h("pre", { class: "log small" }, e.crash),
+      h("p", { class: "muted small" }, "From crashes.log in the player's data folder. Include it when reporting the crash.")) : null);
   if (e.settingsChanges.length && player) {
     const box = h("div", { class: "panel" }, h("h3", { style: "margin-top:0" }, "Settings changed in game"));
     for (const c of e.settingsChanges) {
@@ -837,6 +1085,12 @@ void listen<string>("run-line", (ev) => {
     if (atEnd) el.scrollTop = el.scrollHeight;
   }
 });
+void listen<boolean>("run-idle", (ev) => {
+  idle = ev.payload;
+  readingLog = !ev.payload;
+  const panel = document.getElementById("runpanel");
+  if (view === "running" && S?.running && panel) panel.replaceWith(runPanel());
+});
 void listen<Progress>("run-progress", (ev) => {
   progress = ev.payload;
   progressAt = Date.now();
@@ -846,6 +1100,8 @@ void listen<Progress>("run-progress", (ev) => {
 void listen<RunEnded>("run-ended", async (ev) => {
   lastRun = ev.payload;
   progress = null;
+  idle = false;
+  readingLog = false;
   await refresh();
   if (lastRun.mode === "play" || lastRun.errors.length || lastRun.settingsChanges.length) {
     view = "running";

@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   Creates dist-release\playthrough-launcher-<version>-<branch>-<commit>\ with:
-    playthrough-launcher.exe, portable.flag, README.md, VERSION.txt
+    playthrough-launcher.exe, portable.flag, README.md, VERSION.txt, scripts\ (download scripts)
   and zips it next to the folder. No config, players, saves or logs are included.
 
 .PARAMETER SkipTests   Don't run cargo test first.
@@ -79,6 +79,10 @@ New-Item -ItemType Directory -Force $dir | Out-Null
 Step "Packaging $name"
 Copy-Item $exe $dir
 Copy-Item (Join-Path $repo 'README.md') $dir
+# The download scripts (the launcher itself downloads nothing).
+$scripts = Join-Path $dir 'scripts'
+New-Item -ItemType Directory -Force $scripts | Out-Null
+Copy-Item (Join-Path $repo 'release-scripts\*') $scripts
 if (-not $NoPortable) {
     Set-Content -Path (Join-Path $dir 'portable.flag') -Value 'Keep the launcher''s data in this folder.' -Encoding ascii
 }

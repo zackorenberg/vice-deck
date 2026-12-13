@@ -34,6 +34,11 @@ pub struct Player {
     pub sync_id: String,
     /// Also copy this player's archived saves into the save manager's library folder.
     pub copy_to_save_manager: bool,
+    /// Launch option key → choice value; empty = the install's.
+    pub options: BTreeMap<String, String>,
+    /// Native mods: "" the install's (its mods folder), "player" this player's own mods folder,
+    /// "off" none.
+    pub mods: String,
 }
 
 impl Default for Player {
@@ -56,6 +61,8 @@ impl Default for Player {
             pinned_saves: vec![],
             sync_id: String::new(),
             copy_to_save_manager: false,
+            options: BTreeMap::new(),
+            mods: String::new(),
         }
     }
 }
@@ -99,6 +106,9 @@ impl PlayerPaths {
     }
     pub fn logs(&self) -> PathBuf {
         self.dir.join("logs")
+    }
+    pub fn mods(&self) -> PathBuf {
+        self.dir.join("mods")
     }
     pub fn history(&self) -> PathBuf {
         self.dir.join("history.jsonl")

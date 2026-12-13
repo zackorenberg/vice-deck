@@ -26,16 +26,20 @@ For sync, Dropbox, Google Drive or a mapped drive moves the files.
 7. [Settings profiles and overrides](#settings-profiles-and-overrides)
 8. [The archive](#the-archive)
 9. [Installs](#installs)
-10. [Paths and import](#paths-and-import)
+10. [Options and paths](#options-and-paths)
 11. [Tools](#tools)
-12. [Troubleshooting](#troubleshooting)
-13. [Sync between PCs](#sync-between-pcs)
-14. [Testing sync on a second PC](#testing-sync-on-a-second-pc)
-15. [Making a release](#making-a-release)
-16. [Building from source](#building-from-source)
-17. [Code layout](#code-layout)
-18. [Safety rules the launcher follows](#safety-rules-the-launcher-follows)
-19. [Not built yet](#not-built-yet)
+12. [PC checks](#pc-checks)
+13. [Install files and download scripts](#install-files-and-download-scripts)
+14. [Launch options](#launch-options)
+15. [Mods](#mods)
+16. [Troubleshooting](#troubleshooting)
+17. [Sync between PCs](#sync-between-pcs)
+18. [Testing sync on a second PC](#testing-sync-on-a-second-pc)
+19. [Making a release](#making-a-release)
+20. [Building from source](#building-from-source)
+21. [Code layout](#code-layout)
+22. [Safety rules the launcher follows](#safety-rules-the-launcher-follows)
+23. [Not built yet](#not-built-yet)
 
 ---
 
@@ -258,7 +262,21 @@ One install is the default. Each player can use another.
 
 Nothing is saved until you press **Save**.
 
-## Paths and import
+## Options and paths
+
+**Launcher options** (top of the page):
+
+- **Show FPS and frame time while playing** (on by default): the run view shows the frame rate
+  the layer reports in its log (`… fps, … ms/frame`, or the "times between presents" report).
+- **Minimize while playing** (off by default): on Play the launcher minimizes and goes idle.
+  The layer's output goes straight to the session log file; the launcher reads no lines, sends
+  no progress and redraws nothing until the game exits. Then it comes back, says "Reading the
+  session log…", and does everything it does after any session (errors, saves, settings, sync).
+- **Checks before Play:** which [PC checks](#pc-checks) run when you press Play. All are on
+  except the three that need administrator rights (pagefile, NVIDIA profile, GPU scheduling).
+  A check that fails shows "Before you play", with its fix, **Play anyway** and **Cancel**.
+
+**Paths:**
 
 - **Game folder:** where `game_scarlett_master.exe` is.
 - **Players folder:** `.\players` by default.
@@ -282,9 +300,106 @@ These run for the selected player with its install:
   - VODKA watches the log and closes the layer once every queued pipeline is built.
   - larp uses its preload mode and exits by itself.
   - Progress and the estimated time left are shown while it runs.
-- **Translate shaders:** VODKA's `prepare-shaders`.
+- **Prepare shaders: Full / Balanced / Fast** (VODKA's `prepare-shaders`):
+  - **Full** `--pipelines`: every shader and its pipelines. Every version knows it.
+  - **Balanced** `--prepare-mode balanced`: needs a VODKA that knows the option. One that
+    doesn't stops with an error, and the launcher says to use Full: it never silently falls
+    back.
+  - **Fast**: shaders only; pipelines are made while playing.
+  - At the end: "Shader preparation finished: done / total · cached · newly translated ·
+    pipelines · skipped". If the layer retired replacement shaders from the shader-replace
+    folder (a pack from another version), that is counted and shown too.
 - **Show active paths:** the layer's `config` command.
-- **Open data / saves / library / backups / cache folder**, **Open launcher logs**.
+- **Mods…:** see [Mods](#mods).
+- **Open data / cache folder**, **Open launcher logs**.
+- **PC checks** and **Install files**: below.
+
+## PC checks
+
+Tools → **PC checks** runs each check on its own (**Run**) or all of them (**Run all**). The
+facts come from one hidden PowerShell call (graphics cards, registry values, memory). Nothing
+is changed unless you press a fix button.
+
+| Check | Looks at | Fix button |
+|---|---|---|
+| Graphics card | the card with the most video memory; NVIDIA is OK, AMD is "experimental" | none |
+| NVIDIA driver | driver 572.16 or newer (from Windows' version, e.g. 32.0.15.7216 = 572.16) | none |
+| Windows pagefile *(admin)* | system managed (warns below 20 GB free on the system drive), or a fixed size of at least max(36 GB − RAM, 16 GB); off is bad | **Set to System Managed** (administrator prompt, restart) |
+| NVIDIA shader cache profile *(admin)* | runs `vodka.exe nvprofile`: 0 set, 2 still at 512 MB, 3 nothing to do | **Apply NVIDIA profile** (administrator prompt) |
+| GPU used by the layer | only with two or more GPUs: Windows' per-app setting for the layer's exe | **Use High performance GPU** (no admin) |
+| Hardware-accelerated GPU scheduling *(admin)* | on (needed for DLSS Frame Generation) | **Turn on** (administrator prompt, restart) |
+| Game files | `game_scarlett_master.exe` starts with `MZ`, `appdata0.rpf`, `data\ttdb\graphics\ttdb_graphics.ttpf` | none |
+| Shader replacements | the install's shader-replace folder exists, isn't empty, and isn't a Victory pack (`.shader-pack-version`) | none |
+| Controller remappers | DS4Windows, DSX, reWASD, x360ce, JoyToKey, AntiMicroX running | none |
+| Overlays | RivaTuner / MSI Afterburner running | none |
+| Memory and disk | RAM (16 GB or more), free space on the shader cache drive (20 GB) | none |
+| Install files | the required runtime files; see below | none |
+
+Checks marked *admin* need administrator rights to fix (and larp's profile command needs them
+to check). They are off before Play by default. When you add an install, the launcher offers to
+run them once.
+
+## Install files and download scripts
+
+Tools → **Check install files** (and the dialog after adding an install, or **Check** on the
+Installs page) looks for each runtime beside the layer's exe, or in the install's own DLSS /
+Streamline / SDL folder when set, and compares each file's SHA-256 with the published one:
+
+- **✓ Verified**; **ℹ Present but another version** (fine if it works); **⚠ Incomplete**;
+  **✗ Missing** for the required Agility SDK; **ℹ Not installed** for the optional ones.
+- The game files and the shader-replace folder are checked here too.
+
+The launcher downloads nothing. The release has a `scripts` folder; each `.cmd` takes the
+install's folder (or asks for it), downloads from the publisher, checks the archive's and each
+file's SHA-256 (and the signer for MFG-Unlocker), and never deletes: a different existing file
+is renamed `<name>.old-<time>`. **Copy command** copies the exact command line for a missing
+component.
+
+| Script | Gets | Into |
+|---|---|---|
+| `Get-Recommended.cmd` | Agility SDK, DLSS, Streamline, SDL3 | (each below) |
+| `Get-All.cmd` | everything below | |
+| `Get-D3D12.cmd` | Microsoft Direct3D 12 Agility SDK 1.620.2 (required) | `D3D12\` |
+| `Get-DLSS.cmd` | NVIDIA DLSS 310.9.16 and Ray Reconstruction | `dlss\` |
+| `Get-Streamline.cmd` | NVIDIA Streamline 2.14.16 (Frame Generation, Reflex) | `streamline\` |
+| `Get-MFG-Unlocker.cmd` | Universal MFG-Unlocker 1.7.3 | `mfg\` |
+| `Get-FSR.cmd` | AMD FidelityFX SDK 2.4.0 | `fsr\` |
+| `Get-XeSS.cmd` | Intel XeSS SDK 3.0.2 (VODKA) | `xess\` |
+| `Get-SDL3.cmd` | SDL3 3.4.20 (controllers) | beside the exe |
+| `Check-Runtimes.cmd` | downloads nothing; lists what is there and missing | |
+
+All of them run `get-runtimes.ps1` with the list in `runtimes.json` (URLs and hashes). When
+`fsr\` or `xess\` beside the exe holds the files, the launcher sets `LARP_FSR_PATH` /
+`LARP_XESS_PATH` for you.
+
+## Launch options
+
+Named options per layer kind, from `layer_kinds.json` (`launchOptions`). Each sets an
+environment variable or adds a game argument after `--`:
+
+- VODKA: Resolution (`LARP_RESOLUTION`), Ultrawide, DLSS preset (`LARP_DLSS_PRESET`), Ray
+  tracing (`LARP_RT`), Performance overlay (`LARP_PERF_OVERLAY`), Pipeline banner, V-sync,
+  Tearing, Intro movies (`-skipToIIS`), GPU crash diagnostics (`LARP_D3D12_DRED`).
+- larp: the ones larp knows (Resolution, DLSS preset, Ray tracing, Performance overlay,
+  Tearing, GPU crash diagnostics).
+
+An install's options start at **Layer default** (nothing set). A player's start at **The
+install's (…)**, showing what that is. A player's choice wins over the install's. The values
+are set only for that launch: the warm-cache identity changes only if a value does.
+
+## Mods
+
+VODKA loads every `.dll` and `.asi` from `LARP_MODS_DIR` when set, then from `mods\` beside
+`vodka.exe` (a name already loaded is skipped). larp loads its own `mods` folder.
+
+- **Player dialog → Mods:** *the install's mods folder* (default), *this player's own folder,
+  then the install's* (VODKA: the launcher sets `LARP_MODS_DIR` to `players\<id>\mods`), or
+  *None* (`LARP_NO_MODS=1`).
+- **Tools → Mods…:** both folders. Tick to turn a file on or off (adds or removes `.disabled`),
+  **Add files…**, **Remove** (to `_to_delete`), **Open folder**. Not while a layer runs.
+- **ReShade / RenoDX… (experimental):** copies `ReShade64.dll` and any `.addon64` (RenoDX) into
+  the folder and starts a `ReShade.ini` there. The layer loads ReShade like any mod; whether it
+  hooks Direct3D 12 in time depends on the layer. Remove it if the game doesn't start.
 
 ## Troubleshooting
 
@@ -300,6 +415,15 @@ This lists the entries in `errors.json`, with a search box:
 
 Each entry lists the codes it matches (decimal or hex), likely causes and steps to try. After a
 run, entries that match the exit code or log are shown on the **Last run** panel too.
+
+**Crash explanations.** When a run ends badly the launcher also reads the layer's own crash
+record (`<data>\7952987A\crashes.log`, the record of that process since it started) and its
+fault site (`module+0xoffset`). Entries can match a site: a 30-second hang watchdog, a missing
+`ttdb_graphics.ttpf` or `appdata0.rpf`, a damaged `.rpf`, the DLAA-on-Series-S assertion, the
+NVIDIA driver or Frame Generation, the AMD shader compiler, game code, an illegal instruction,
+an Agility SDK problem, out of memory, a GPU without ray tracing. The most specific entry shows
+first, and the crash record itself is shown under it. `errors.json` and `layer_kinds.json` are
+replaced by newer shipped versions on start (the old file is kept as `<name>.v<N>.bak`).
 
 ---
 
@@ -487,8 +611,15 @@ Requirements: Rust (stable), Node 22, and the WebView2 runtime.
 ```powershell
 npx --yes pnpm@10 install --frozen-lockfile
 npx --yes pnpm@10 tauri build     # exe: src-tauri\target\release\playthrough-launcher.exe
-cd src-tauri; cargo test          # 16 tests, including two-PC sync and install detection
+cd src-tauri; cargo test          # 36 tests: saves, sync, detection, checks, crashes, options, mods
+npx --yes pnpm@10 test:ui         # 18 UI tests in Edge over a fake back end
 ```
+
+The UI tests (`tests/ui`, `playwright.config.ts`) start the Vite dev server and open
+`tests/ui/harness.html`, which loads the real UI with Tauri's IPC mocked by `tests/ui/fake.ts`.
+They cover the tools, PC checks and fixes, install files, options, launch options, mods, the
+checks before Play, FPS, minimized play and the end-of-run panels. None of it is part of
+`vite build` or the release. They use the installed Microsoft Edge, so nothing is downloaded.
 
 For development, `npx pnpm@10 tauri dev` runs the launcher with hot reload. The environment
 variable `PLAYTHROUGH_LAUNCHER_ROOT=<folder>` points a copy at a separate data folder. That's
@@ -513,11 +644,16 @@ handy for running two "PCs" side by side on one machine against one sync folder.
 - **`model.rs`:** players and profiles.
 - **`store.rs`:** the data folder, portable mode and `config.json`.
 - **`procs.rs`:** detecting running layers, and keeping Windows awake.
-- **`errors.rs`:** the troubleshooting database.
+- **`errors.rs`:** the troubleshooting database, matched by code, log text and crash site.
+- **`setup.rs`:** PC checks and fixes, and the install file check (`release-scripts/runtimes.json`).
+- **`output.rs`:** reading the layer's output: FPS, shader counts, the crash record.
+- **`mods.rs`:** mods folders (list, on/off, add, remove, ReShade).
+- **`release-scripts/`:** the download scripts shipped in the release's `scripts` folder.
 - **`detect.rs`:** finding installs in a folder and filling in their paths.
 - **`main.rs`:** the commands the UI calls.
 - **`src/main.ts`, `src/api.ts`, `src/style.css`:** the UI, plain TypeScript with no framework.
 - **`scripts/make-release.ps1`:** the release package.
+- **`tests/ui/`:** UI tests and their fake back end (development only).
 
 ## Safety rules the launcher follows
 
@@ -526,10 +662,11 @@ handy for running two "PCs" side by side on one machine against one sync folder.
   `_to_delete`.
 - It never writes saves while a layer is running, whether or not the launcher started it.
 - It never changes `%LOCALAPPDATA%\larp\data`. That folder is only read, for import.
-- It never opens a network connection.
+- It never opens a network connection. The download scripts are separate and only run when you
+  run them.
+- Mods are turned off by renaming, and removed to `_to_delete`.
+- Windows settings change only from a fix button, administrator ones after a prompt.
 
 ## Not built yet
 
-- NVIDIA shader heap setting (spec 15.3, needs elevation).
-- Full first-time prepare.
 - Bundle logs.
