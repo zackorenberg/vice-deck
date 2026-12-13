@@ -8,6 +8,7 @@ git tag (`v0.4.0` …) on its commit.
 
 | Version | Commit | Branch | What changed |
 |---|---|---|---|
+| 0.12.4 | (this tag) | main | DLSS 5 and its ReShade setup are one choice (Off, On with the install's ReShade setup, or On with a ReShade profile), Off by default: the player's choice, else the settings profile's. The install's DLSS 5 launch option no longer turns it on. ReShade profiles have their own Addons folder: add .addon64 files or a zip, turn each on or off; the DLSS 5 add-on is copied in from the install before each run |
 | 0.12.3 | (this tag) | main | An install whose DLSS folder has nvngx_dlss.dll but no nvngx_dlssd.dll is warned about: Ray Reconstruction then comes from the copy the NVIDIA driver downloaded, which may be another version |
 | 0.12.2 | (this tag) | main | ReShade profiles load only the preset's effects by default ("Load only the preset's effects", a switch on each profile): an imported shader pack compiled in full held the game from its first DLSS frame long enough for the DLSS 5 add-on to show "NR needs the Streamline setting". The DLSS 5 dialog explains that message |
 | 0.12.1 | (this tag) | main | Fix: a DLSS 5 run moves the ReShade.ini and ReShade.log that runs before 0.10.3 left beside the game's exe to _to_delete (no ReShade reads them now; the one in use is in dlss5\reshade or the ReShade profile), unless a ReShade of your own is installed there |

@@ -316,14 +316,30 @@ pub fn option_env(
 /// player's own choice, which wins); "none" = the install's own ReShade setup.
 pub const RESHADE_KEY: &str = "reshade";
 
+/// DLSS 5 and ReShade for a run, as one choice: the player's, else the settings profile's
+/// (which `launch_parts` puts in the install's options in place of the install's own), else
+/// off. `reshade` = "off", "install" (the install's ReShade setup; "none" too) or a ReShade
+/// profile's id; an older `dlss5` on/off without a `reshade` counts as "install"/"off".
+/// None = DLSS 5 off; Some("") = on with the install's setup; Some(id) = on with that profile.
+pub fn dlss5_pick(inst: &Install, player: &Player) -> Option<String> {
+    for o in [&player.options, &inst.options] {
+        match o.get(RESHADE_KEY).map(|s| s.as_str()).unwrap_or("") {
+            "" => {}
+            "off" => return None,
+            "install" | "none" => return Some(String::new()),
+            id => return Some(id.to_string()),
+        }
+        match o.get("dlss5").map(|s| s.as_str()) {
+            Some("on") => return Some(String::new()),
+            Some("off") => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
 pub fn reshade_profile(inst: &Install, player: &Player) -> Option<String> {
-    player
-        .options
-        .get(RESHADE_KEY)
-        .filter(|v| !v.is_empty())
-        .or_else(|| inst.options.get(RESHADE_KEY).filter(|v| !v.is_empty()))
-        .filter(|v| v.as_str() != "none")
-        .cloned()
+    dlss5_pick(inst, player).filter(|v| !v.is_empty())
 }
 
 /// DLSS 5 for this run: with the `dlss5` launch option on, the environment that points the layer
@@ -336,10 +352,8 @@ fn dlss5_for_run(
     player: &Player,
     player_mods: &Path,
 ) -> Result<Vec<(String, String)>> {
-    let on = kind
-        .choice(&inst.options, &player.options, "dlss5")
-        .as_deref()
-        == Some("on");
+    let _ = kind;
+    let on = dlss5_pick(inst, player).is_some();
     let folders = vec![crate::mods::install_dir(exe), player_mods.to_path_buf()];
     let bin = root.root.join("_to_delete");
     if !on {
@@ -1443,14 +1457,21 @@ mod tests {
             .display()
             .to_string();
         assert!(env.contains(&("RESHADE_BASE_PATH_OVERRIDE".into(), base)));
-        p.options.insert(RESHADE_KEY.into(), "none".into());
+        p.options.insert(RESHADE_KEY.into(), "install".into());
         let env = dlss5_for_run(&root, &exe, &kind, &inst, &p, &pm).unwrap();
         assert!(env.contains(&(
             "RESHADE_BASE_PATH_OVERRIDE".into(),
             crate::dlss5::reshade_dir(&exe).display().to_string()
         )));
-        // The player turns it off for themselves.
-        p.options.insert("dlss5".into(), "off".into());
+        // The player turns it off for themselves; with nothing chosen anywhere it is off.
+        p.options.insert(RESHADE_KEY.into(), "off".into());
+        assert!(
+            dlss5_for_run(&root, &exe, &kind, &inst, &p, &pm)
+                .unwrap()
+                .is_empty()
+        );
+        p.options.clear();
+        inst.options.clear();
         assert!(
             dlss5_for_run(&root, &exe, &kind, &inst, &p, &pm)
                 .unwrap()

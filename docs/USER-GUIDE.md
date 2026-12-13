@@ -210,10 +210,11 @@ Built-in presets:
 
 ### DLSS 5, ReShade and launch options in a profile
 
-Above its keys, a profile has three more fields:
+Above its keys, a profile has two more fields:
 
-- **DLSS 5**: on, off, or not set (the install's choice).
-- **ReShade profile**: which ReShade setup DLSS 5 runs use (next section), or the install's own.
+- **DLSS 5 / ReShade**: Off (the default), On with the install's ReShade setup, or On with a
+  ReShade profile (next section). A player's own choice on the Play panel wins; with neither,
+  DLSS 5 is off. The install's DLSS 5 launch option is no longer used.
 - **Launch options**: resolution, DLSS preset and the rest, folded underneath.
 
 At Play the order is: the layer's default, then the install, then the player's profile, then
@@ -252,7 +253,11 @@ every profile uses.
 - ReShade itself, the add-on and the DLSS 5 files stay in the install's `dlss5` folder and are
   never copied into a profile. ReShade add-ons (`.addon64`) go there (DLSS 5 → **Files…**);
   texture mods that are game mods (`.dll`, `.asi`) go under **Mods**.
-- A player can pick a different ReShade profile, or the install's setup, on the Play panel.
+- A player can pick a different ReShade profile, the install's setup, or Off on the Play panel.
+- **Add-ons:** each ReShade profile has an `Addons\` folder, and ReShade loads add-ons from it.
+  **Add add-ons…** takes `.addon64` files or a zip; each has an on/off tick (off = a `.off`
+  ending). The DLSS 5 add-on (and any other add-on beside ReShade in the install's `dlss5\reshade`)
+  is copied in before each run, marked "from the install"; untick it to leave it out.
 - **Load only the preset's effects (faster start)** is on for every new ReShade profile: ReShade
   compiles just the effects the preset uses. A shader pack compiled in full can take a minute or
   more at each start, and until the game draws its first DLSS frame the DLSS 5 add-on shows

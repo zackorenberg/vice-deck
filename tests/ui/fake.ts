@@ -39,7 +39,7 @@ export function fakeState() {
     lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, syncLarpFolder: false, options: {}, mods: "",
   };
   const state: AppView = {
-    version: "0.12.3", root: "C:\\L", exeDir: "C:\\L", portable: true,
+    version: "0.12.4", root: "C:\\L", exeDir: "C:\\L", portable: true,
     config: {
       installs: [{ id: "vodka-070", name: "VODKA 0.7.0", kind: "vodka", exe: "D:\\vodka\\vodka.exe", cacheDir: "D:\\cache", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [], options: { resolution: "2560x1440" } }],
       defaultInstall: "vodka-070", gameDir: "D:\\game", gameExeName: "game_scarlett_master.exe", playersRoot: "players", backupKeep: 10, currentPlayer: "zac",
@@ -126,7 +126,7 @@ export function fakeState() {
           const files = [["nvngx_dlss.dll", true], ["nvngx_dlssd.dll", false], ["nvngx_dlssnr.dll", true], ["ReShade64.dll", true], ["renodx-dlss5.addon64", true]] as const;
           const fs = files.map(([n, req]) => ({ name: n, path: `D:\\vodka\\dlss5\\${n}`, present: dlss5Files.has(n), required: req, about: n }));
           const missing = fs.filter((f) => f.required && !f.present).map((f) => f.name);
-          const on = player.options.dlss5 || "";
+          const on = player.options.reshade && player.options.reshade !== "off" ? "on" : "off";
           return { supported: true, installName: "VODKA 0.7.0", exeDir: "D:\\vodka", dlssDir: "D:\\vodka\\dlss", gpuTier: "RTX50", onForPlayer: on, installChoice: "",
             status: { folder: "D:\\vodka\\dlss5", exists: dlss5Files.size > 0, ready: missing.length === 0, files: fs, missing, model: dlss5Files.has("nvngx_dlssnr.dll") ? "RTX50" : "", modelLabel: "DLSS 5 model 310.9.16, NVIDIA's signed build (RTX 50)" } };
         }
@@ -165,11 +165,12 @@ export function fakeState() {
         }
         case "reshade_create": case "reshade_from_dlss5": {
           const id = String(a.name).toLowerCase().replace(/[^a-z0-9]+/g, "-");
-          const r: ReshadeProfile = { version: 1, id, name: String(a.name), about: "", dir: `C:\\L\\reshade-profiles\\${id}`, presets: ["ReShadePreset.ini"], preset: "ReShadePreset.ini", shaders: 0, textures: 0, strength: "1", style: "0", fastStart: true };
+          const r: ReshadeProfile = { version: 1, id, name: String(a.name), about: "", dir: `C:\\L\\reshade-profiles\\${id}`, presets: ["ReShadePreset.ini"], preset: "ReShadePreset.ini", shaders: 0, textures: 0, strength: "1", style: "0", fastStart: true, addons: [{ name: "renodx-dlss5.addon64", on: true, managed: true }] };
           state.reshadeProfiles.push(r);
           return r;
         }
-        case "reshade_add": { const r = state.reshadeProfiles.find((x) => x.id === a.id)!; if (a.what === "shaders") r.shaders += (a.files as string[]).length; return `${(a.files as string[]).length} files added`; }
+        case "reshade_add": { const r = state.reshadeProfiles.find((x) => x.id === a.id)!; if (a.what === "shaders") r.shaders += (a.files as string[]).length; if (a.what === "addons") for (const f of a.files as string[]) { const name = f.split("\\").pop()!; if (!r.addons.some((x) => x.name === name)) r.addons.push({ name, on: true, managed: false }); } return `${(a.files as string[]).length} files added`; }
+        case "reshade_set_addon": { const r = state.reshadeProfiles.find((x) => x.id === a.id)!; r.addons = r.addons.map((x) => (x.name === a.name ? { ...x, on: a.on as boolean } : x)); return null; }
         case "reshade_set_fast_start": state.reshadeProfiles.find((x) => x.id === a.id)!.fastStart = a.on as boolean; return null;
         case "reshade_remove": state.reshadeProfiles = state.reshadeProfiles.filter((x) => x.id !== a.id); return null;
         case "reshade_folder": return `C:\\L\\reshade-profiles\\${a.id}${a.sub ? `\\${a.sub}` : ""}`;

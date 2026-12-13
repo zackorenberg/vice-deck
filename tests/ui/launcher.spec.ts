@@ -271,7 +271,7 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.12.3");
+  await expect(page.locator("#version")).toHaveText("v0.12.4");
   await nav(page, "Installs");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");
@@ -291,17 +291,17 @@ test.describe("DLSS 5", () => {
     await page.locator(".modal button", { hasText: "Copy DLSS from the normal folder" }).click();
     await expect(page.locator(".modal #dlss5-files")).toContainText("Ready");
     await expect(page.locator(".modal #dlss5-model")).toContainText("RTX 50");
-    await page.locator(".modal #dlss5-player").selectOption("on");
-    await expect.poll(async () => ((await calls(page, "update_player"))[0]?.args.player as { options: Record<string, string> } | undefined)?.options.dlss5).toBe("on");
+    await page.locator(".modal #dlss5-player").selectOption("install");
+    await expect.poll(async () => ((await calls(page, "update_player"))[0]?.args.player as { options: Record<string, string> } | undefined)?.options.reshade).toBe("install");
     await expect(page.locator(".modal")).toContainText("Now on for");
     await page.locator(".modal button", { hasText: "Remove…" }).click();
     await page.locator(".modal-bg.ask button", { hasText: "OK" }).click();
     await expect(page.locator(".modal #dlss5-files")).toContainText("Not set up");
   });
 
-  test("DLSS 5 is a launch option in the player dialog", async ({ page }) => {
+  test("DLSS 5 isn't an install or player launch option any more: it is chosen with its ReShade setup", async ({ page }) => {
     await page.locator(".card button.more").first().click();
-    await expect(page.locator(".modal")).toContainText("DLSS 5 (experimental)");
+    await expect(page.locator(".modal")).not.toContainText("DLSS 5 (experimental)");
   });
 });
 
@@ -321,10 +321,12 @@ test("a player's Saves: Live slots, All saves, Backups, with the open one colour
 test("the Play panel has the mods and DLSS 5 switches, saved for the player as they change", async ({ page }) => {
   const play = page.locator(".panel.play");
   await expect(play.locator("#q-mods")).toBeVisible();
-  await expect(play.locator("#q-dlss5")).toBeVisible();
+  // Off by default, whatever the install says.
+  await expect(play.locator("#q-reshade option").first()).toHaveText("Profile's (Off)");
   await expect(play).toContainText("not set up");
-  await play.locator("#q-dlss5").selectOption("on");
-  await expect.poll(async () => ((await calls(page, "update_player")).at(-1)?.args.player as { options: Record<string, string> })?.options).toEqual({ dlss5: "on" });
+  await play.locator("#q-reshade").selectOption("install");
+  await expect.poll(async () => ((await calls(page, "update_player")).at(-1)?.args.player as { options: Record<string, string> })?.options).toEqual({ reshade: "install" });
+  await expect(play).toContainText("Play will refuse until it is");
   await play.locator("#q-mods").selectOption("off");
   await expect.poll(async () => ((await calls(page, "update_player")).at(-1)?.args.player as { mods: string })?.mods).toBe("off");
   // The rest of the launch options sit folded underneath, without DLSS 5 twice.
@@ -400,12 +402,11 @@ test("a profile from a preset carries DLSS 5, and the Play panel says so", async
   page.once("dialog", (d) => d.accept("Max detail"));
   await page.locator('[data-preset="dlss5"]').getByRole("button", { name: "Make this profile" }).click();
   await expect(page.locator("#profile-links")).toBeVisible();
-  await expect(page.locator("#pl-dlss5")).toHaveValue("on");
+  await expect(page.locator("#pl-reshade")).toHaveValue("install");
   // Pick it for the player: the DLSS 5 select now names the profile as where "on" comes from.
   await nav(page, "Play");
   await page.locator("#q-profile").selectOption("dlss5");
-  await expect(page.locator("#q-dlss5 option").first()).toHaveText("Profile's (On)");
-  await expect(page.locator(".panel.play")).toContainText("DLSS 5 on");
+  await expect(page.locator("#q-reshade option").first()).toHaveText("Profile's (On, the install's ReShade setup)");
 });
 
 test("import from other installs makes profiles only from the ticked files", async ({ page }) => {
@@ -443,7 +444,15 @@ test("ReShade profiles: made, linked to a settings profile, shaders added, folde
   expect(JSON.stringify((await calls(page, "save_profile")).at(-1)!.args)).toContain('"reshade":"dlss-5"');
   await nav(page, "Play");
   await page.locator("#q-profile").selectOption("high");
-  await expect(page.locator("#q-reshade option").first()).toHaveText("Profile's (DLSS 5)");
-  await page.locator("#q-reshade").selectOption("none");
-  expect(JSON.stringify((await calls(page, "update_player")).at(-1)!.args)).toContain('"reshade":"none"');
+  await expect(page.locator("#q-reshade option").first()).toHaveText("Profile's (On: DLSS 5)");
+  await page.locator("#q-reshade").selectOption("off");
+  expect(JSON.stringify((await calls(page, "update_player")).at(-1)!.args)).toContain('"reshade":"off"');
+  // Add-ons: the DLSS 5 one from the install, and one of the profile's own.
+  await nav(page, "Settings");
+  await page.locator('[data-reshade="dlss-5"]').click();
+  await expect(page.locator('[data-addon="renodx-dlss5.addon64"]')).toContainText("from the install");
+  await page.locator("#rs-add-addons").click();
+  expect((await calls(page, "reshade_add")).at(-1)!.args.what).toBe("addons");
+  await page.locator('[data-addon="renodx-dlss5.addon64"] input').uncheck();
+  expect((await calls(page, "reshade_set_addon")).at(-1)!.args).toEqual({ id: "dlss-5", name: "renodx-dlss5.addon64", on: false });
 });

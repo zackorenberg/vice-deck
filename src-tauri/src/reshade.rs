@@ -38,6 +38,99 @@ pub struct View {
     pub style: String,
     /// ReShade compiles only the effects the preset turns on (SkipLoadingDisabledEffects=1).
     pub fast_start: bool,
+    /// The profile's add-ons (`Addons\`): file name without `.off`, on, and whether it is the
+    /// DLSS 5 add-on the launcher keeps in step with the install's copy.
+    pub addons: Vec<Addon>,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Addon {
+    pub name: String,
+    pub on: bool,
+    pub managed: bool,
+}
+
+const OFF: &str = ".off";
+
+fn is_addon_name(n: &str) -> bool {
+    let l = n.to_ascii_lowercase();
+    l.ends_with(".addon64") || l.ends_with(".addon")
+}
+
+fn list_addons(d: &Path, managed: &[String]) -> Vec<Addon> {
+    let mut v: Vec<Addon> = fs::read_dir(d.join("Addons"))
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.path().is_file())
+                .filter_map(|e| {
+                    let n = e.file_name().to_string_lossy().into_owned();
+                    let (name, on) = match n.strip_suffix(OFF) {
+                        Some(b) => (b.to_string(), false),
+                        None => (n, true),
+                    };
+                    is_addon_name(&name).then(|| Addon {
+                        managed: managed.iter().any(|m| m.eq_ignore_ascii_case(&name)),
+                        name,
+                        on,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    v
+}
+
+/// The DLSS 5 add-on and any other add-on beside ReShade in the install's folder are copied
+/// into each profile's `Addons\` before a run (a newer one replaces the old, which goes to
+/// `_to_delete`), unless the profile turned that add-on off.
+fn sync_addons(root: &Path, from: &Path, to: &Path) -> Result<Vec<String>> {
+    fs::create_dir_all(to)?;
+    let mut names = vec![];
+    let Ok(rd) = fs::read_dir(from) else {
+        return Ok(names);
+    };
+    for e in rd.flatten() {
+        let src = e.path();
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !src.is_file() || !is_addon_name(&name) {
+            continue;
+        }
+        names.push(name.clone());
+        if to.join(format!("{name}{OFF}")).exists() {
+            continue;
+        }
+        let dest = to.join(&name);
+        let same = match (fs::metadata(&src), fs::metadata(&dest)) {
+            (Ok(a), Ok(b)) => a.len() == b.len() && a.modified().ok() <= b.modified().ok(),
+            _ => false,
+        };
+        if !same {
+            if dest.exists() {
+                crate::util::move_to_delete(root, &dest)?;
+            }
+            fs::copy(&src, &dest)?;
+        }
+    }
+    Ok(names)
+}
+
+/// Turn one of a profile's add-ons on or off (a `.off` ending, which ReShade skips).
+pub fn set_addon(root: &Path, id: &str, name: &str, on: bool) -> Result<()> {
+    let d = dir(root, id).join("Addons");
+    let (from, to) = if on {
+        (d.join(format!("{name}{OFF}")), d.join(name))
+    } else {
+        (d.join(name), d.join(format!("{name}{OFF}")))
+    };
+    if from.is_file() {
+        if to.exists() {
+            crate::util::move_to_delete(root, &to)?;
+        }
+        fs::rename(&from, &to)?;
+    }
+    Ok(())
 }
 
 pub fn root_dir(root: &Path) -> PathBuf {
@@ -86,6 +179,18 @@ fn is_preset(p: &Path) -> bool {
     n.ends_with(".ini") && n != "reshade.ini"
 }
 
+/// The add-ons the last run copied in from the install (`Addons\managed.txt`).
+fn managed_names(d: &Path) -> Vec<String> {
+    fs::read_to_string(d.join("Addons").join("managed.txt"))
+        .map(|t| {
+            t.lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 pub fn view(root: &Path, id: &str) -> Result<View> {
     let d = dir(root, id);
     let meta: Meta = serde_json::from_str(
@@ -114,6 +219,7 @@ pub fn view(root: &Path, id: &str) -> Result<View> {
         strength: ini_get(&ini, "RenoDX.DLSS5", "NRIntensity").unwrap_or_default(),
         style: ini_get(&ini, "RenoDX.DLSS5", "NRStyle").unwrap_or_default(),
         fast_start: ini_get(&ini, "GENERAL", "SkipLoadingDisabledEffects").as_deref() == Some("1"),
+        addons: list_addons(&d, &managed_names(&d)),
         meta,
     })
 }
@@ -326,11 +432,51 @@ pub fn add(root: &Path, id: &str, what: &str, files: &[PathBuf], shared: bool) -
         "shaders" => base.join("Shaders"),
         "textures" => base.join("Textures"),
         "preset" if !shared => base.clone(),
+        "addons" if !shared => base.join("Addons"),
         _ => bail!("Unknown kind of file: {what}"),
     };
     fs::create_dir_all(&to)?;
     let mut n = 0;
     for f in files {
+        if is_zip(f) && what == "addons" {
+            // Only the add-on files in it.
+            let s = unzip_staged(root, f)?;
+            let mut found = vec![];
+            let mut stack = vec![s.clone()];
+            while let Some(d) = stack.pop() {
+                for e in fs::read_dir(&d)?.flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        stack.push(p);
+                    } else if is_addon_name(&e.file_name().to_string_lossy()) {
+                        found.push(p);
+                    }
+                }
+            }
+            if found.is_empty() {
+                bail!("No add-on (.addon64) in {}", f.display());
+            }
+            for p in found {
+                let d = to.join(p.file_name().unwrap());
+                if d.exists() {
+                    crate::util::move_to_delete(root, &d)?;
+                }
+                fs::copy(&p, &d)?;
+                n += 1;
+            }
+            crate::util::move_to_delete(root, &s)?;
+            continue;
+        }
+        if what == "addons"
+            && !f
+                .file_name()
+                .is_some_and(|n| is_addon_name(&n.to_string_lossy()))
+        {
+            bail!(
+                "{} isn't a ReShade add-on (.addon64 or .addon).",
+                f.display()
+            );
+        }
         if is_zip(f) && what != "preset" {
             // A shader pack: its Shaders and Textures folders go where they belong; a zip
             // without them is unpacked into the folder asked for.
@@ -406,13 +552,13 @@ pub fn prepare(root: &Path, id: &str, addons: &Path, model: &Path) -> Result<Pat
     let p = d.join("ReShade.ini");
     let mut t = fs::read_to_string(&p).unwrap_or_default();
     let old = t.clone();
+    // ReShade loads add-ons from one folder: the profile's own, with the install's (the DLSS 5
+    // add-on among them) copied in.
+    let own = d.join("Addons");
+    let managed = sync_addons(root, addons, &own)?;
+    fs::write(own.join("managed.txt"), managed.join("\r\n"))?;
     t = ini_set(&t, "ADDON", "LoadFromDllMain", None);
-    t = ini_set(
-        &t,
-        "ADDON",
-        "AddonPath",
-        Some(&addons.display().to_string()),
-    );
+    t = ini_set(&t, "ADDON", "AddonPath", Some(".\\Addons"));
     let paths = |sub: &str| format!(".\\{sub}\\**,{}\\**", shared.join(sub).display());
     t = ini_set(&t, "GENERAL", "EffectSearchPaths", Some(&paths("Shaders")));
     t = ini_set(
@@ -486,7 +632,7 @@ mod tests {
         .unwrap();
         let ini = fs::read_to_string(d.join("ReShade.ini")).unwrap();
         assert!(!ini.contains("LoadFromDllMain"), "{ini}");
-        assert!(ini.contains("AddonPath=D:\\v\\dlss5\\reshade"));
+        assert!(ini.contains("AddonPath=.\\Addons"));
         assert!(ini.contains("EffectSearchPaths=.\\Shaders\\**,"));
         assert!(
             ini.contains("NRIntensity=1.4")
@@ -497,6 +643,42 @@ mod tests {
         remove(&root, "dlss-5-2").unwrap();
         assert_eq!(list(&root).len(), 1);
         assert!(remove(&root, SHARED).is_err());
+
+        // Add-ons: the install's are copied in and listed as managed; one of the profile's own
+        // is added, turned off and on; a turned-off managed one isn't copied back.
+        let inst = t.path().join("inst");
+        fs::create_dir_all(&inst).unwrap();
+        fs::write(inst.join("renodx-dlss5.addon64"), b"renodx").unwrap();
+        prepare(&root, "dlss-5", &inst, Path::new("m.dll")).unwrap();
+        let own = t.path().join("dlss5-feed.addon64");
+        fs::write(&own, b"feed").unwrap();
+        add(&root, "dlss-5", "addons", &[own], false).unwrap();
+        assert!(
+            add(
+                &root,
+                "dlss-5",
+                "addons",
+                &[t.path().join("Look.ini")],
+                false
+            )
+            .is_err()
+        );
+        let a = view(&root, "dlss-5").unwrap().addons;
+        assert_eq!(a.len(), 2);
+        assert!(
+            a.iter()
+                .any(|x| x.name == "renodx-dlss5.addon64" && x.managed && x.on)
+        );
+        assert!(
+            a.iter()
+                .any(|x| x.name == "dlss5-feed.addon64" && !x.managed)
+        );
+        set_addon(&root, "dlss-5", "renodx-dlss5.addon64", false).unwrap();
+        prepare(&root, "dlss-5", &inst, Path::new("m.dll")).unwrap();
+        let addons = dir(&root, "dlss-5").join("Addons");
+        assert!(!addons.join("renodx-dlss5.addon64").exists());
+        set_addon(&root, "dlss-5", "renodx-dlss5.addon64", true).unwrap();
+        assert!(addons.join("renodx-dlss5.addon64").is_file());
 
         // Export and import again; a shader pack zip lands in the shared folders.
         let z = t.path().join("dlss-5.zip");

@@ -1030,6 +1030,11 @@ fn reshade_add(st: S, id: String, what: String, files: Vec<String>, shared: bool
 }
 
 #[tauri::command]
+fn reshade_set_addon(st: S, id: String, name: String, on: bool) -> R<()> {
+    e(reshade::set_addon(&st.root.root, &id, &name, on))
+}
+
+#[tauri::command]
 fn reshade_set_fast_start(st: S, id: String, on: bool) -> R<()> {
     e(reshade::set_fast_start(&st.root.root, &id, on))
 }
@@ -1056,6 +1061,7 @@ fn reshade_folder(st: S, id: String, sub: String) -> R<String> {
         "" => base,
         "shaders" => base.join("Shaders"),
         "textures" => base.join("Textures"),
+        "addons" => base.join("Addons"),
         _ => return Err(format!("Unknown folder {sub}")),
     };
     std::fs::create_dir_all(&d).map_err(|x| x.to_string())?;
@@ -1166,6 +1172,10 @@ fn launch_parts(
     let Some(mut inst) = cfg.install(&iid).cloned() else {
         bail!("No install selected. Add one under Installs.")
     };
+    // DLSS 5 and its ReShade setup come from the player or their settings profile, else off:
+    // the install's own DLSS 5 choice no longer turns it on.
+    inst.options.remove("dlss5");
+    inst.options.remove(run::RESHADE_KEY);
     // The player's settings profile sits between the install and the player.
     if let (Some(p), _) = model::effective(&st.root, &cfg, &player) {
         for (k, v) in p.options {
@@ -1973,9 +1983,11 @@ async fn dlss5_view(st: S<'_>, player_id: String) -> R<Dlss5View> {
         exe_dir: exe_dir.display().to_string(),
         dlss_dir: dlss_dir.display().to_string(),
         status: dlss5::status(&exe),
-        on_for_player: kind
-            .choice(&inst.options, &player.options, "dlss5")
-            .unwrap_or_default(),
+        on_for_player: if run::dlss5_pick(&inst, &player).is_some() {
+            "on".into()
+        } else {
+            "off".into()
+        },
         install_choice: inst.options.get("dlss5").cloned().unwrap_or_default(),
         gpu_tier: dlss5::gpu_tier(&gpu).unwrap_or("").to_string(),
     })
@@ -2125,6 +2137,7 @@ fn main() {
             reshade_add,
             reshade_set_preset,
             reshade_set_fast_start,
+            reshade_set_addon,
             reshade_export,
             reshade_folder,
             get_schema,
