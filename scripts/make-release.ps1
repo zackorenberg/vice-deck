@@ -48,8 +48,10 @@ if ($cargoVersion -ne $version -or $tauriVersion -ne $version) {
     throw "Versions differ: package.json $version, Cargo.toml $cargoVersion, tauri.conf.json $tauriVersion. Run scripts\bump-version.ps1."
 }
 if ($commit -ne 'nogit') {
-    $tagged = git rev-list -n 1 "v$version" 2>$null
-    if ($LASTEXITCODE -eq 0 -and $tagged -and -not (git rev-parse HEAD).Trim().Equals($tagged.Trim())) {
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $tagged = git rev-parse -q --verify "refs/tags/v$version^{commit}" 2>$null
+    $ErrorActionPreference = $eap
+    if ($tagged -and -not (git rev-parse HEAD).Trim().Equals("$tagged".Trim())) {
         throw "Version $version is already used by commit $($tagged.Substring(0,7)). Bump it: scripts\bump-version.ps1 -Version <new>."
     }
 }
@@ -116,8 +118,10 @@ Windows 10 and 11). See README.md, "Testing sync on a second PC".
 
 Compress-Archive -Path $dir -DestinationPath $zip -CompressionLevel Optimal
 if ($commit -ne 'nogit' -and -not $dirty) {
-    git rev-parse -q --verify "refs/tags/v$version" *> $null
-    if ($LASTEXITCODE -ne 0) { git tag -a "v$version" -m "Playthrough Launcher $version" | Out-Null; Step "Tagged v$version" }
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $has = git rev-parse -q --verify "refs/tags/v$version" 2>$null
+    $ErrorActionPreference = $eap
+    if (-not $has) { git tag -a "v$version" -m "Playthrough Launcher $version" | Out-Null; Step "Tagged v$version" }
 }
 
 $size = '{0:N1} MB' -f ((Get-Item $zip).Length / 1MB)
