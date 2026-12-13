@@ -176,58 +176,77 @@ pub fn gpu_tier(gpu_name: &str) -> Option<&'static str> {
     None
 }
 
-/// Make sure ReShade.ini loads add-ons early and from its own folder, keeping other settings.
-pub fn ensure_ini(path: &Path) -> Result<()> {
-    let text = fs::read_to_string(path).unwrap_or_default();
-    let want = [("LoadFromDllMain", "1"), ("AddonPath", ".\\")];
+/// `text` with `key` in `[section]` set to `value`, or taken out for None (case ignored).
+fn ini_set(text: &str, section: &str, key: &str, value: Option<&str>) -> String {
+    let head = format!("[{section}]");
     let mut out: Vec<String> = vec![];
-    let mut in_addon = false;
-    let mut seen_addon = false;
-    let mut done = [false; 2];
-    let flush = |out: &mut Vec<String>, done: &mut [bool; 2]| {
-        for (i, (k, v)) in want.iter().enumerate() {
-            if !done[i] {
-                out.push(format!("{k}={v}"));
-                done[i] = true;
-            }
+    let (mut inside, mut seen, mut done) = (false, false, false);
+    let put = |out: &mut Vec<String>, done: &mut bool| {
+        if let (false, Some(v)) = (*done, value) {
+            out.push(format!("{key}={v}"));
         }
+        *done = true;
     };
     for line in text.lines() {
         let t = line.trim();
         if t.starts_with('[') {
-            if in_addon {
-                flush(&mut out, &mut done);
+            if inside {
+                // Before any blank lines that end the section.
+                let mut tail = vec![];
+                while out.last().is_some_and(|l| l.trim().is_empty()) {
+                    tail.push(out.pop().unwrap());
+                }
+                put(&mut out, &mut done);
+                out.extend(tail);
             }
-            in_addon = t.eq_ignore_ascii_case("[ADDON]");
-            seen_addon |= in_addon;
+            inside = t.eq_ignore_ascii_case(&head);
+            seen |= inside;
             out.push(line.to_string());
             continue;
         }
-        if in_addon {
-            if let Some((k, _)) = t.split_once('=') {
-                if let Some(i) = want
-                    .iter()
-                    .position(|(w, _)| k.trim().eq_ignore_ascii_case(w))
-                {
-                    out.push(format!("{}={}", want[i].0, want[i].1));
-                    done[i] = true;
-                    continue;
-                }
-            }
+        if inside
+            && t.split_once('=')
+                .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(key))
+        {
+            put(&mut out, &mut done);
+            continue;
         }
         out.push(line.to_string());
     }
-    if in_addon {
-        flush(&mut out, &mut done);
+    if inside {
+        put(&mut out, &mut done);
     }
-    if !seen_addon {
-        if !out.is_empty() {
+    if out.iter().all(|l| l.trim().is_empty()) {
+        out.clear();
+    }
+    if !seen && value.is_some() {
+        if out.last().is_some_and(|l| !l.trim().is_empty()) {
             out.push(String::new());
         }
-        out.push("[ADDON]".into());
-        flush(&mut out, &mut done);
+        out.push(head);
+        put(&mut out, &mut done);
     }
-    let new = out.join("\r\n") + "\r\n";
+    if out.is_empty() {
+        return String::new();
+    }
+    out.join("\r\n") + "\r\n"
+}
+
+/// Make sure ReShade.ini loads add-ons from its own folder and tells the DLSS 5 add-on where the
+/// model is (`model`, when given), keeping other settings. A `LoadFromDllMain` key is taken out:
+/// in ReShade 6.8 it names add-ons to load early, so `=1` made it look for a file called "1".
+pub fn ensure_ini_for(path: &Path, model: Option<&Path>) -> Result<()> {
+    let text = fs::read_to_string(path).unwrap_or_default();
+    let mut new = ini_set(&text, "ADDON", "LoadFromDllMain", None);
+    new = ini_set(&new, "ADDON", "AddonPath", Some(".\\"));
+    if let Some(m) = model {
+        new = ini_set(
+            &new,
+            "RenoDX.DLSS5",
+            "NRRuntimePath",
+            Some(&m.display().to_string()),
+        );
+    }
     if new != text {
         if let Some(p) = path.parent() {
             fs::create_dir_all(p)?;
@@ -235,6 +254,10 @@ pub fn ensure_ini(path: &Path) -> Result<()> {
         fs::write(path, new)?;
     }
     Ok(())
+}
+
+pub fn ensure_ini(path: &Path) -> Result<()> {
+    ensure_ini_for(path, None)
 }
 
 fn park(file: &Path, to_delete: &Path) -> Result<PathBuf> {
@@ -369,7 +392,10 @@ pub fn plan(
             "DLSS 5 loads through ReShade, which the layer loads as a mod, but this player's Mods is Off. Set Mods to the install folder or the player's own folder, or turn DLSS 5 off."
         );
     }
-    ensure_ini(&reshade_dir(exe).join("ReShade.ini"))?;
+    ensure_ini_for(
+        &reshade_dir(exe).join("ReShade.ini"),
+        Some(&folder(exe).join(MODEL)),
+    )?;
     let mut env = vec![
         (
             "LARP_DLSS_PATH".to_string(),
@@ -387,6 +413,13 @@ pub fn plan(
         (_, "player") => Some(player_mods_dir.to_path_buf()),
         _ => Some(crate::mods::install_dir(exe)),
     };
+    // Injected, ReShade takes its ReShade.ini, log and add-ons from the exe's folder; this
+    // points it at the folder it was loaded from, where the add-on and its ReShade.ini are.
+    let base = copy_to.clone().unwrap_or_else(|| reshade_dir(exe));
+    env.push((
+        "RESHADE_BASE_PATH_OVERRIDE".to_string(),
+        base.display().to_string(),
+    ));
     Ok(Plan { env, copy_to })
 }
 
@@ -455,7 +488,7 @@ pub fn sync_copies(
     } else if mine.files.iter().any(|m| m == "ReShade.ini") {
         files.push("ReShade.ini".into());
     }
-    ensure_ini(&ini)?;
+    ensure_ini_for(&ini, Some(&folder(exe).join(MODEL)))?;
     fs::write(
         dir.join(COPIES),
         serde_json::to_string_pretty(&Copies { files })?,
@@ -520,7 +553,7 @@ mod tests {
         assert!(
             fs::read_to_string(reshade_dir(&exe).join("ReShade.ini"))
                 .unwrap()
-                .contains("LoadFromDllMain=1")
+                .contains("AddonPath=.\\")
         );
         // A different model is parked, not deleted.
         fs::write(t.path().join("dl").join(MODEL), b"newer").unwrap();
@@ -561,6 +594,10 @@ mod tests {
                 ("RESHADE_DISABLE_LOADING_CHECK".into(), "1".into()),
                 (
                     "LARP_MODS_DIR".into(),
+                    reshade_dir(&exe).display().to_string()
+                ),
+                (
+                    "RESHADE_BASE_PATH_OVERRIDE".into(),
                     reshade_dir(&exe).display().to_string()
                 ),
             ]
@@ -619,7 +656,7 @@ mod tests {
         ensure_ini(&p).unwrap();
         assert_eq!(
             fs::read_to_string(&p).unwrap(),
-            "[ADDON]\r\nLoadFromDllMain=1\r\nAddonPath=.\\\r\n"
+            "[ADDON]\r\nAddonPath=.\\\r\n"
         );
         fs::write(&p, "[GENERAL]\nNoReloadOnInit=0\n[ADDON]\nLoadFromDllMain=0\nDisabledAddons=x\n[INPUT]\nKeyOverlay=36,0,0,0\n").unwrap();
         ensure_ini(&p).unwrap();
@@ -629,7 +666,7 @@ mod tests {
                 && s.contains("DisabledAddons=x")
                 && s.contains("KeyOverlay=36,0,0,0")
         );
-        assert!(s.contains("LoadFromDllMain=1") && !s.contains("LoadFromDllMain=0"));
+        assert!(!s.contains("LoadFromDllMain"));
         let addon = s
             .split("[ADDON]")
             .nth(1)
@@ -638,6 +675,22 @@ mod tests {
             .next()
             .unwrap();
         assert!(addon.contains("AddonPath=.\\"));
+    }
+
+    #[test]
+    fn ini_tells_the_addon_where_the_model_is() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("ReShade.ini");
+        fs::write(&p, "[ADDON]\r\nLoadFromDllMain=1\r\nAddonPath=.\\\r\n\r\n[RenoDX.DLSS5]\r\nNRIntensity=1.2\r\n").unwrap();
+        ensure_ini_for(&p, Some(Path::new(r"D:\v\dlss5\nvngx_dlssnr.dll"))).unwrap();
+        let s = fs::read_to_string(&p).unwrap();
+        assert_eq!(
+            s,
+            "[ADDON]\r\nAddonPath=.\\\r\n\r\n[RenoDX.DLSS5]\r\nNRIntensity=1.2\r\nNRRuntimePath=D:\\v\\dlss5\\nvngx_dlssnr.dll\r\n"
+        );
+        // Again: nothing changes.
+        ensure_ini_for(&p, Some(Path::new(r"D:\v\dlss5\nvngx_dlssnr.dll"))).unwrap();
+        assert_eq!(fs::read_to_string(&p).unwrap(), s);
     }
 
     #[test]

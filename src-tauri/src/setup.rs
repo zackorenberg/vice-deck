@@ -268,6 +268,9 @@ fn drive_of(p: &Path) -> Option<String> {
 // Pure parts (tested)
 
 /// NVIDIA's version from Windows' driver version: 32.0.15.7216 → 572.16.
+/// The NVIDIA driver the DLSS 5 model (310.9.16) declares it needs.
+pub const DLSS5_MIN_DRIVER: (u32, u32) = (615, 0);
+
 pub fn nvidia_version(windows_version: &str) -> Option<(u32, u32)> {
     let parts: Vec<u32> = windows_version
         .split('.')
@@ -1024,6 +1027,20 @@ fn one(
                 )
             } else {
                 let gpu = facts.main_gpu().map(|g| g.name.clone()).unwrap_or_default();
+                let driver = facts
+                    .main_gpu()
+                    .and_then(|g| nvidia_version(&g.driver_version));
+                if let Some((maj, min)) = driver.filter(|d| *d < DLSS5_MIN_DRIVER) {
+                    return Some(Check::new(
+                        id,
+                        title,
+                        Status::Warn,
+                        format!(
+                            "Files ready, but the DLSS 5 model asks for NVIDIA driver {}.{:02} or newer and this PC has {maj}.{min:02}: it may not start until the driver is updated.",
+                            DLSS5_MIN_DRIVER.0, DLSS5_MIN_DRIVER.1
+                        ),
+                    ));
+                }
                 match (crate::dlss5::gpu_tier(&gpu), st.model.as_str()) {
                     (None, _) => Check::new(
                         id,

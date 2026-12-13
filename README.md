@@ -441,13 +441,20 @@ for one player in their ⋯ dialog (or in Tools → DLSS 5). Off changes nothing
   off. A different ReShade already there is moved to `_to_delete`, not overwritten.
 - `RESHADE_DISABLE_LOADING_CHECK=1` is set: loaded under its own name by anything but its
   injector, ReShade refuses to start (the layer logs Windows error 1114).
-- `dlss5\reshade\ReShade.ini` gets `[ADDON] LoadFromDllMain=1` and `AddonPath=.\`, keeping
-  any other settings.
+- `RESHADE_BASE_PATH_OVERRIDE` points ReShade at the folder it was loaded from: injected,
+  it would otherwise read its `ReShade.ini`, write its log and look for add-ons beside the
+  layer's exe, and never find the DLSS 5 add-on.
+- `dlss5\reshade\ReShade.ini` gets `[ADDON] AddonPath=.\` and `[RenoDX.DLSS5] NRRuntimePath=`
+  the model in `dlss5\` (the add-on otherwise looks only beside itself and the exe), keeping any
+  other settings. A
+  `LoadFromDllMain` key is taken out (in ReShade 6.8 it lists add-ons by name).
 - Play refuses to start while files are missing, or when the player's Mods is None, and says why.
 
 The **DLSS 5** PC check reports the folder: not set up, incomplete, or ready, and whether the
-model fits the card (the RTX 50 build does not run on RTX 20/30/40). In the game, choose DLSS as
-the upscaler; ReShade's overlay opens with Home. Whether the add-on catches the layer's DLSS
+model fits the card (the RTX 50 build does not run on RTX 20/30/40). In the game, DLSS must be the
+upscaler. ReShade's overlay opens with Home; F6 turns neural rendering on and off, and the
+add-on's own panel in the overlay has its Strength, Style and Look settings. The 310.9.16 model
+asks for NVIDIA driver 615.00 or newer. Whether the add-on catches the layer's DLSS
 calls is untested: if the game doesn't start or DLSS 5 doesn't show, turn it off.
 
 The model and the add-on are a leaked, closed-source build passed around by the community; the
