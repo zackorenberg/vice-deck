@@ -39,6 +39,8 @@ pub struct Player {
     /// Native mods: "" the install's (its mods folder), "player" this player's own mods folder,
     /// "off" none.
     pub mods: String,
+    /// Keep larp's own save folder (%LOCALAPPDATA%\larp\data) in step with this player.
+    pub sync_larp_folder: bool,
 }
 
 impl Default for Player {
@@ -61,6 +63,7 @@ impl Default for Player {
             pinned_saves: vec![],
             sync_id: String::new(),
             copy_to_save_manager: false,
+            sync_larp_folder: false,
             options: BTreeMap::new(),
             mods: String::new(),
         }

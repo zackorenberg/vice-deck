@@ -332,3 +332,11 @@ test("the Play panel has the mods and DLSS 5 switches, saved for the player as t
   await expect(play.locator("#q-more select")).not.toHaveCount(0);
   await expect(play.locator("#q-more #q-opt-dlss5")).toHaveCount(0);
 });
+
+test("the larp-folder switch is in the Play panel and saved for the player", async ({ page }) => {
+  const box = page.locator("#q-larp input");
+  await expect(box).not.toBeChecked();
+  await box.check();
+  await expect.poll(async () => ((await calls(page, "update_player")).at(-1)?.args.player as { syncLarpFolder: boolean })?.syncLarpFolder).toBe(true);
+  await expect(box).toBeChecked();
+});

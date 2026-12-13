@@ -404,6 +404,19 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             fs::create_dir_all(pp.mods())?;
         }
         let dlss5_env = dlss5_for_run(&root, &exe, &l.kind, &l.install, &l.player, &pp.mods())?;
+        if l.player.sync_larp_folder && l.mode == Mode::Play {
+            match crate::larpdir::pull_here(&pp) {
+                Ok(0) => {}
+                Ok(n) => crate::log(
+                    &root,
+                    &format!(
+                        "{n} saves made in larp's own folder archived for {}",
+                        l.player.name
+                    ),
+                ),
+                Err(x) => crate::log(&root, &format!("reading larp's own folder failed: {x:#}")),
+            }
+        }
         let (opt_env, game_args) = option_env(&l.kind, &l.install, &l.player, &pp.mods());
         let exe_dir = exe.parent().unwrap_or(Path::new(".")).display().to_string();
         for (k, v) in opt_env {
@@ -867,6 +880,22 @@ fn finish(
             ended.archived = added;
         }
         Err(e) => ended.summary = format!("Saves step FAILED: {e:#}. "),
+    }
+    if player.sync_larp_folder && mode == Mode::Play {
+        let pp = PlayerPaths::new(&players_root, &player.id);
+        let r = {
+            let _g = state.busy.lock().unwrap();
+            crate::larpdir::push_here(&pp)
+        };
+        match r {
+            Ok(r) => crate::log(
+                &state.root,
+                &format!("larp's folder for {}: {r}", player.name),
+            ),
+            Err(x) => {
+                ended.summary += &format!("Copying to larp's own save folder FAILED: {x:#}. ")
+            }
+        }
     }
     ended.settings_changes =
         crate::settings::after_exit(&state.root, &cfg, inst, player).unwrap_or_default();

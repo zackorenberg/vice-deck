@@ -36,7 +36,7 @@ const emitLater = (e: string, p: unknown) => new Promise<void>((r) => setTimeout
 export function fakeState() {
   const player: Player = {
     id: "zac", name: "Zac", color: "#4f8cff", profile: "", overrides: {}, install: "", console: "", locked: false, created: "", lastPlayed: "",
-    lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, options: {}, mods: "",
+    lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, syncLarpFolder: false, options: {}, mods: "",
   };
   const state: AppView = {
     version: "0.11.0", root: "C:\\L", exeDir: "C:\\L", portable: true,

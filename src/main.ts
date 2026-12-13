@@ -199,6 +199,8 @@ function viewPlayers(m: HTMLElement) {
   m.append(playPanel(cur, inst, warn, overrides));
 }
 
+const LARP_FOLDER_ABOUT = "After each session, copy this player's saves into larp's own folder (%LOCALAPPDATA%\\larp\\data), so larp started on its own continues this playthrough. What was there moves to %LOCALAPPDATA%\\larp\\_to_delete first, and saves made there outside the launcher are archived into this player before the next Play.";
+
 /** The current player's Play panel: the choices that matter before a run, each saved as it's
  *  changed, then the buttons. Everything here is also in the player's ⋯ dialog. */
 function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overrides: number): HTMLElement {
@@ -239,6 +241,9 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
       ready ? null : h("span", { class: (p.options.dlss5 ?? (instOn ? "on" : "off")) === "on" ? "bad" : "muted small" },
         `${iv?.dlss5 === "incomplete" ? "files incomplete" : "not set up"}${(p.options.dlss5 ?? (instOn ? "on" : "off")) === "on" ? ": Play will refuse until it is" : ""}`)));
   }
+  items.push(quick("larp's own save folder", h("label", { class: "check", id: "q-larp" },
+    h("input", { type: "checkbox", checked: !!p.syncLarpFolder, onchange: (e: Event) => run(() => save({ syncLarpFolder: (e.target as HTMLInputElement).checked })) }),
+    h("span", {}, "Keep in step with this player")), h("span", { title: LARP_FOLDER_ABOUT }, "after each session; the old copy goes to _to_delete")));
   const rest = opts.filter((o) => o.key !== "dlss5");
   const changed = rest.filter((o) => p.options[o.key]).length;
   const more = rest.length ? h("details", { class: "more-opts", id: "q-more" },
@@ -293,6 +298,7 @@ function editPlayer(p: Player) {
     ...[["", "The install's"], ["series-x", "Series X"], ["series-s", "Series S"]].map(([v, l]) => h("option", { value: v, selected: v === d.console }, l)));
   const locked = h("input", { type: "checkbox", checked: d.locked, onchange: (e: Event) => (d.locked = (e.target as HTMLInputElement).checked) });
   const toSm = h("input", { type: "checkbox", checked: d.copyToSaveManager, onchange: (e: Event) => (d.copyToSaveManager = (e.target as HTMLInputElement).checked) });
+  const toLarp = h("input", { type: "checkbox", checked: d.syncLarpFolder, onchange: (e: Event) => (d.syncLarpFolder = (e.target as HTMLInputElement).checked) });
   const confirmBox = h("input", { placeholder: "Type the name to delete", style: "flex:1;min-width:220px" }) as HTMLInputElement;
   const modsSel = h("select", { onchange: (e: Event) => (d.mods = (e.target as HTMLSelectElement).value) },
     ...[["", "The install's mods folder"], ...(kindDef?.mods?.dirEnv ? [["player", "This player's own folder, then the install's"]] : []), ["off", "None (no mods)"]]
@@ -301,6 +307,7 @@ function editPlayer(p: Player) {
   modal(h("h2", {}, `Player: ${p.name}`), field("Name", name), field("Colour", color), field("Install", install), field("Console", consoleSel), field("Locked", h("span", { class: "check" }, locked, h("span", { class: "muted small" }, "restores need the player's name typed"))),
     field("Save manager", h("span", { class: "check" }, toSm, h("span", { class: "muted small" },
       S.config.saveManagerDir ? `also copy this player's saves into ${S.config.saveManagerDir}\\library` : "set the save-manager folder under Paths first"))),
+    field("larp's own folder", h("span", { class: "check" }, toLarp, h("span", { class: "muted small" }, LARP_FOLDER_ABOUT))),
     opts.length ? h("h3", {}, "Launch options") : null,
     opts.length ? h("p", { class: "muted small" }, `Each starts at the install's choice (${pInst!.name}). Change the install first if you change the Install above.`) : null,
     ...opts,

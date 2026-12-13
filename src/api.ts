@@ -27,6 +27,8 @@ export type Player = {
   id: string; name: string; color: string; profile: string; overrides: Record<string, string>; install: string;
   console: string; locked: boolean; created: string; lastPlayed: string; lastSummary: string;
   pinnedBackups: string[]; notes: Record<string, string>; pinnedSaves: string[]; syncId: string; copyToSaveManager: boolean;
+  /** Keep larp's own save folder (%LOCALAPPDATA%\larp\data) in step with this player. */
+  syncLarpFolder: boolean;
   /** Launch option key → choice value; "" = the install's. */
   options: Record<string, string>;
   /** "" the install's mods, "player" this player's own folder too, "off" none. */

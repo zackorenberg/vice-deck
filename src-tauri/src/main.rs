@@ -7,6 +7,7 @@ mod dlss5;
 mod errors;
 mod ini;
 mod kinds;
+mod larpdir;
 mod model;
 mod mods;
 mod output;
@@ -824,9 +825,24 @@ fn update_player(st: S, player: Player) -> R<String> {
     cur.overrides = player.overrides;
     let turned_on = player.copy_to_save_manager && !cur.copy_to_save_manager;
     cur.copy_to_save_manager = player.copy_to_save_manager;
+    let larp_on = player.sync_larp_folder && !cur.sync_larp_folder;
+    cur.sync_larp_folder = player.sync_larp_folder;
     cur.options = player.options;
     cur.mods = player.mods;
     e(model::save_player(&pr, &cur))?;
+    if larp_on {
+        let _g = st.busy.lock().unwrap();
+        let pp = PlayerPaths::new(&pr, &cur.id);
+        let pulled = e(larpdir::pull_here(&pp))?;
+        let r = e(larpdir::push_here(&pp))?;
+        log(&st.root, &format!("larp's folder for {}: {r}", cur.name));
+        let kept = if pulled > 0 {
+            format!(" {pulled} saves that were only in larp's folder were archived first.")
+        } else {
+            String::new()
+        };
+        return Ok(format!("{r}{kept}"));
+    }
     if turned_on {
         // Bring the save manager's library up to date now, not only after the next session.
         let cfg = st.cfg.lock().unwrap().clone();
