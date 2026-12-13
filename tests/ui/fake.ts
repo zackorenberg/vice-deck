@@ -13,6 +13,7 @@ export const vodka: Kind = {
     option("resolution", "Resolution", "LARP_RESOLUTION", [["2560x1440", "2560 × 1440", "2560x1440"], ["1920x1080", "1920 × 1080", "1920x1080"]]),
     option("dlss_preset", "DLSS preset", "LARP_DLSS_PRESET", [["K", "K", "K"], ["J", "J", "J"]]),
     option("skip_intro", "Intro movies", null, [["skip", "Skipped", null], ["play", "Played", null]]),
+    option("dlss5", "DLSS 5 (experimental)", null, [["on", "On", null], ["off", "Off", null]]),
   ],
   mods: { dirEnv: "LARP_MODS_DIR", offEnv: "LARP_NO_MODS" },
 };
@@ -35,10 +36,10 @@ const emitLater = (e: string, p: unknown) => new Promise<void>((r) => setTimeout
 export function fakeState() {
   const player: Player = {
     id: "zac", name: "Zac", color: "#4f8cff", profile: "", overrides: {}, install: "", console: "", locked: false, created: "", lastPlayed: "",
-    lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, options: {}, mods: "", dlss5: "",
+    lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, options: {}, mods: "",
   };
   const state: AppView = {
-    version: "0.9.0", root: "C:\\L", exeDir: "C:\\L", portable: true,
+    version: "0.10.0", root: "C:\\L", exeDir: "C:\\L", portable: true,
     config: {
       installs: [{ id: "vodka-070", name: "VODKA 0.7.0", kind: "vodka", exe: "D:\\vodka\\vodka.exe", cacheDir: "D:\\cache", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [], options: { resolution: "2560x1440" } }],
       defaultInstall: "vodka-070", gameDir: "D:\\game", gameExeName: "game_scarlett_master.exe", playersRoot: "players", backupKeep: 10, currentPlayer: "zac",
@@ -71,9 +72,7 @@ export function fakeState() {
   };
   const run = (mode: string): RunInfo => ({ pid: 4242, mode, installId: "vodka-070", installName: "VODKA 0.7.0", playerId: "zac", started: "", log: "C:\\L\\run.log", command: "vodka.exe run" });
   let beforePlay: Check[] = [];
-  let dlss5: { folder: string; reshade: string; addon: string; model: string; enabled: boolean; missing: string[] } | null = null;
-  const picks = ["D:\\dl\\ReShade64.dll", "D:\\dl\\renodx-dlss5.addon64", "D:\\dl\\nvngx_dlssnr.dll"];
-  let pick = 0;
+  const dlss5Files = new Set<string>();
 
   return {
     state, results, files, mods, player,
@@ -118,14 +117,21 @@ export function fakeState() {
             return list;
           })();
         }
-        case "dlss5_view": return { supported: true, playerFolders: true, installName: "VODKA 0.7.0", installDir: "D:\\vodka\\mods", playerDir: "C:\\L\\players\\zac\\mods", exeDir: "D:\\vodka", install: dlss5 ? structuredClone(dlss5) : null, player: null, choice: player.dlss5 };
-        case "dlss5_setup": dlss5 = { folder: "D:\\vodka\\mods", reshade: "ReShade64.dll", addon: "renodx-dlss5.addon64", model: "D:\\vodka\\nvngx_dlssnr.dll", enabled: true, missing: [] }; return "DLSS 5 set up in D:\\vodka\\mods.";
-        case "dlss5_set": if (dlss5) dlss5.enabled = a.on as boolean; return null;
-        case "dlss5_remove": dlss5 = null; return "DLSS 5 removed: 3 files moved to _to_delete.";
+        case "dlss5_view": {
+          const files = [["nvngx_dlss.dll", true], ["nvngx_dlssd.dll", false], ["nvngx_dlssnr.dll", true], ["ReShade64.dll", true], ["renodx-dlss5.addon64", true]] as const;
+          const fs = files.map(([n, req]) => ({ name: n, path: `D:\\vodka\\dlss5\\${n}`, present: dlss5Files.has(n), required: req, about: n }));
+          const missing = fs.filter((f) => f.required && !f.present).map((f) => f.name);
+          const on = player.options.dlss5 || "";
+          return { supported: true, installName: "VODKA 0.7.0", exeDir: "D:\\vodka", dlssDir: "D:\\vodka\\dlss", gpuTier: "RTX50", onForPlayer: on, installChoice: "",
+            status: { folder: "D:\\vodka\\dlss5", exists: dlss5Files.size > 0, ready: missing.length === 0, files: fs, missing, model: dlss5Files.has("nvngx_dlssnr.dll") ? "RTX50" : "", modelLabel: "DLSS 5 model 310.9.16, NVIDIA's signed build (RTX 50)" } };
+        }
+        case "dlss5_add_files": for (const f of a.files as string[]) dlss5Files.add(f.split("\\").pop()!); return `${(a.files as string[]).length} files put in D:\\vodka\\dlss5.`;
+        case "dlss5_copy_dlss": dlss5Files.add("nvngx_dlss.dll"); dlss5Files.add("nvngx_dlssd.dll"); return "Copied nvngx_dlss.dll, nvngx_dlssd.dll from D:\\vodka\\dlss.";
+        case "dlss5_remove": dlss5Files.clear(); return "The DLSS 5 folder was moved to _to_delete.";
         case "stop": return null;
         case "error_db": return { entries: [] };
         case "open_path": return null;
-        case "plugin:dialog|open": return picks[pick++ % 3];
+        case "plugin:dialog|open": return (a.options as { multiple?: boolean } | undefined)?.multiple ? ["D:\\dl\\nvngx_dlssnr.dll", "D:\\dl\\ReShade64.dll", "D:\\dl\\renodx-dlss5.addon64"] : null;
         default: return null;
       }
     },

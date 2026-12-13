@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "kinds": {
     "vodka": {
       "label": "VODKA",
@@ -212,6 +212,21 @@
               "value": "on",
               "label": "On",
               "env": "{exeDir}\\mfg\\MFGUnlocker.dll"
+            },
+            {
+              "value": "off",
+              "label": "Off"
+            }
+          ]
+        },
+        {
+          "key": "dlss5",
+          "label": "DLSS 5 (experimental)",
+          "about": "DLSS 5 neural rendering through ReShade and RenoDX's DLSS 5 add-on, from dlss5\\ beside the layer (get it with Get-DLSS5.cmd). On: the layer takes DLSS from dlss5\\ and loads ReShade from dlss5\\reshade\\; the normal dlss\\ and streamline\\ folders stay as they are. Off: nothing changes. Choose DLSS as the upscaler in the game; ReShade's overlay opens with Home.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On"
             },
             {
               "value": "off",
@@ -518,6 +533,21 @@
               "value": "on",
               "label": "On",
               "env": "{exeDir}\\mfg\\MFGUnlocker.dll"
+            },
+            {
+              "value": "off",
+              "label": "Off"
+            }
+          ]
+        },
+        {
+          "key": "dlss5",
+          "label": "DLSS 5 (experimental)",
+          "about": "DLSS 5 neural rendering through ReShade and RenoDX's DLSS 5 add-on, from dlss5\\ beside the layer (get it with Get-DLSS5.cmd). On: the layer takes DLSS from dlss5\\ and loads ReShade from dlss5\\reshade\\; the normal dlss\\ and streamline\\ folders stay as they are. Off: nothing changes. Choose DLSS as the upscaler in the game; ReShade's overlay opens with Home.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On"
             },
             {
               "value": "off",

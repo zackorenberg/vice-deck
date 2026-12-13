@@ -250,8 +250,6 @@ function editPlayer(p: Player) {
   const modsSel = h("select", { onchange: (e: Event) => (d.mods = (e.target as HTMLSelectElement).value) },
     ...[["", "The install's mods folder"], ...(kindDef?.mods?.dirEnv ? [["player", "This player's own folder, then the install's"]] : []), ["off", "None (no mods)"]]
       .map(([v, l]) => h("option", { value: v, selected: v === d.mods }, l)));
-  const dlssSel = h("select", { id: "player-dlss5", onchange: (e: Event) => (d.dlss5 = (e.target as HTMLSelectElement).value) },
-    ...[["", "As set up in Tools → DLSS 5"], ["on", "On"], ["off", "Off"]].map(([v, l]) => h("option", { value: v, selected: v === (d.dlss5 ?? "") }, l)));
   const opts = pInst ? optionFields(pInst.kind, d.options, (o) => `The install's (${choiceLabel(o, pInst.options?.[o.key]) ?? "layer default"})`) : [];
   modal(h("h2", {}, `Player: ${p.name}`), field("Name", name), field("Colour", color), field("Install", install), field("Console", consoleSel), field("Locked", h("span", { class: "check" }, locked, h("span", { class: "muted small" }, "restores need the player's name typed"))),
     field("Save manager", h("span", { class: "check" }, toSm, h("span", { class: "muted small" },
@@ -260,7 +258,6 @@ function editPlayer(p: Player) {
     opts.length ? h("p", { class: "muted small" }, `Each starts at the install's choice (${pInst!.name}). Change the install first if you change the Install above.`) : null,
     ...opts,
     kindDef?.mods ? field("Mods", modsSel, btn("Manage…", () => modsDialog(p.id))) : null,
-    kindDef?.mods ? field("DLSS 5", dlssSel, btn("Set up…", () => dlss5Dialog(p.id))) : null,
     h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Cancel", closeModal), btn("Save", async () => { const r = await api.updatePlayer(d); closeModal(); await refresh(); return r || undefined; }, "b primary")),
     ...syncSection(p),
     h("h3", {}, "Delete"), h("p", { class: "muted small" }, "Moves the player's folder (saves, library, backups) to _to_delete. Nothing is erased."),
@@ -938,46 +935,61 @@ async function modsDialog(playerId: string) {
 }
 
 // ---------- DLSS 5 ----------
-/** DLSS 5 through ReShade and RenoDX's DLSS 5 add-on (experimental): set up, on/off, remove. */
+/** DLSS 5 (experimental): its own folder beside the layer, filled by Get-DLSS5.cmd or from files
+ *  picked here; turned on per install or per player as the "dlss5" launch option. */
 async function dlss5Dialog(playerId: string) {
   const v = await api.dlss5(playerId);
-  const player = S.players.find((c) => c.player.id === playerId)?.player;
+  const cur = S.players.find((c) => c.player.id === playerId);
   const again = () => dlss5Dialog(playerId);
+  const st = v.status;
+  const tier: Record<string, string> = { RTX50: "RTX 50", "RTX20-40": "RTX 20/30/40" };
+  const setPlayer = async (val: string) => {
+    if (!cur) return;
+    const d = structuredClone(cur.player);
+    d.options = { ...d.options };
+    if (val) d.options.dlss5 = val; else delete d.options.dlss5;
+    await api.updatePlayer(d);
+    await refresh();
+    await again();
+  };
+  const playerSel = h("select", { id: "dlss5-player", onchange: (e: Event) => run(() => setPlayer((e.target as HTMLSelectElement).value)) },
+    ...[["", `The install's (${v.installChoice === "on" ? "On" : "Off"})`], ["on", "On"], ["off", "Off"]]
+      .map(([val, l]) => h("option", { value: val, selected: val === (cur?.player.options?.dlss5 ?? "") }, l)));
   if (!v.supported) {
-    modal(h("h2", {}, "DLSS 5"), h("p", {}, `${v.installName}'s layer doesn't load mods, which DLSS 5 needs.`), h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Close", closeModal)));
+    modal(h("h2", {}, "DLSS 5"), h("p", {}, `${v.installName}'s layer doesn't load mods, and DLSS 5 comes in through ReShade as one.`), h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Close", closeModal)));
     return;
   }
-  const setUp = async (scope: string) => {
-    if (!(await ask("Pick three files, one after another: 1. ReShade64.dll from a ReShade build with full add-on support. 2. RenoDX's DLSS 5 add-on (.addon64). 3. nvngx_dlssnr.dll, the DLSS 5 model.", "Pick files"))) return;
-    const rs = await pickFile(undefined, ["dll"]);
-    if (!rs) return;
-    const ad = await pickFile(undefined, ["addon64"]);
-    if (!ad) return;
-    const model = await pickFile(undefined, ["dll"]);
-    if (!model) return;
-    const r = await api.dlss5Setup(scope, playerId, rs, ad, model);
-    await again();
-    return r;
-  };
-  const section = (scope: string, title: string, dir: string, st: typeof v.install) => h("div", { class: "panel", "data-dlss5": scope },
-    h("div", { class: "row" }, h("b", {}, title), h("span", { class: "spacer" }),
-      st ? h("label", { class: "check", style: "display:flex;gap:6px" },
-        h("input", { type: "checkbox", checked: st.enabled, "data-dlss5-on": scope, onchange: (e: Event) => run(async () => { await api.dlss5Set(scope, playerId, (e.target as HTMLInputElement).checked); await again(); }) }), "On") : null,
-      st ? btn("Remove", async () => { if (!(await ask("Move DLSS 5's files to _to_delete?"))) return; const r = await api.dlss5Remove(scope, playerId); await again(); return r; }, "b danger")
-        : btn("Set up here…", () => setUp(scope), "b primary", { "data-dlss5-setup": scope })),
-    h("div", { class: "muted small" }, dir),
-    st ? h("div", { class: "small" }, `${st.reshade} · ${st.addon} · model ${st.model}`) : h("p", { class: "muted small" }, "Not set up."),
-    st?.missing.length ? h("div", { class: "bad small" }, `Missing: ${st.missing.join(", ")}. Set it up again.`) : null);
-  const choice: Record<string, string> = { "": "as set up here", on: "always on", off: "always off" };
+  const cmd = `scripts\\Get-DLSS5.cmd "${v.exeDir}"`;
   modal(h("h2", {}, "DLSS 5 (experimental)"),
-    h("p", { class: "small" }, "DLSS 5 neural rendering through ReShade and RenoDX's DLSS 5 add-on. The layer loads ReShade from a mods folder; ReShade loads the add-on early; the add-on uses nvngx_dlssnr.dll, which is put beside the layer's exe. The launcher downloads none of these: get them from the RenoDX and ReShade pages."),
+    h("p", { class: "small" }, "DLSS 5 neural rendering through ReShade and RenoDX's DLSS 5 add-on, from its own folder beside the layer. While it's on, the layer takes DLSS from that folder and loads ReShade from its reshade folder; the normal dlss and streamline folders aren't touched, and turning it off puts everything back."),
+    h("div", { class: "panel", id: "dlss5-files" },
+      h("div", { class: "row" }, h("b", {}, st.ready ? "Ready" : st.exists ? "Incomplete" : "Not set up"), h("span", { class: "spacer" }), h("span", { class: "muted small" }, st.folder)),
+      ...st.files.map((f) => h("div", { class: `small ${f.present ? "" : f.required ? "bad" : "muted"}`, "data-dlss5-file": f.name },
+        `${f.present ? "✓" : f.required ? "✗" : "–"} ${f.name}: ${f.about}`)),
+      st.model ? h("div", { class: "small", id: "dlss5-model" }, `Model: ${st.modelLabel}`) : null,
+      st.model && v.gpuTier && st.model !== "other" && st.model !== v.gpuTier
+        ? h("div", { class: "bad small" }, `This PC's card is ${tier[v.gpuTier]}; run ${cmd} ${v.gpuTier} to get its model.`) : null),
+    h("h3", {}, "Get the files"),
+    h("p", { class: "small" }, "Run this from the launcher's folder. It finds your card and gets NVIDIA DLSS 310.9.16, ReShade 6.8.0 (add-on build), RenoDX's DLSS 5 add-on 10.8.0 and the model for your card: NVIDIA's signed build for RTX 50, ShortFuse's patched build for RTX 20/30/40. Every download but ReShade's is checked by SHA-256."),
+    h("pre", { class: "small", id: "dlss5-cmd" }, cmd),
+    h("div", { class: "row" },
+      btn("Add files I downloaded…", async () => {
+        const files = await pickFiles(["dll", "addon64"]);
+        if (!files.length) return;
+        const r = await api.dlss5AddFiles(playerId, files);
+        await again();
+        return r;
+      }, "b", { id: "dlss5-add" }),
+      btn("Copy DLSS from the normal folder", async () => { const r = await api.dlss5CopyDlss(playerId); await again(); return r; }, "b", { title: v.dlssDir }),
+      h("span", { class: "spacer" }),
+      st.exists ? btn("Remove…", async () => { if (!(await ask(`Move ${st.folder} to _to_delete?`))) return; const r = await api.dlss5Remove(playerId); await again(); return r; }, "b danger") : null),
+    h("h3", {}, "Turn it on"),
+    field(`For ${cur?.player.name ?? "this player"}`, playerSel),
+    h("p", { class: "muted small" }, `It's the "DLSS 5" launch option: set it for every player on the install, or for one player in their ⋯ dialog. Now ${v.onForPlayer === "on" ? "on" : "off"} for ${cur?.player.name ?? "this player"}.`),
     h("ul", { class: "small" },
-      h("li", {}, "Needs an RTX 50 card (older cards need a patched nvngx_dlssnr.dll)."),
-      h("li", {}, "Choose DLSS as the upscaler in the game's settings. ReShade's overlay opens with Home."),
-      h("li", {}, "Untested with this layer: if the game doesn't start or DLSS 5 doesn't show, turn it off here.")),
-    section("install", `${v.installName}: mods folder (every player)`, v.installDir, v.install),
-    v.playerFolders ? section("player", `${player?.name ?? "Player"}'s own folder (used when the player's Mods is "own folder")`, v.playerDir, v.player) : null,
-    h("p", { class: "muted small" }, `${player?.name ?? "This player"}: DLSS 5 ${choice[v.choice] ?? v.choice} (change it in the player's ⋯ dialog; On/Off there applies at each Play).`),
+      h("li", {}, "In the game, choose DLSS as the upscaler. ReShade's overlay opens with Home."),
+      h("li", {}, "With the player's Mods set to None, DLSS 5 can't load: Play says so."),
+      h("li", {}, "Untested with this layer. If the game doesn't start or DLSS 5 doesn't show, turn it off.")),
     h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Close", closeModal, "b primary")));
 }
 

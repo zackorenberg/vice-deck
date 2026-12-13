@@ -1,53 +1,179 @@
-//! DLSS 5 (neural rendering) through ReShade and RenoDX's DLSS 5 add-on. Experimental.
+//! DLSS 5 (neural rendering), experimental: ReShade with RenoDX's DLSS 5 add-on on the layer's
+//! own DLSS calls.
 //!
-//! The layer loads `ReShade64.dll` from a mods folder like any mod; ReShade then loads the
-//! RenoDX add-on (`.addon64`) from the same folder, early (`LoadFromDllMain=1`), and the add-on
-//! uses NVIDIA's `nvngx_dlssnr.dll`, which goes beside the layer's exe (where the process
-//! looks first, and not in the mods folder, which would load it as a mod). A `dlss5.json` in the
-//! mods folder records the files so DLSS 5 can be turned on or off per player and removed.
-//! Nothing is deleted: replaced or removed files go to `_to_delete`.
-use crate::mods;
+//! Everything DLSS 5 needs lives in its own folder beside the layer's exe, which
+//! `Get-DLSS5.cmd` fills (or Tools → DLSS 5 from files you downloaded):
+//!
+//! ```text
+//! dlss5\nvngx_dlss.dll, nvngx_dlssd.dll   NVIDIA DLSS / Ray Reconstruction
+//! dlss5\nvngx_dlssnr.dll                  the DLSS 5 model (RTX 50 build or RTX 20-40 build)
+//! dlss5\reshade\ReShade64.dll             ReShade with full add-on support
+//! dlss5\reshade\renodx-dlss5.addon64      RenoDX's DLSS 5 add-on
+//! dlss5\reshade\ReShade.ini               add-ons loaded early, from this folder
+//! ```
+//!
+//! DLSS 5 is a launch option (`dlss5`: on/off, per install with a per-player override). Off
+//! changes nothing. On points the layer's DLSS folder (`LARP_DLSS_PATH`) at `dlss5\` and has
+//! the layer load ReShade from `dlss5\reshade\`: through its mods-folder variable where it has
+//! one (VODKA), otherwise by copying ReShade and the add-on into the mods folder it reads, with a
+//! record (`dlss5-reshade.json`) so later runs with DLSS 5 off turn those copies off again. The
+//! normal `dlss\` and `streamline\` folders are never touched. Nothing is deleted: replaced or
+//! removed files go to `_to_delete`.
+use crate::kinds::ModsSupport;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const MARKER: &str = "dlss5.json";
+pub const DIR: &str = "dlss5";
 pub const MODEL: &str = "nvngx_dlssnr.dll";
+pub const RESHADE: &str = "ReShade64.dll";
+/// Record of ReShade files copied into a mods folder for DLSS 5.
+pub const COPIES: &str = "dlss5-reshade.json";
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Setup {
-    /// File names in the mods folder.
-    pub reshade: String,
-    pub addon: String,
-    /// The model's full path (beside the layer's exe).
-    pub model: String,
-    pub created: String,
+pub fn folder(exe: &Path) -> PathBuf {
+    exe.parent().unwrap_or(Path::new(".")).join(DIR)
+}
+
+pub fn reshade_dir(exe: &Path) -> PathBuf {
+    folder(exe).join("reshade")
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileState {
+    pub name: String,
+    pub path: String,
+    pub present: bool,
+    pub required: bool,
+    pub about: String,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub folder: String,
-    pub reshade: String,
-    pub addon: String,
-    pub model: String,
-    /// ReShade and the add-on are on (not `.disabled`).
-    pub enabled: bool,
-    /// Files the setup names that are gone.
+    /// The folder exists at all.
+    pub exists: bool,
+    /// Every required file is there.
+    pub ready: bool,
+    pub files: Vec<FileState>,
     pub missing: Vec<String>,
+    /// Which model is there: "RTX50", "RTX20-40", "other" or "" (none).
+    pub model: String,
+    pub model_label: String,
 }
 
-fn check_name(p: &Path, ok: impl Fn(&str) -> bool, what: &str) -> Result<String> {
-    let n = p
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
-    if !p.is_file() || !ok(&n.to_ascii_lowercase()) {
-        bail!("Pick {what} (got {}).", p.display());
+/// The add-on in `reshade\` (any `.addon64`; RenoDX's is `renodx-dlss5.addon64`).
+fn addon(dir: &Path) -> Option<String> {
+    let mut v: Vec<String> = fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.to_ascii_lowercase().ends_with(".addon64"))
+        .collect();
+    v.sort();
+    v.into_iter().next()
+}
+
+/// The model builds the download script knows, told apart by size: (tier, label, size).
+fn model_builds() -> Vec<(String, String, u64)> {
+    crate::setup::runtimes()
+        .components
+        .into_iter()
+        .filter(|c| c.variant_of.as_deref() == Some("DLSS5Model"))
+        .filter_map(|c| {
+            let size = c.files.iter().find(|f| f.name == MODEL)?.size?;
+            Some((c.gpu.clone().unwrap_or_default(), c.label.clone(), size))
+        })
+        .collect()
+}
+
+pub fn status(exe: &Path) -> Status {
+    let dir = folder(exe);
+    let rs = reshade_dir(exe);
+    let add = addon(&rs);
+    let entries: [(PathBuf, &str, bool, &str); 5] = [
+        (
+            dir.join("nvngx_dlss.dll"),
+            "nvngx_dlss.dll",
+            true,
+            "NVIDIA DLSS",
+        ),
+        (
+            dir.join("nvngx_dlssd.dll"),
+            "nvngx_dlssd.dll",
+            false,
+            "Ray Reconstruction (optional)",
+        ),
+        (dir.join(MODEL), MODEL, true, "the DLSS 5 model"),
+        (
+            rs.join(RESHADE),
+            RESHADE,
+            true,
+            "ReShade with full add-on support",
+        ),
+        (
+            rs.join(add.as_deref().unwrap_or("renodx-dlss5.addon64")),
+            add.as_deref().unwrap_or("renodx-dlss5.addon64"),
+            true,
+            "RenoDX's DLSS 5 add-on",
+        ),
+    ];
+    let files: Vec<FileState> = entries
+        .iter()
+        .map(|(p, n, req, about)| FileState {
+            name: n.to_string(),
+            path: p.display().to_string(),
+            present: p.is_file(),
+            required: *req,
+            about: about.to_string(),
+        })
+        .collect();
+    let missing: Vec<String> = files
+        .iter()
+        .filter(|f| f.required && !f.present)
+        .map(|f| f.name.clone())
+        .collect();
+    let (model, model_label) = match fs::metadata(dir.join(MODEL)) {
+        Ok(m) => model_builds()
+            .into_iter()
+            .find(|(_, _, size)| *size == m.len())
+            .map(|(t, l, _)| (t, l))
+            .unwrap_or((
+                "other".into(),
+                "a DLSS 5 model the download script doesn't know".into(),
+            )),
+        Err(_) => (String::new(), String::new()),
+    };
+    Status {
+        folder: dir.display().to_string(),
+        exists: dir.is_dir(),
+        ready: missing.is_empty(),
+        files,
+        missing,
+        model,
+        model_label,
     }
-    Ok(n)
+}
+
+/// The DLSS 5 model a card runs: "RTX50", "RTX20-40", or None for cards without DLSS 5.
+pub fn gpu_tier(gpu_name: &str) -> Option<&'static str> {
+    let u = gpu_name.to_ascii_uppercase();
+    let words: Vec<&str> = u
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    for w in words.windows(2) {
+        if w[0] == "RTX" && w[1].len() == 4 && w[1].chars().all(|c| c.is_ascii_digit()) {
+            return match &w[1][..2] {
+                "50" => Some("RTX50"),
+                "20" | "30" | "40" => Some("RTX20-40"),
+                _ => None,
+            };
+        }
+    }
+    None
 }
 
 /// Make sure ReShade.ini loads add-ons early and from its own folder, keeping other settings.
@@ -101,181 +227,383 @@ pub fn ensure_ini(path: &Path) -> Result<()> {
         out.push("[ADDON]".into());
         flush(&mut out, &mut done);
     }
-    fs::write(path, out.join("\r\n") + "\r\n")?;
+    let new = out.join("\r\n") + "\r\n";
+    if new != text {
+        if let Some(p) = path.parent() {
+            fs::create_dir_all(p)?;
+        }
+        fs::write(path, new)?;
+    }
     Ok(())
 }
 
-/// Set DLSS 5 up in `mods_dir`, with the model beside the exe in `exe_dir`.
-pub fn set_up(
-    mods_dir: &Path,
-    exe_dir: &Path,
-    reshade: &Path,
-    addon: &Path,
-    model: &Path,
-    to_delete: &Path,
-) -> Result<Setup> {
-    let rs = check_name(
-        reshade,
-        |n| n.starts_with("reshade") && n.ends_with(".dll"),
-        "ReShade64.dll from a ReShade build with full add-on support",
-    )?;
-    let ad = check_name(
-        addon,
-        |n| n.ends_with(".addon64"),
-        "RenoDX's DLSS 5 add-on (.addon64)",
-    )?;
-    check_name(model, |n| n == MODEL, "nvngx_dlssnr.dll (the DLSS 5 model)")?;
-    mods::add(
-        mods_dir,
-        &[reshade.to_path_buf(), addon.to_path_buf()],
-        to_delete,
-    )?;
-    // The model beside the exe; a different one there is moved to _to_delete first.
-    let dest = exe_dir.join(MODEL);
-    if dest.is_file() && fs::read(&dest)? != fs::read(model)? {
-        let parked = to_delete.join(format!("dlss5-{}", crate::util::now_stamp()));
-        fs::create_dir_all(&parked)?;
-        fs::rename(&dest, parked.join(MODEL)).or_else(|_| {
-            fs::copy(&dest, parked.join(MODEL)).and_then(|_| fs::remove_file(&dest))
-        })?;
+fn park(file: &Path, to_delete: &Path) -> Result<PathBuf> {
+    let dir = to_delete.join(format!("dlss5-{}", crate::util::now_stamp()));
+    fs::create_dir_all(&dir)?;
+    let mut d = dir.join(file.file_name().unwrap_or_default());
+    let mut n = 1;
+    while d.exists() {
+        d = dir.join(format!(
+            "{}.{n}",
+            file.file_name().unwrap_or_default().to_string_lossy()
+        ));
+        n += 1;
     }
-    if !dest.is_file() {
-        fs::copy(model, &dest).with_context(|| format!("copying {}", model.display()))?;
+    fs::rename(file, &d).or_else(|_| fs::copy(file, &d).and_then(|_| fs::remove_file(file)))?;
+    Ok(d)
+}
+
+/// Put `src` at `dest`; a different file already there goes to `_to_delete` first.
+fn place(src: &Path, dest: &Path, to_delete: &Path) -> Result<bool> {
+    if dest.is_file() {
+        if fs::read(dest)? == fs::read(src)? {
+            return Ok(false);
+        }
+        park(dest, to_delete)?;
     }
-    ensure_ini(&mods_dir.join("ReShade.ini"))?;
-    let setup = Setup {
-        reshade: rs,
-        addon: ad,
-        model: dest.display().to_string(),
-        created: crate::util::now_iso(),
+    if let Some(p) = dest.parent() {
+        fs::create_dir_all(p)?;
+    }
+    fs::copy(src, dest).with_context(|| format!("copying {}", src.display()))?;
+    Ok(true)
+}
+
+/// Where a downloaded file goes in the DLSS 5 folder, by its name.
+fn slot(exe: &Path, name: &str) -> Option<PathBuf> {
+    let l = name.to_ascii_lowercase();
+    match l.as_str() {
+        "nvngx_dlss.dll" | "nvngx_dlssd.dll" | MODEL_LC => Some(folder(exe).join(name)),
+        "reshade64.dll" => Some(reshade_dir(exe).join(RESHADE)),
+        _ if l.ends_with(".addon64") => Some(reshade_dir(exe).join(name)),
+        _ => None,
+    }
+}
+const MODEL_LC: &str = "nvngx_dlssnr.dll";
+
+/// Put files you downloaded where they go, by name. Returns what was placed.
+pub fn add_files(exe: &Path, files: &[PathBuf], to_delete: &Path) -> Result<Vec<String>> {
+    let mut plan = vec![];
+    for f in files {
+        let name = f
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let Some(dest) = slot(exe, &name) else {
+            bail!(
+                "{name} isn't a DLSS 5 file. Pick nvngx_dlss.dll, nvngx_dlssd.dll, nvngx_dlssnr.dll, ReShade64.dll or the add-on (.addon64)."
+            );
+        };
+        if !f.is_file() {
+            bail!("{} isn't there.", f.display());
+        }
+        plan.push((f.clone(), dest));
+    }
+    let mut done = vec![];
+    for (src, dest) in plan {
+        place(&src, &dest, to_delete)?;
+        done.push(dest.display().to_string());
+    }
+    ensure_ini(&reshade_dir(exe).join("ReShade.ini"))?;
+    Ok(done)
+}
+
+/// Copy NVIDIA DLSS from the install's normal DLSS folder when the DLSS 5 folder has none.
+pub fn copy_dlss(exe: &Path, from: &Path) -> Result<Vec<String>> {
+    let mut done = vec![];
+    for n in ["nvngx_dlss.dll", "nvngx_dlssd.dll"] {
+        let (s, d) = (from.join(n), folder(exe).join(n));
+        if s.is_file() && !d.is_file() {
+            fs::create_dir_all(folder(exe))?;
+            fs::copy(&s, &d)?;
+            done.push(n.to_string());
+        }
+    }
+    Ok(done)
+}
+
+/// Move the whole DLSS 5 folder to `_to_delete`.
+pub fn remove(exe: &Path, to_delete: &Path) -> Result<PathBuf> {
+    let dir = folder(exe);
+    if !dir.is_dir() {
+        bail!("There's no DLSS 5 folder at {}.", dir.display());
+    }
+    let dest = to_delete
+        .join(format!("dlss5-{}", crate::util::now_stamp()))
+        .join(DIR);
+    fs::create_dir_all(dest.parent().unwrap())?;
+    fs::rename(&dir, &dest)
+        .with_context(|| format!("moving {} (is the game running?)", dir.display()))?;
+    Ok(dest)
+}
+
+/// What a run with DLSS 5 on needs: environment, and a mods folder to copy ReShade into when
+/// the layer can't be pointed at `dlss5\reshade` (it has no mods-folder variable, or the
+/// player's own mods folder already takes it).
+#[derive(Debug, PartialEq)]
+pub struct Plan {
+    pub env: Vec<(String, String)>,
+    pub copy_to: Option<PathBuf>,
+}
+
+pub fn plan(
+    exe: &Path,
+    mods: Option<&ModsSupport>,
+    player_mods: &str,
+    player_mods_dir: &Path,
+) -> Result<Plan> {
+    let st = status(exe);
+    if !st.ready {
+        bail!(
+            "DLSS 5 is on, but {} is missing {}. Run scripts\\Get-DLSS5.cmd (or Tools → DLSS 5), or turn DLSS 5 off in the launch options.",
+            st.folder,
+            st.missing.join(", ")
+        );
+    }
+    let Some(mods) = mods else {
+        bail!(
+            "DLSS 5 loads through ReShade as a mod, and this layer doesn't load mods. Turn DLSS 5 off."
+        );
     };
-    fs::write(mods_dir.join(MARKER), serde_json::to_string_pretty(&setup)?)?;
-    Ok(setup)
+    if player_mods == "off" {
+        bail!(
+            "DLSS 5 loads through ReShade, which the layer loads as a mod, but this player's Mods is Off. Set Mods to the install folder or the player's own folder, or turn DLSS 5 off."
+        );
+    }
+    ensure_ini(&reshade_dir(exe).join("ReShade.ini"))?;
+    let mut env = vec![(
+        "LARP_DLSS_PATH".to_string(),
+        folder(exe).display().to_string(),
+    )];
+    let copy_to = match (&mods.dir_env, player_mods) {
+        (Some(var), m) if m != "player" => {
+            env.push((var.clone(), reshade_dir(exe).display().to_string()));
+            None
+        }
+        (_, "player") => Some(player_mods_dir.to_path_buf()),
+        _ => Some(crate::mods::install_dir(exe)),
+    };
+    Ok(Plan { env, copy_to })
 }
 
-pub fn load(mods_dir: &Path) -> Option<Setup> {
-    serde_json::from_str(&fs::read_to_string(mods_dir.join(MARKER)).ok()?).ok()
+#[derive(Default, Serialize, Deserialize)]
+struct Copies {
+    files: Vec<String>,
 }
 
-/// DLSS 5 in this folder, if it was set up here.
-pub fn status(mods_dir: &Path) -> Option<Status> {
-    let s = load(mods_dir)?;
-    let files = mods::list(mods_dir);
-    let find = |n: &str| files.iter().find(|f| f.name.eq_ignore_ascii_case(n));
-    let mut missing = vec![];
-    for n in [&s.reshade, &s.addon] {
-        if find(n).is_none() {
-            missing.push(n.clone());
+fn read_copies(dir: &Path) -> Option<Copies> {
+    serde_json::from_str(&fs::read_to_string(dir.join(COPIES)).ok()?).ok()
+}
+
+/// Keep ReShade copies in step with the run: copied (and on) in `target`, turned off
+/// (`.disabled`) in every other folder of `folders` that has DLSS 5 copies.
+pub fn sync_copies(
+    exe: &Path,
+    target: Option<&Path>,
+    folders: &[PathBuf],
+    to_delete: &Path,
+) -> Result<()> {
+    for dir in folders {
+        if Some(dir.as_path()) == target {
+            continue;
+        }
+        if let Some(c) = read_copies(dir) {
+            for n in c
+                .files
+                .iter()
+                .filter(|n| !n.eq_ignore_ascii_case("ReShade.ini"))
+            {
+                let p = dir.join(n);
+                if p.is_file() {
+                    fs::rename(&p, dir.join(format!("{n}.disabled")))?;
+                }
+            }
         }
     }
-    if !Path::new(&s.model).is_file() {
-        missing.push(s.model.clone());
+    let Some(dir) = target else { return Ok(()) };
+    let rs = reshade_dir(exe);
+    let add = addon(&rs).context("The DLSS 5 add-on is missing.")?;
+    let mine = read_copies(dir).unwrap_or_default();
+    fs::create_dir_all(dir)?;
+    let mut files = vec![];
+    for n in [RESHADE.to_string(), add] {
+        let dest = dir.join(&n);
+        let off = dir.join(format!("{n}.disabled"));
+        let ours = mine.files.iter().any(|m| m.eq_ignore_ascii_case(&n));
+        if !dest.exists() && off.is_file() && ours {
+            fs::rename(&off, &dest)?;
+        }
+        if dest.is_file() && !ours && fs::read(&dest)? != fs::read(rs.join(&n))? {
+            // Someone else's ReShade: keep it in _to_delete rather than overwrite it.
+            park(&dest, to_delete)?;
+        }
+        if !dest.is_file() || fs::read(&dest)? != fs::read(rs.join(&n))? {
+            fs::copy(rs.join(&n), &dest)?;
+        }
+        files.push(n);
     }
-    Some(Status {
-        folder: mods_dir.display().to_string(),
-        enabled: find(&s.reshade).is_some_and(|f| f.enabled)
-            && find(&s.addon).is_some_and(|f| f.enabled),
-        reshade: s.reshade,
-        addon: s.addon,
-        model: s.model,
-        missing,
-    })
-}
-
-/// Turn DLSS 5 on or off: ReShade and the add-on get or lose `.disabled`.
-pub fn set_enabled(mods_dir: &Path, on: bool) -> Result<()> {
-    let s = load(mods_dir).context("DLSS 5 isn't set up in this folder.")?;
-    for n in [&s.reshade, &s.addon] {
-        mods::set_enabled(mods_dir, n, on)?;
+    let ini = dir.join("ReShade.ini");
+    if !ini.is_file() {
+        if rs.join("ReShade.ini").is_file() {
+            fs::copy(rs.join("ReShade.ini"), &ini)?;
+        }
+        files.push("ReShade.ini".into());
+    } else if mine.files.iter().any(|m| m == "ReShade.ini") {
+        files.push("ReShade.ini".into());
     }
+    ensure_ini(&ini)?;
+    fs::write(
+        dir.join(COPIES),
+        serde_json::to_string_pretty(&Copies { files })?,
+    )?;
     Ok(())
-}
-
-/// Take DLSS 5 out of the folder: its files and the record go to `_to_delete`. The model beside
-/// the exe is moved too unless another folder's setup still uses it (`keep_model`).
-pub fn remove(mods_dir: &Path, to_delete: &Path, keep_model: bool) -> Result<Vec<PathBuf>> {
-    let s = load(mods_dir).context("DLSS 5 isn't set up in this folder.")?;
-    let mut moved = vec![];
-    for n in [&s.reshade, &s.addon] {
-        if let Ok(p) = mods::remove(mods_dir, n, to_delete) {
-            moved.push(p);
-        }
-    }
-    let parked = to_delete.join(format!("dlss5-{}", crate::util::now_stamp()));
-    fs::create_dir_all(&parked)?;
-    let model = PathBuf::from(&s.model);
-    if !keep_model && model.is_file() {
-        let d = parked.join(MODEL);
-        fs::rename(&model, &d)
-            .or_else(|_| fs::copy(&model, &d).and_then(|_| fs::remove_file(&model)))?;
-        moved.push(d);
-    }
-    let d = parked.join(MARKER);
-    fs::rename(mods_dir.join(MARKER), &d)?;
-    moved.push(d);
-    Ok(moved)
-}
-
-/// DLSS 5 runs on RTX 50 cards (older ones need a patched model).
-pub fn is_rtx50(gpu_name: &str) -> bool {
-    let u = gpu_name.to_ascii_uppercase();
-    u.split(|c: char| !c.is_ascii_alphanumeric())
-        .collect::<Vec<_>>()
-        .windows(2)
-        .any(|w| w[0] == "RTX" && w[1].len() == 4 && w[1].starts_with("50"))
-        || u.contains("RTX50")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn files(t: &Path) -> (PathBuf, PathBuf, PathBuf) {
-        let src = t.join("src");
-        fs::create_dir_all(&src).unwrap();
-        fs::write(src.join("ReShade64.dll"), b"rs").unwrap();
-        fs::write(src.join("renodx-dlss5.addon64"), b"ad").unwrap();
-        fs::write(src.join(MODEL), b"model").unwrap();
-        (
-            src.join("ReShade64.dll"),
-            src.join("renodx-dlss5.addon64"),
-            src.join(MODEL),
-        )
+    fn layer(t: &Path) -> PathBuf {
+        let exe = t.join("vodka").join("vodka.exe");
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(&exe, b"exe").unwrap();
+        exe
+    }
+
+    fn downloads(t: &Path) -> Vec<PathBuf> {
+        let d = t.join("dl");
+        fs::create_dir_all(&d).unwrap();
+        [
+            "nvngx_dlss.dll",
+            "nvngx_dlssnr.dll",
+            "ReShade64.dll",
+            "renodx-dlss5.addon64",
+        ]
+        .iter()
+        .map(|n| {
+            fs::write(d.join(n), n.as_bytes()).unwrap();
+            d.join(n)
+        })
+        .collect()
+    }
+
+    fn vodka_mods() -> ModsSupport {
+        ModsSupport {
+            dir_env: Some("LARP_MODS_DIR".into()),
+            off_env: Some("LARP_NO_MODS".into()),
+        }
     }
 
     #[test]
-    fn set_up_toggle_remove() {
+    fn files_go_in_their_own_folder() {
         let t = tempfile::tempdir().unwrap();
-        let (rs, ad, model) = files(t.path());
-        let exe = t.path().join("layer");
-        let mods_dir = exe.join("mods");
+        let exe = layer(t.path());
         let bin = t.path().join("_to_delete");
-        fs::create_dir_all(&exe).unwrap();
-        assert!(status(&mods_dir).is_none());
-        // Wrong files are refused.
-        set_up(&mods_dir, &exe, &ad, &ad, &model, &bin).unwrap_err();
-        set_up(&mods_dir, &exe, &rs, &rs, &model, &bin).unwrap_err();
-        set_up(&mods_dir, &exe, &rs, &ad, &rs, &bin).unwrap_err();
-        // An older model beside the exe is parked, not deleted.
-        fs::write(exe.join(MODEL), b"old").unwrap();
-        set_up(&mods_dir, &exe, &rs, &ad, &model, &bin).unwrap();
-        assert_eq!(fs::read(exe.join(MODEL)).unwrap(), b"model");
-        assert!(!mods_dir.join(MODEL).exists(), "the model is not a mod");
-        let st = status(&mods_dir).unwrap();
-        assert!(st.enabled && st.missing.is_empty());
-        let ini = fs::read_to_string(mods_dir.join("ReShade.ini")).unwrap();
-        assert!(ini.contains("LoadFromDllMain=1"));
-        set_enabled(&mods_dir, false).unwrap();
-        assert!(!status(&mods_dir).unwrap().enabled);
-        assert!(mods_dir.join("ReShade64.dll.disabled").is_file());
-        set_enabled(&mods_dir, true).unwrap();
-        assert!(status(&mods_dir).unwrap().enabled);
-        fs::remove_file(exe.join(MODEL)).unwrap();
-        assert_eq!(status(&mods_dir).unwrap().missing.len(), 1);
-        let moved = remove(&mods_dir, &bin, false).unwrap();
-        assert_eq!(moved.len(), 3);
-        assert!(status(&mods_dir).is_none());
-        assert!(!mods_dir.join("ReShade64.dll").exists());
+        assert!(!status(&exe).exists);
+        add_files(&exe, &[t.path().join("x.dll")], &bin).unwrap_err();
+        let dl = downloads(t.path());
+        // A normal DLSS folder is never touched.
+        let normal = exe.parent().unwrap().join("dlss");
+        fs::create_dir_all(&normal).unwrap();
+        fs::write(normal.join("nvngx_dlss.dll"), b"normal").unwrap();
+        add_files(&exe, &dl, &bin).unwrap();
+        let st = status(&exe);
+        assert!(st.ready, "{st:?}");
+        assert_eq!(st.model, "other");
+        assert_eq!(fs::read(normal.join("nvngx_dlss.dll")).unwrap(), b"normal");
+        assert!(folder(&exe).join(MODEL).is_file());
+        assert!(reshade_dir(&exe).join("renodx-dlss5.addon64").is_file());
+        assert!(
+            fs::read_to_string(reshade_dir(&exe).join("ReShade.ini"))
+                .unwrap()
+                .contains("LoadFromDllMain=1")
+        );
+        // A different model is parked, not deleted.
+        fs::write(t.path().join("dl").join(MODEL), b"newer").unwrap();
+        add_files(&exe, &[t.path().join("dl").join(MODEL)], &bin).unwrap();
+        assert_eq!(fs::read(folder(&exe).join(MODEL)).unwrap(), b"newer");
+        assert!(fs::read_dir(&bin).unwrap().count() == 1);
+        let moved = remove(&exe, &bin).unwrap();
+        assert!(moved.join(MODEL).is_file() && !folder(&exe).exists());
+    }
+
+    #[test]
+    fn copy_dlss_fills_only_whats_missing() {
+        let t = tempfile::tempdir().unwrap();
+        let exe = layer(t.path());
+        let normal = t.path().join("dlss");
+        fs::create_dir_all(&normal).unwrap();
+        fs::write(normal.join("nvngx_dlss.dll"), b"d").unwrap();
+        assert_eq!(copy_dlss(&exe, &normal).unwrap(), vec!["nvngx_dlss.dll"]);
+        assert!(copy_dlss(&exe, &normal).unwrap().is_empty());
+    }
+
+    #[test]
+    fn plan_points_vodka_at_the_dlss5_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let exe = layer(t.path());
+        let pm = t.path().join("player-mods");
+        let err = plan(&exe, Some(&vodka_mods()), "", &pm)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("Get-DLSS5.cmd"), "{err}");
+        add_files(&exe, &downloads(t.path()), &t.path().join("bin")).unwrap();
+        let p = plan(&exe, Some(&vodka_mods()), "", &pm).unwrap();
+        assert_eq!(p.copy_to, None);
+        assert_eq!(
+            p.env,
+            vec![
+                ("LARP_DLSS_PATH".into(), folder(&exe).display().to_string()),
+                (
+                    "LARP_MODS_DIR".into(),
+                    reshade_dir(&exe).display().to_string()
+                ),
+            ]
+        );
+        // The player's own mods folder already takes LARP_MODS_DIR: ReShade is copied there.
+        assert_eq!(
+            plan(&exe, Some(&vodka_mods()), "player", &pm)
+                .unwrap()
+                .copy_to,
+            Some(pm.clone())
+        );
+        // larp has no mods-folder variable: its mods folder beside the exe.
+        let larp = ModsSupport {
+            dir_env: None,
+            off_env: Some("LARP_NO_MODS".into()),
+        };
+        assert_eq!(
+            plan(&exe, Some(&larp), "", &pm).unwrap().copy_to,
+            Some(crate::mods::install_dir(&exe))
+        );
+        assert!(plan(&exe, Some(&vodka_mods()), "off", &pm).is_err());
+        assert!(plan(&exe, None, "", &pm).is_err());
+    }
+
+    #[test]
+    fn copies_follow_the_switch_and_spare_other_reshades() {
+        let t = tempfile::tempdir().unwrap();
+        let exe = layer(t.path());
+        let bin = t.path().join("bin");
+        add_files(&exe, &downloads(t.path()), &bin).unwrap();
+        let mods = crate::mods::install_dir(&exe);
+        fs::create_dir_all(&mods).unwrap();
+        fs::write(mods.join(RESHADE), b"someone else's").unwrap();
+        fs::write(mods.join("other.dll"), b"o").unwrap();
+        let folders = vec![mods.clone(), t.path().join("player-mods")];
+        sync_copies(&exe, Some(&mods), &folders, &bin).unwrap();
+        assert_eq!(fs::read(mods.join(RESHADE)).unwrap(), b"ReShade64.dll");
+        assert!(mods.join("renodx-dlss5.addon64").is_file() && mods.join(COPIES).is_file());
+        assert!(
+            fs::read_dir(&bin).unwrap().count() >= 1,
+            "the other ReShade was parked"
+        );
+        // Off: our copies are turned off, other mods are left.
+        sync_copies(&exe, None, &folders, &bin).unwrap();
+        assert!(mods.join("ReShade64.dll.disabled").is_file() && !mods.join(RESHADE).exists());
+        assert!(mods.join("other.dll").is_file());
+        // On again: back on.
+        sync_copies(&exe, Some(&mods), &folders, &bin).unwrap();
+        assert!(mods.join(RESHADE).is_file() && !mods.join("ReShade64.dll.disabled").exists());
     }
 
     #[test]
@@ -307,10 +635,21 @@ mod tests {
     }
 
     #[test]
-    fn rtx50() {
-        assert!(is_rtx50("NVIDIA GeForce RTX 5070 Ti"));
-        assert!(is_rtx50("NVIDIA GeForce RTX 5090"));
-        assert!(!is_rtx50("NVIDIA GeForce RTX 4090"));
-        assert!(!is_rtx50("AMD Radeon RX 9070 XT"));
+    fn tiers() {
+        assert_eq!(gpu_tier("NVIDIA GeForce RTX 5070 Ti"), Some("RTX50"));
+        assert_eq!(gpu_tier("NVIDIA GeForce RTX 4090"), Some("RTX20-40"));
+        assert_eq!(gpu_tier("NVIDIA GeForce RTX 2060 SUPER"), Some("RTX20-40"));
+        assert_eq!(gpu_tier("NVIDIA GeForce GTX 1080"), None);
+        assert_eq!(gpu_tier("AMD Radeon RX 9070 XT"), None);
+    }
+
+    #[test]
+    fn the_shipped_model_builds_are_known() {
+        let b = model_builds();
+        assert!(b.iter().any(|(t, _, s)| t == "RTX50" && *s == 266_424_944));
+        assert!(
+            b.iter()
+                .any(|(t, _, s)| t == "RTX20-40" && *s == 165_830_144)
+        );
     }
 }

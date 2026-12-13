@@ -8,6 +8,7 @@ git tag (`v0.4.0` …) on its commit.
 
 | Version | Commit | Branch | What changed |
 |---|---|---|---|
+| 0.10.0 | (this tag) | feature/dlss5 | DLSS 5 reworked as a switch with its own folder: Get-DLSS5.cmd gets DLSS 310.9.16, ReShade 6.8.0 add-on build, RenoDX DLSS 5 10.8.0 and the model for the card (NVIDIA's signed build for RTX 50, ShortFuse's patched build for RTX 20/30/40) into dlss5\; a DLSS 5 launch option points the layer there and leaves dlss\ and streamline\ alone |
 | 0.9.0 | (this tag) | feature/dlss5 | DLSS 5 (experimental) through ReShade and RenoDX's DLSS 5 add-on: set up in Tools, on/off per folder and per player, DLSS 5 PC check (files, RTX 50); the ReShade helper loads add-ons early |
 | 0.8.0 | (this tag) | feature/vodka-tools | MFG-Unlocker launch option (sets `LARP_MFG_UNLOCKER` to `mfg\MFGUnlocker.dll` beside the layer); `get-runtimes.ps1` gets every runtime by default; a cache folder inside a `.larp-root` tree is only refused for a source build (others get a warning); version shown in the window; one version per build (`scripts\bump-version.ps1`, checked by `make-release.ps1`). Briefly packaged as "0.6.1". |
 | 0.7.0 | f0f1420 | feature/vodka-tools | Find installs next to the launcher: dialog with every install, progress bar, "one folder further up" switch (off by default) |

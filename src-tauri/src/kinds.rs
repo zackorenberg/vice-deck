@@ -73,6 +73,24 @@ pub struct Kind {
 impl Kind {
     /// The environment changes and game arguments of the chosen options. `install` and `player`
     /// map option keys to choice values; the player's wins, empty means not chosen.
+    /// The choice in effect for one launch option: the player's, else the install's.
+    pub fn choice(
+        &self,
+        install: &BTreeMap<String, String>,
+        player: &BTreeMap<String, String>,
+        key: &str,
+    ) -> Option<String> {
+        let o = self.launch_options.iter().find(|o| o.key == key)?;
+        let v = player
+            .get(key)
+            .filter(|v| !v.is_empty())
+            .or_else(|| install.get(key).filter(|v| !v.is_empty()))?;
+        o.choices
+            .iter()
+            .find(|c| &c.value == v)
+            .map(|c| c.value.clone())
+    }
+
     pub fn resolve_options(
         &self,
         install: &BTreeMap<String, String>,

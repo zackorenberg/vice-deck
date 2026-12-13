@@ -143,7 +143,7 @@ pub const CHECKS: &[CheckInfo] = &[
     CheckInfo {
         id: "dlss5",
         title: "DLSS 5",
-        about: "When DLSS 5 is set up (Tools → DLSS 5): its files are there, and the card is an RTX 50.",
+        about: "When DLSS 5 is set up (Get-DLSS5.cmd): its files are in dlss5\\ beside the layer, and the model fits the card.",
         admin: false,
     },
     CheckInfo {
@@ -234,6 +234,13 @@ fn hidden(cmd: &mut Command) -> &mut Command {
 }
 
 /// One PowerShell call for everything Windows knows (about a second).
+/// The main graphics card's name, read once per launcher run.
+pub fn main_gpu_name() -> Option<String> {
+    static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| read_facts(None, &[]).main_gpu().map(|g| g.name.clone()))
+        .clone()
+}
+
 pub fn read_facts(exe: Option<&Path>, drives: &[String]) -> Facts {
     let mut cmd = Command::new("powershell.exe");
     cmd.args(["-NoProfile", "-NonInteractive", "-Command", FACTS_PS])
@@ -458,6 +465,8 @@ pub fn check_shader_replace(inst: &Install, root: &Root) -> Check {
 pub struct RtFile {
     pub name: String,
     pub sha256: String,
+    /// For files with no published hash: their size tells builds apart.
+    pub size: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -472,6 +481,11 @@ pub struct Component {
     pub purpose: String,
     pub files: Vec<RtFile>,
     pub check: Vec<String>,
+    /// Shown only once its folder exists (DLSS 5).
+    pub opt_in: bool,
+    /// Builds of one thing, of which one is enough (the DLSS 5 model).
+    pub variant_of: Option<String>,
+    pub gpu: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -494,6 +508,11 @@ pub fn script_for(id: &str) -> &'static str {
         "FSR" => "Get-FSR.cmd",
         "XeSS" => "Get-XeSS.cmd",
         "SDL3" => "Get-SDL3.cmd",
+        "DLSS5Runtime"
+        | "DLSS5ModelRTX50"
+        | "DLSS5ModelRTX20to40"
+        | "DLSS5Addon"
+        | "ReShadeAddon" => "Get-DLSS5.cmd",
         _ => "Get-All.cmd",
     }
 }
@@ -532,6 +551,7 @@ pub fn check_files(inst: &Install, root: &Root, rt: &Runtimes) -> Vec<FileResult
         .components
         .iter()
         .filter(|c| c.kinds.is_empty() || c.kinds.contains(&inst.kind))
+        .filter(|c| !c.opt_in || exe_dir.join(crate::dlss5::DIR).is_dir())
     {
         let set = c
             .install_field
@@ -552,14 +572,19 @@ pub fn check_files(inst: &Install, root: &Root, rt: &Runtimes) -> Vec<FileResult
                 missing.push(name.clone());
                 continue;
             }
-            let want = c
-                .files
-                .iter()
-                .find(|f| &f.name == name)
-                .map(|f| f.sha256.to_lowercase());
-            let have = crate::util::sha256_file(&p).ok().map(|h| h.to_lowercase());
-            if want.is_some() && have != want {
-                different.push(name.clone());
+            let f = c.files.iter().find(|f| &f.name == name);
+            if let Some(size) = f.and_then(|f| f.size) {
+                if fs::metadata(&p).map(|m| m.len()).ok() != Some(size) {
+                    different.push(name.clone());
+                    continue;
+                }
+            }
+            let want = f.map(|f| f.sha256.to_lowercase()).filter(|h| !h.is_empty());
+            if want.is_some() {
+                let have = crate::util::sha256_file(&p).ok().map(|h| h.to_lowercase());
+                if have != want {
+                    different.push(name.clone());
+                }
             }
         }
         let script = script_for(&c.id).to_string();
@@ -617,6 +642,43 @@ pub fn check_files(inst: &Install, root: &Root, rt: &Runtimes) -> Vec<FileResult
             script,
         });
     }
+    // Builds of one thing: show the one that's there, else the first.
+    let mut seen: Vec<String> = vec![];
+    let comps = &rt.components;
+    let variant = |id: &str| {
+        comps
+            .iter()
+            .find(|c| c.id == id)
+            .and_then(|c| c.variant_of.clone())
+    };
+    let keep: Vec<bool> = out
+        .iter()
+        .map(|r| match variant(&r.component) {
+            None => true,
+            Some(v) => {
+                if seen.contains(&v) {
+                    return false;
+                }
+                let group: Vec<&FileResult> = out
+                    .iter()
+                    .filter(|o| variant(&o.component).as_deref() == Some(v.as_str()))
+                    .collect();
+                let best = group
+                    .iter()
+                    .find(|o| o.status == Status::Ok)
+                    .or_else(|| group.iter().find(|o| o.missing.is_empty()))
+                    .unwrap_or(&group[0]);
+                if best.component == r.component {
+                    seen.push(v);
+                    true
+                } else {
+                    false
+                }
+            }
+        })
+        .collect();
+    let mut it = keep.into_iter();
+    out.retain(|_| it.next().unwrap_or(true));
     out
 }
 
@@ -941,36 +1003,68 @@ fn one(
         "dlss5" => {
             let title = "DLSS 5";
             let exe = exe?;
-            let st = crate::dlss5::status(&crate::mods::install_dir(exe))?;
-            if !st.missing.is_empty() {
+            let st = crate::dlss5::status(exe);
+            if !st.exists {
                 Check::new(
                     id,
                     title,
-                    Status::Bad,
+                    Status::Info,
+                    "Not set up (experimental). Get it with scripts\\Get-DLSS5.cmd, then turn on DLSS 5 in the launch options.",
+                )
+            } else if !st.ready {
+                Check::new(
+                    id,
+                    title,
+                    Status::Warn,
                     format!(
-                        "Set up in {}, but missing: {}. Set it up again in Tools → DLSS 5.",
+                        "{} is missing {}. Run scripts\\Get-DLSS5.cmd again; until then DLSS 5 can't be turned on.",
                         st.folder,
                         st.missing.join(", ")
                     ),
                 )
-            } else if !st.enabled {
-                Check::new(id, title, Status::Info, "Set up and turned off.")
             } else {
-                match facts.main_gpu() {
-                    Some(g) if !crate::dlss5::is_rtx50(&g.name) => Check::new(
+                let gpu = facts.main_gpu().map(|g| g.name.clone()).unwrap_or_default();
+                match (crate::dlss5::gpu_tier(&gpu), st.model.as_str()) {
+                    (None, _) => Check::new(
                         id,
                         title,
                         Status::Warn,
                         format!(
-                            "On, but {} isn't an RTX 50 card: DLSS 5 needs one, or a patched nvngx_dlssnr.dll.",
-                            g.name
+                            "{} has no DLSS 5: it needs an NVIDIA RTX card.",
+                            if gpu.is_empty() { "This PC" } else { &gpu }
                         ),
+                    ),
+                    (Some("RTX20-40"), "RTX50") => Check::new(
+                        id,
+                        title,
+                        Status::Bad,
+                        format!(
+                            "The model in {} is NVIDIA's RTX 50 build, which doesn't run on {gpu}. Get the RTX 20/30/40 build: Get-DLSS5.cmd \"<folder>\" RTX20-40.",
+                            st.folder
+                        ),
+                    ),
+                    (Some("RTX50"), "RTX20-40") => Check::new(
+                        id,
+                        title,
+                        Status::Info,
+                        format!(
+                            "Ready, with the patched RTX 20/30/40 model. NVIDIA's own build is the one made for {gpu}: Get-DLSS5.cmd \"<folder>\" RTX50."
+                        ),
+                    ),
+                    (_, "other") => Check::new(
+                        id,
+                        title,
+                        Status::Info,
+                        format!("Ready, with {}.", st.model_label),
                     ),
                     _ => Check::new(
                         id,
                         title,
                         Status::Ok,
-                        "Set up and on. Choose DLSS as the upscaler in the game's settings.",
+                        format!(
+                            "Ready in {} ({}). Turn it on in the launch options and choose DLSS as the upscaler in the game.",
+                            st.folder, st.model_label
+                        ),
                     ),
                 }
             }
@@ -1181,6 +1275,49 @@ mod tests {
     }
 
     #[test]
+    fn dlss5_rows_only_once_set_up_and_one_model() {
+        let t = tempfile::tempdir().unwrap();
+        let r = root(t.path());
+        let exe_dir = t.path().join("layer");
+        fs::create_dir_all(&exe_dir).unwrap();
+        let inst = Install {
+            kind: "vodka".into(),
+            exe: exe_dir.join("vodka.exe").display().to_string(),
+            ..Default::default()
+        };
+        let rt = runtimes();
+        let ids = |v: &[FileResult]| v.iter().map(|f| f.component.clone()).collect::<Vec<_>>();
+        assert!(
+            !ids(&check_files(&inst, &r, &rt))
+                .iter()
+                .any(|i| i.contains("DLSS5"))
+        );
+        fs::create_dir_all(exe_dir.join("dlss5")).unwrap();
+        let rows = ids(&check_files(&inst, &r, &rt));
+        assert!(
+            rows.contains(&"DLSS5Runtime".to_string())
+                && rows.contains(&"ReShadeAddon".to_string())
+        );
+        assert_eq!(
+            rows.iter().filter(|i| i.starts_with("DLSS5Model")).count(),
+            1
+        );
+        // A model of the RTX 20-40 build's size shows that build, not the RTX 50 one as missing.
+        let f = fs::File::create(exe_dir.join("dlss5").join("nvngx_dlssnr.dll")).unwrap();
+        f.set_len(165_830_144).unwrap();
+        let res = check_files(&inst, &r, &rt);
+        let m = res
+            .iter()
+            .find(|f| f.component.starts_with("DLSS5Model"))
+            .unwrap();
+        assert_eq!(
+            (m.component.as_str(), m.status),
+            ("DLSS5ModelRTX20to40", Status::Ok)
+        );
+        assert_eq!(m.script, "Get-DLSS5.cmd");
+    }
+
+    #[test]
     fn install_files() {
         let t = tempfile::tempdir().unwrap();
         let r = root(t.path());
@@ -1203,6 +1340,7 @@ mod tests {
                     files: vec![RtFile {
                         name: "D3D12Core.dll".into(),
                         sha256: crate::util::hex(&<sha2::Sha256 as sha2::Digest>::digest(b"right")),
+                        size: None,
                     }],
                     check: vec!["D3D12Core.dll".into()],
                     ..Default::default()

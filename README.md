@@ -364,6 +364,7 @@ component.
 | `Get-DLSS.cmd` | NVIDIA DLSS 310.9.16 and Ray Reconstruction | `dlss\` |
 | `Get-Streamline.cmd` | NVIDIA Streamline 2.14.16 (Frame Generation, Reflex) | `streamline\` |
 | `Get-MFG-Unlocker.cmd` | Universal MFG-Unlocker 1.7.3 | `mfg\` |
+| `Get-DLSS5.cmd` | DLSS 5 (experimental, never part of Get-All): DLSS 310.9.16, ReShade add-on build, RenoDX DLSS 5 add-on, the model for your card. See [DLSS 5](#dlss-5) | `dlss5\` |
 | `Get-FSR.cmd` | AMD FidelityFX SDK 2.4.0 | `fsr\` |
 | `Get-XeSS.cmd` | Intel XeSS SDK 3.0.2 (VODKA) | `xess\` |
 | `Get-SDL3.cmd` | SDL3 3.4.20 (controllers) | beside the exe |
@@ -405,31 +406,49 @@ VODKA loads every `.dll` and `.asi` from `LARP_MODS_DIR` when set, then from `mo
 
 ## DLSS 5
 
-Experimental. DLSS 5 neural rendering through ReShade and RenoDX's DLSS 5 add-on, since the
-game has no DLSS 5 of its own and NVIDIA offers no override. The launcher downloads none of the
-files; get them yourself:
+Experimental. DLSS 5 neural rendering through ReShade and RenoDX's DLSS 5 add-on, run on the
+layer's own DLSS calls (the sources follow
+[DLSS5oneclick](https://github.com/faisalkindi/DLSS5oneclick)). It lives in its own folder
+and is a switch: the normal `dlss\` and `streamline\` folders are never changed.
 
-1. `ReShade64.dll` from a ReShade build with **full add-on support**.
-2. RenoDX's DLSS 5 add-on (`.addon64`).
-3. `nvngx_dlssnr.dll`, the DLSS 5 model. It runs on RTX 50 cards; older cards need a patched one.
+**Get the files** with `scripts\Get-DLSS5.cmd "<folder of vodka.exe>"`. It finds your card and
+puts into `dlss5\` beside the exe:
 
-**Tools → DLSS 5…** (or **Set up…** beside DLSS 5 in the player dialog) asks for the three files
-and sets them up in the install's mods folder (every player) or the player's own folder:
+| File | Where from | Checked by |
+|---|---|---|
+| `dlss5\nvngx_dlss.dll`, `nvngx_dlssd.dll` | NVIDIA's DLSS repository, 310.9.16 | SHA-256 and NVIDIA signature |
+| `dlss5\nvngx_dlssnr.dll`, RTX 50 | NVIDIA's signed 310.9.16 model, mirrored by RankFTW/rhi-repo (`dlssnr-310.9.16-nvidia`) | SHA-256 of the zip and the file, NVIDIA signature |
+| `dlss5\nvngx_dlssnr.dll`, RTX 20/30/40 | ShortFuse's patched 310.8.SF-v2 model, rhi-repo (`dlssnr-310.8.SF-v2`) | SHA-256 of the zip, file size |
+| `dlss5\reshade\renodx-dlss5.addon64` | RenoDX DLSS 5 add-on 10.8.0, rhi-repo | SHA-256 of the zip, file size |
+| `dlss5\reshade\ReShade64.dll` | ReShade 6.8.0 with full add-on support, reshade.me | HTTPS only (reshade.me publishes no checksum) |
 
-- ReShade and the add-on go into the mods folder, which the layer loads at start.
-- `nvngx_dlssnr.dll` goes beside the layer's exe, not in the mods folder (which would load it
-  as a mod). A different one already there is moved to `_to_delete`.
-- `ReShade.ini` in the mods folder gets `[ADDON] LoadFromDllMain=1` and `AddonPath=.\`, so the
-  add-on hooks in before the game creates its DLSS feature. Other ReShade settings are kept.
-- `dlss5.json` records the files. **On** turns ReShade and the add-on on or off (`.disabled`),
-  and **Remove** moves them, the record and the model to `_to_delete` (the model stays while
-  the other folder still uses it).
+A second argument picks the model by hand: `Get-DLSS5.cmd "<folder>" RTX20-40`. With
+`get-runtimes.ps1 -Components DLSS5 -From <folder>`, files you already downloaded (the release
+zips, the ReShade setup exe or the files themselves) are used instead of downloading. **Tools →
+DLSS 5…** shows what's there, puts files you picked in the right place, copies DLSS from the
+install's normal DLSS folder, and moves the DLSS 5 folder to `_to_delete`.
 
-Each player has **DLSS 5: As set up / On / Off** in the player dialog; On and Off are applied
-to the mods folders at every Play. The **DLSS 5** PC check looks at the install's setup: files
-there, and an RTX 50 card. In the game, choose DLSS as the upscaler; ReShade's overlay opens
-with Home. Whether ReShade hooks in early enough under the layer is untested: if the game
-doesn't start, turn DLSS 5 off.
+**Turn it on** with the **DLSS 5** launch option: for every player in the install's options, or
+for one player in their ⋯ dialog (or in Tools → DLSS 5). Off changes nothing. On, at each Play:
+
+- `LARP_DLSS_PATH` points at `dlss5\`, so DLSS and the model come from there. Streamline
+  (frame generation, Reflex) still comes from `streamline\`.
+- VODKA loads ReShade from `dlss5\reshade\` through `LARP_MODS_DIR`; the install's `mods\`
+  folder still loads too. Where that variable is taken (the player's own mods folder) or the
+  layer has none (larp), ReShade and the add-on are copied into the mods folder the layer reads,
+  recorded in `dlss5-reshade.json` there, and turned off (`.disabled`) again on runs with DLSS 5
+  off. A different ReShade already there is moved to `_to_delete`, not overwritten.
+- `dlss5\reshade\ReShade.ini` gets `[ADDON] LoadFromDllMain=1` and `AddonPath=.\`, keeping
+  any other settings.
+- Play refuses to start while files are missing, or when the player's Mods is None, and says why.
+
+The **DLSS 5** PC check reports the folder: not set up, incomplete, or ready, and whether the
+model fits the card (the RTX 50 build does not run on RTX 20/30/40). In the game, choose DLSS as
+the upscaler; ReShade's overlay opens with Home. Whether the add-on catches the layer's DLSS
+calls is untested: if the game doesn't start or DLSS 5 doesn't show, turn it off.
+
+The model and the add-on are a leaked, closed-source build passed around by the community; the
+script pins exactly which files it accepts, but nobody can vouch for what's in them.
 
 ## Troubleshooting
 

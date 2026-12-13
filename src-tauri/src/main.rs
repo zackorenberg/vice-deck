@@ -813,7 +813,6 @@ fn update_player(st: S, player: Player) -> R<String> {
     cur.copy_to_save_manager = player.copy_to_save_manager;
     cur.options = player.options;
     cur.mods = player.mods;
-    cur.dlss5 = player.dlss5;
     e(model::save_player(&pr, &cur))?;
     if turned_on {
         // Bring the save manager's library up to date now, not only after the next session.
@@ -1692,89 +1691,106 @@ fn mods_remove(
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Dlss5View {
+    /// The layer loads mods (ReShade comes in that way).
     supported: bool,
-    player_folders: bool,
     install_name: String,
-    install_dir: String,
-    player_dir: String,
     exe_dir: String,
-    install: Option<dlss5::Status>,
-    player: Option<dlss5::Status>,
-    /// The player's choice: "" as set up, "on", "off".
-    choice: String,
+    /// The folder normal DLSS comes from (copied into dlss5\ when it has none).
+    dlss_dir: String,
+    status: dlss5::Status,
+    /// DLSS 5 for this player: "on", "off" or "" (not chosen: off).
+    on_for_player: String,
+    install_choice: String,
+    gpu_tier: String,
+}
+
+fn dlss5_parts(
+    st: &AppState,
+    player_id: &str,
+) -> Result<(Player, store::Install, kinds::Kind, PathBuf)> {
+    let (player, inst, kind) = launch_parts(st, Some(player_id.to_string()), None)?;
+    let exe = st.root.resolve(&inst.exe);
+    Ok((player, inst, kind, exe))
 }
 
 #[tauri::command]
-fn dlss5_view(st: S, player_id: String) -> R<Dlss5View> {
-    let (idir, pdir, inst, support, player) = e(mods_dirs(&st, &player_id, None))?;
+async fn dlss5_view(st: S<'_>, player_id: String) -> R<Dlss5View> {
+    let (player, inst, kind, exe) = e(dlss5_parts(&st, &player_id))?;
+    let exe_dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let dlss_dir = if inst.dlss_path.trim().is_empty() {
+        exe_dir.join("dlss")
+    } else {
+        st.root.resolve(&inst.dlss_path)
+    };
+    let gpu = tauri::async_runtime::spawn_blocking(|| setup::main_gpu_name())
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     Ok(Dlss5View {
-        supported: support.is_some(),
-        player_folders: support.as_ref().is_some_and(|m| m.dir_env.is_some()),
+        supported: kind.mods.is_some(),
         install_name: inst.name.clone(),
-        exe_dir: idir
-            .parent()
-            .unwrap_or(Path::new("."))
-            .display()
-            .to_string(),
-        install: dlss5::status(&idir),
-        player: dlss5::status(&pdir),
-        install_dir: idir.display().to_string(),
-        player_dir: pdir.display().to_string(),
-        choice: player.dlss5,
+        exe_dir: exe_dir.display().to_string(),
+        dlss_dir: dlss_dir.display().to_string(),
+        status: dlss5::status(&exe),
+        on_for_player: kind
+            .choice(&inst.options, &player.options, "dlss5")
+            .unwrap_or_default(),
+        install_choice: inst.options.get("dlss5").cloned().unwrap_or_default(),
+        gpu_tier: dlss5::gpu_tier(&gpu).unwrap_or("").to_string(),
     })
 }
 
 #[tauri::command]
-fn dlss5_setup(
-    st: S,
-    scope: String,
-    player_id: String,
-    reshade: String,
-    addon: String,
-    model: String,
-) -> R<String> {
-    let dir = e(mods_target(&st, &scope, &player_id, None))?;
-    let (idir, ..) = e(mods_dirs(&st, &player_id, None))?;
-    let exe_dir = idir.parent().unwrap_or(Path::new(".")).to_path_buf();
-    let s = e(dlss5::set_up(
-        &dir,
-        &exe_dir,
-        Path::new(&reshade),
-        Path::new(&addon),
-        Path::new(&model),
+fn dlss5_add_files(st: S, player_id: String, files: Vec<String>) -> R<String> {
+    e(assert_quiet(&st))?;
+    let (.., exe) = e(dlss5_parts(&st, &player_id))?;
+    let files: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
+    let done = e(dlss5::add_files(
+        &exe,
+        &files,
         &st.root.root.join("_to_delete"),
     ))?;
     log(
         &st.root,
-        &format!(
-            "DLSS 5 set up in {} ({}, {}, {})",
-            dir.display(),
-            s.reshade,
-            s.addon,
-            s.model
-        ),
+        &format!("DLSS 5 files added: {}", done.join(", ")),
     );
-    Ok(format!("DLSS 5 set up in {}.", dir.display()))
-}
-
-#[tauri::command]
-fn dlss5_set(st: S, scope: String, player_id: String, on: bool) -> R<()> {
-    let dir = e(mods_target(&st, &scope, &player_id, None))?;
-    e(dlss5::set_enabled(&dir, on))
-}
-
-#[tauri::command]
-fn dlss5_remove(st: S, scope: String, player_id: String) -> R<String> {
-    let dir = e(mods_target(&st, &scope, &player_id, None))?;
-    let (idir, pdir, ..) = e(mods_dirs(&st, &player_id, None))?;
-    // The model beside the exe stays while the other folder still uses it.
-    let other = if dir == idir { pdir } else { idir };
-    let keep = dlss5::load(&other).is_some();
-    let moved = e(dlss5::remove(&dir, &st.root.root.join("_to_delete"), keep))?;
     Ok(format!(
-        "DLSS 5 removed: {} file{} moved to _to_delete.",
-        moved.len(),
-        if moved.len() == 1 { "" } else { "s" }
+        "{} file{} put in {}.",
+        done.len(),
+        if done.len() == 1 { "" } else { "s" },
+        dlss5::folder(&exe).display()
+    ))
+}
+
+#[tauri::command]
+fn dlss5_copy_dlss(st: S, player_id: String) -> R<String> {
+    e(assert_quiet(&st))?;
+    let (_, inst, _, exe) = e(dlss5_parts(&st, &player_id))?;
+    let from = if inst.dlss_path.trim().is_empty() {
+        exe.parent().unwrap_or(Path::new(".")).join("dlss")
+    } else {
+        st.root.resolve(&inst.dlss_path)
+    };
+    let done = e(dlss5::copy_dlss(&exe, &from))?;
+    Ok(if done.is_empty() {
+        format!(
+            "Nothing to copy: {} has no DLSS the DLSS 5 folder is missing.",
+            from.display()
+        )
+    } else {
+        format!("Copied {} from {}.", done.join(", "), from.display())
+    })
+}
+
+#[tauri::command]
+fn dlss5_remove(st: S, player_id: String) -> R<String> {
+    e(assert_quiet(&st))?;
+    let (.., exe) = e(dlss5_parts(&st, &player_id))?;
+    let moved = e(dlss5::remove(&exe, &st.root.root.join("_to_delete")))?;
+    Ok(format!(
+        "The DLSS 5 folder was moved to {}.",
+        moved.display()
     ))
 }
 
@@ -1890,8 +1906,8 @@ fn main() {
             mods_remove,
             mods_add_reshade,
             dlss5_view,
-            dlss5_setup,
-            dlss5_set,
+            dlss5_add_files,
+            dlss5_copy_dlss,
             dlss5_remove,
             set_sync,
             sync_status,

@@ -287,31 +287,32 @@ pub fn option_env(
     (env, args)
 }
 
-/// The player's DLSS 5 choice, applied to the mods folders the layer will read.
-fn apply_dlss5(root: &Root, exe: &Path, player: &Player, player_mods: &Path) {
-    let on = match player.dlss5.as_str() {
-        "on" => true,
-        "off" => false,
-        _ => return,
-    };
-    let mut dirs = vec![crate::mods::install_dir(exe)];
-    if player.mods == "player" {
-        dirs.push(player_mods.to_path_buf());
-    }
-    for d in dirs {
-        if crate::dlss5::load(&d).is_some() {
-            if let Err(x) = crate::dlss5::set_enabled(&d, on) {
-                crate::log(
-                    root,
-                    &format!(
-                        "DLSS 5 {} in {}: {x:#}",
-                        if on { "on" } else { "off" },
-                        d.display()
-                    ),
-                );
-            }
+/// DLSS 5 for this run: with the `dlss5` launch option on, the environment that points the layer
+/// at `dlss5\` (and ReShade copied where it can't be pointed); off, earlier copies turned off.
+fn dlss5_for_run(
+    root: &Root,
+    exe: &Path,
+    kind: &Kind,
+    inst: &Install,
+    player: &Player,
+    player_mods: &Path,
+) -> Result<Vec<(String, String)>> {
+    let on = kind
+        .choice(&inst.options, &player.options, "dlss5")
+        .as_deref()
+        == Some("on");
+    let folders = vec![crate::mods::install_dir(exe), player_mods.to_path_buf()];
+    let bin = root.root.join("_to_delete");
+    if !on {
+        if let Err(x) = crate::dlss5::sync_copies(exe, None, &folders, &bin) {
+            crate::log(root, &format!("DLSS 5 off: {x:#}"));
         }
+        return Ok(vec![]);
     }
+    let plan = crate::dlss5::plan(exe, kind.mods.as_ref(), &player.mods, player_mods)?;
+    crate::dlss5::sync_copies(exe, plan.copy_to.as_deref(), &folders, &bin)?;
+    crate::log(root, &format!("DLSS 5 on: {:?}", plan.env));
+    Ok(plan.env)
 }
 
 /// Add game arguments after the `--` that separates them from the layer's.
@@ -402,7 +403,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         if l.player.mods == "player" {
             fs::create_dir_all(pp.mods())?;
         }
-        apply_dlss5(&root, &exe, &l.player, &pp.mods());
+        let dlss5_env = dlss5_for_run(&root, &exe, &l.kind, &l.install, &l.player, &pp.mods())?;
         let (opt_env, game_args) = option_env(&l.kind, &l.install, &l.player, &pp.mods());
         let exe_dir = exe.parent().unwrap_or(Path::new(".")).display().to_string();
         for (k, v) in opt_env {
@@ -411,6 +412,10 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             if let Some(v) = v {
                 env.push((k, v));
             }
+        }
+        for (k, v) in dlss5_env {
+            env.retain(|(ek, _)| !ek.eq_ignore_ascii_case(&k));
+            env.push((k, v));
         }
         args = with_game_args(args, &game_args);
     }
@@ -1241,7 +1246,7 @@ mod tests {
     }
 
     #[test]
-    fn dlss5_choice_applies_at_play() {
+    fn dlss5_option_points_the_layer_at_its_folder() {
         let t = tempfile::tempdir().unwrap();
         let root = Root {
             exe_dir: t.path().into(),
@@ -1249,39 +1254,49 @@ mod tests {
             portable: true,
         };
         let exe = t.path().join("vodka.exe");
-        let mods_dir = crate::mods::install_dir(&exe);
+        let kinds: crate::kinds::Kinds =
+            serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap();
+        let kind = kinds.kinds["vodka"].clone();
+        let mut inst = Install::default();
+        let mut p = Player::default();
+        let pm = t.path().join("pm");
+        assert!(
+            dlss5_for_run(&root, &exe, &kind, &inst, &p, &pm)
+                .unwrap()
+                .is_empty()
+        );
+        inst.options.insert("dlss5".into(), "on".into());
+        assert!(
+            dlss5_for_run(&root, &exe, &kind, &inst, &p, &pm).is_err(),
+            "not set up"
+        );
         let src = t.path().join("src");
         fs::create_dir_all(&src).unwrap();
-        for (n, b) in [
-            ("ReShade64.dll", "r"),
-            ("x.addon64", "a"),
-            ("nvngx_dlssnr.dll", "m"),
-        ] {
-            fs::write(src.join(n), b).unwrap();
-        }
-        crate::dlss5::set_up(
-            &mods_dir,
-            t.path(),
-            &src.join("ReShade64.dll"),
-            &src.join("x.addon64"),
-            &src.join("nvngx_dlssnr.dll"),
-            &t.path().join("_to_delete"),
-        )
-        .unwrap();
-        let mut p = Player {
-            dlss5: "off".into(),
-            ..Default::default()
-        };
-        apply_dlss5(&root, &exe, &p, Path::new("none"));
-        assert!(!crate::dlss5::status(&mods_dir).unwrap().enabled);
-        p.dlss5 = String::new();
-        apply_dlss5(&root, &exe, &p, Path::new("none"));
+        let files: Vec<PathBuf> = [
+            "nvngx_dlss.dll",
+            "nvngx_dlssnr.dll",
+            "ReShade64.dll",
+            "renodx-dlss5.addon64",
+        ]
+        .iter()
+        .map(|n| {
+            fs::write(src.join(n), n).unwrap();
+            src.join(n)
+        })
+        .collect();
+        crate::dlss5::add_files(&exe, &files, &t.path().join("_to_delete")).unwrap();
+        let env = dlss5_for_run(&root, &exe, &kind, &inst, &p, &pm).unwrap();
+        assert!(env.contains(&(
+            "LARP_DLSS_PATH".into(),
+            t.path().join("dlss5").display().to_string()
+        )));
+        assert!(env.iter().any(|(k, _)| k == "LARP_MODS_DIR"));
+        // The player turns it off for themselves.
+        p.options.insert("dlss5".into(), "off".into());
         assert!(
-            !crate::dlss5::status(&mods_dir).unwrap().enabled,
-            "\"as set up\" leaves it"
+            dlss5_for_run(&root, &exe, &kind, &inst, &p, &pm)
+                .unwrap()
+                .is_empty()
         );
-        p.dlss5 = "on".into();
-        apply_dlss5(&root, &exe, &p, Path::new("none"));
-        assert!(crate::dlss5::status(&mods_dir).unwrap().enabled);
     }
 }

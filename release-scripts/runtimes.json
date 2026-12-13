@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "_note": "Runtime files the layers load, with the publisher's download and the SHA-256 of each file. Read by the launcher's file check and by get-runtimes.ps1. Versions match VODKA v0.7.0's own downloader.",
   "components": [
     {
@@ -287,6 +287,144 @@
       "check": [
         "SDL3.dll"
       ]
+    },
+    {
+      "id": "DLSS5Runtime",
+      "label": "NVIDIA DLSS 310.9.16 for DLSS 5",
+      "folder": "dlss5",
+      "required": false,
+      "optIn": true,
+      "kinds": [
+        "larp",
+        "vodka"
+      ],
+      "purpose": "DLSS and Ray Reconstruction in the DLSS 5 folder, which the layer uses instead of the normal DLSS folder while DLSS 5 is on.",
+      "signer": "NVIDIA Corporation",
+      "base": "https://github.com/NVIDIA/DLSS/raw/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/rel",
+      "files": [
+        {
+          "name": "nvngx_dlss.dll",
+          "sha256": "D00B5B0AB29C3CA101B70C3A5ECB3A01B7EF33766A3383A28A18623083E6123E"
+        },
+        {
+          "name": "nvngx_dlssd.dll",
+          "sha256": "B49435AE346F227FEAFE7BBE937D88277EA0EE7323975EC06488F377FDB46CEE"
+        }
+      ],
+      "check": [
+        "nvngx_dlss.dll",
+        "nvngx_dlssd.dll"
+      ]
+    },
+    {
+      "id": "DLSS5ModelRTX50",
+      "label": "DLSS 5 model 310.9.16, NVIDIA's signed build (RTX 50)",
+      "folder": "dlss5",
+      "required": false,
+      "optIn": true,
+      "variantOf": "DLSS5Model",
+      "gpu": "RTX50",
+      "kinds": [
+        "larp",
+        "vodka"
+      ],
+      "purpose": "The DLSS 5 neural-rendering model for RTX 50 cards (not published by NVIDIA on its own; mirrored by RankFTW/rhi-repo).",
+      "signer": "NVIDIA Corporation",
+      "archive": "https://github.com/RankFTW/rhi-repo/releases/download/dlssnr-310.9.16-nvidia/nvngx_dlssnr_310.9.16-nvidia.zip",
+      "archiveSha256": "5277355F0578D36F2A25413D8C7FF4C6F9966CEA5BAD714305F23B20173E09F6",
+      "files": [
+        {
+          "name": "nvngx_dlssnr.dll",
+          "sha256": "2BC19BC09A7B89DD44F73E2AC0108FCC586E2154BDD0830F242F4F040E28789F",
+          "size": 266424944
+        }
+      ],
+      "check": [
+        "nvngx_dlssnr.dll"
+      ]
+    },
+    {
+      "id": "DLSS5ModelRTX20to40",
+      "label": "DLSS 5 model 310.8.SF-v2, ShortFuse's patched build (RTX 20/30/40)",
+      "folder": "dlss5",
+      "required": false,
+      "optIn": true,
+      "variantOf": "DLSS5Model",
+      "gpu": "RTX20-40",
+      "kinds": [
+        "larp",
+        "vodka"
+      ],
+      "purpose": "The DLSS 5 model patched to run on RTX 20/30/40 cards (RTX 40 moderate cost, RTX 20/30 heavy). Community build, not signed by NVIDIA; the download is checked by SHA-256.",
+      "archive": "https://github.com/RankFTW/rhi-repo/releases/download/dlssnr-310.8.SF-v2/nvngx_dlssnr_310.8.SF-v2.zip",
+      "archiveSha256": "1DA35941894994EB087E017577829E492454E9BAE3A6A9397027069CEB74955C",
+      "files": [
+        {
+          "name": "nvngx_dlssnr.dll",
+          "size": 165830144
+        }
+      ],
+      "check": [
+        "nvngx_dlssnr.dll"
+      ]
+    },
+    {
+      "id": "DLSS5Addon",
+      "label": "RenoDX DLSS 5 add-on 10.8.0",
+      "folder": "dlss5\\reshade",
+      "required": false,
+      "optIn": true,
+      "kinds": [
+        "larp",
+        "vodka"
+      ],
+      "purpose": "The ReShade add-on that runs DLSS 5 on the layer's DLSS calls (closed source, community distributed through RankFTW/rhi-repo; the download is checked by SHA-256).",
+      "archive": "https://github.com/RankFTW/rhi-repo/releases/download/renodx-dlss5-10.8.0/renodx-dlss5_10.8.0.zip",
+      "archiveSha256": "FABA7814FA90B6B21786C98A45732DBE80F01FA36745C46324472E14AC0F440D",
+      "files": [
+        {
+          "name": "renodx-dlss5.addon64",
+          "size": 7991808
+        }
+      ],
+      "check": [
+        "renodx-dlss5.addon64"
+      ]
+    },
+    {
+      "id": "ReShadeAddon",
+      "label": "ReShade 6.8.0 with full add-on support",
+      "folder": "dlss5\\reshade",
+      "required": false,
+      "optIn": true,
+      "kinds": [
+        "larp",
+        "vodka"
+      ],
+      "purpose": "ReShade, which loads the DLSS 5 add-on. reshade.me publishes no checksum, so this download is only as trusted as its HTTPS connection.",
+      "archive": "https://reshade.me/downloads/ReShade_Setup_6.8.0_Addon.exe",
+      "archiveKind": "appendedZip",
+      "files": [
+        {
+          "name": "ReShade64.dll"
+        }
+      ],
+      "check": [
+        "ReShade64.dll"
+      ]
     }
-  ]
+  ],
+  "groups": {
+    "DLSS5": {
+      "components": [
+        "DLSS5Runtime",
+        "ReShadeAddon",
+        "DLSS5Addon"
+      ],
+      "byGpu": {
+        "RTX50": "DLSS5ModelRTX50",
+        "RTX20-40": "DLSS5ModelRTX20to40"
+      }
+    }
+  }
 }
