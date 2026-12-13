@@ -113,3 +113,8 @@ h4 { margin: 12px 0 4px; }
 .panel.play details.more-opts { margin: 6px 0; }
 .panel.play details.more-opts summary { cursor: pointer; opacity: .85; }
 .b.small { padding: 3px 8px; font-size: 12px; }
+
+.getting-started .step { padding: 4px 0; }
+.getting-started .step .n { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(127,127,127,.25); font-size: 12px; }
+.getting-started .step.done { opacity: .6; }
+.getting-started .step.done .n { background: rgba(80,180,120,.35); }

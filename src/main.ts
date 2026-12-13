@@ -184,9 +184,11 @@ function viewPlayers(m: HTMLElement) {
         btn("⋯", () => editPlayer(p), "b more", { title: "Edit player" }))));
   }
   cards.append(h("div", { class: "card add", title: "New player", onclick: () => newPlayer() }, "+"));
+  const steps = gettingStarted();
+  if (steps) m.append(steps);
   m.append(cards);
   if (!cur) {
-    m.append(h("p", { class: "muted" }, S.players.length ? "Pick a player." : "Make a player with +, then import saves under Paths & import."));
+    m.append(h("p", { class: "muted" }, S.players.length ? "Pick a player." : "Make a player with +, then import saves under Options & paths."));
     return;
   }
   const p = cur.player;
@@ -270,6 +272,24 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
     more,
     cur.sync ? syncPanel(cur) : null,
     p.lastSummary ? h("p", { class: "small" }, `Last run: ${p.lastSummary}`) : null);
+}
+
+/** The first steps, shown on Play until each is done. */
+function gettingStarted(): HTMLElement | null {
+  const go = (v: View) => () => { view = v; render(); };
+  const steps: [boolean, string, string, () => unknown][] = [
+    [S.gameExeFound, "Choose the game folder", "Options & paths", go("paths")],
+    [S.config.installs.length > 0, "Add a layer install (VODKA or larp)", "Installs", go("installs")],
+    [S.players.length > 0, "Make a player for your playthrough", "New player", () => newPlayer()],
+    [S.players.some((c) => c.saves > 0), "Bring in saves you already have (optional)", "Options & paths", go("paths")],
+  ];
+  if (steps.slice(0, 3).every(([done]) => done)) return null;
+  return h("div", { class: "panel getting-started", id: "getting-started" },
+    h("h3", { style: "margin:0 0 6px" }, "Getting started"),
+    h("p", { class: "muted small" }, "Then select the player and press Play. After a driver update, press Preload once per install first."),
+    ...steps.map(([done, label, button, act], i) => h("div", { class: `row step ${done ? "done" : ""}` },
+      h("span", { class: "n" }, done ? "✓" : String(i + 1)), h("span", {}, label), h("span", { class: "spacer" }),
+      done ? null : btn(button, act, i === steps.findIndex(([d]) => !d) ? "b primary" : "b"))));
 }
 
 function newPlayer() {

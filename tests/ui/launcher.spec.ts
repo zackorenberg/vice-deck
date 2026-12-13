@@ -365,3 +365,14 @@ test("mods: VISE has its own switch, and what changes loading is said", async ({
   expect((await calls(page, "mods_set_vise")).at(-1)!.args.on).toBe(false);
   await expect(page.locator("#mods-vise")).toContainText("Off");
 });
+
+test("getting started shows only until the game folder, an install and a player are set", async ({ page }) => {
+  await expect(page.locator("#getting-started")).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke("fake_set", { gameExeFound: false }));
+  await nav(page, "Tools");
+  await nav(page, "Play");
+  const g = page.locator("#getting-started");
+  await expect(g).toContainText("Choose the game folder");
+  await g.getByRole("button", { name: "Options & paths" }).first().click();
+  await expect(page.locator("main")).toHaveAttribute("data-view", "paths");
+});

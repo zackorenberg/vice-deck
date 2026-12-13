@@ -98,6 +98,7 @@ export function fakeState() {
         }
         case "update_player": Object.assign(player, a.player); state.players[0].player = { ...player }; return "";
         case "select_player": return null;
+        case "fake_set": Object.assign(state, a); return null;
         case "set_sync": state.config.syncFolder = a.folder as string; state.config.machineName = a.machineName as string; return null;
         case "sync_share": player.syncId = `${player.id}-abc123`; state.players[0].player = { ...player }; return null;
         case "sync_remote_players": return player.syncId ? [{ syncId: player.syncId, name: player.name, createdBy: "PC", latest: null, lockedBy: "" }] : [];
