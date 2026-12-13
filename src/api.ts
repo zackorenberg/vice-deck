@@ -3,30 +3,62 @@ import { invoke } from "@tauri-apps/api/core";
 export type Install = {
   id: string; name: string; kind: string; exe: string; cacheDir: string; shaderReplace: string;
   dlssPath: string; streamlineDir: string; sdlPath: string; console: string; extraEnv: string[];
+  /** Launch option key → choice value; missing or "" = the layer's default. */
+  options: Record<string, string>;
 };
+export type Detected = { install: Install; found: string[]; check: string[]; gameDir: string | null; layout: string; known: boolean };
 export type Config = {
   installs: Install[]; defaultInstall: string; gameDir: string; gameExeName: string; playersRoot: string;
   backupKeep: number; currentPlayer: string; defaultProfile: string; saveManagerDir: string; theme: string;
+  syncFolder: string; machineName: string;
+  showFps: boolean; minimizeWhilePlaying: boolean; checksBeforePlay: Record<string, boolean>; findInstallsWider: boolean;
 };
+export type OptionChoice = { value: string; label: string; env: string | null; gameArgs: string[] };
+export type LaunchOption = { key: string; label: string; about: string; env: string | null; choices: OptionChoice[] };
+export type Kind = { label: string; translate: string[] | null; prepareModes: Record<string, string[]>; launchOptions: LaunchOption[]; mods: { dirEnv: string | null; offEnv: string | null } | null };
+export type Status = "ok" | "warn" | "bad" | "info";
+export type Check = { id: string; title: string; status: Status; detail: string; fix: string | null; admin: boolean; reboot: boolean };
+export type CheckInfo = { id: string; title: string; about: string; admin: boolean };
+export type FileResult = { component: string; label: string; purpose: string; folder: string; required: boolean; status: Status; detail: string; missing: string[]; different: string[]; script: string };
+export type InstallFiles = { installName: string; files: FileResult[]; game: Check; shaders: Check | null; scriptsDir: string };
+export type ModFile = { name: string; enabled: boolean; bytes: number; kind: string; loadedByLayer: boolean };
+export type ModsView = { supported: boolean; playerFolders: boolean; installName: string; installDir: string; installFiles: ModFile[]; playerDir: string; playerFiles: ModFile[]; mode: string; alsoLoaded: string[]; notes: string[]; vise: string };
 export type Player = {
   id: string; name: string; color: string; profile: string; overrides: Record<string, string>; install: string;
   console: string; locked: boolean; created: string; lastPlayed: string; lastSummary: string;
-  pinnedBackups: string[]; notes: Record<string, string>; pinnedSaves: string[];
+  pinnedBackups: string[]; notes: Record<string, string>; pinnedSaves: string[]; syncId: string; copyToSaveManager: boolean;
+  /** Keep larp's own save folder (%LOCALAPPDATA%\larp\data) in step with this player. */
+  syncLarpFolder: boolean;
+  /** Launch option key → choice value; "" = the install's. */
+  options: Record<string, string>;
+  /** "" the install's mods, "player" this player's own folder too, "off" none. */
+  mods: string;
 };
-export type PlayerCard = { player: Player; percent: number | null; mission: string | null; chapter: string | null; saves: number; dataDir: string };
+export type Dlss5File = { name: string; path: string; present: boolean; required: boolean; about: string };
+export type Dlss5Status = { folder: string; exists: boolean; ready: boolean; files: Dlss5File[]; missing: string[]; model: string; modelLabel: string };
+/** onForPlayer: the dlss5 launch option in effect for the player ("on", "off", or "" = off). */
+export type Dlss5View = { supported: boolean; installName: string; exeDir: string; dlssDir: string; status: Dlss5Status; onForPlayer: string; installChoice: string; gpuTier: string };
+export type PlayerCard = { player: Player; percent: number | null; mission: string | null; chapter: string | null; saves: number; dataDir: string; sync: SyncStatus | null };
+export type SlotSum = { name: string; hash: string; title: string | null; percent: number | null; saved: string | null };
+export type Side = { id: string; machine: string; thisPc: boolean; created: string; slots: SlotSum[]; furthest: number | null; suggested: boolean };
+export type SyncStatus = { state: string; detail: string; lockMachine: string; lockSince: string; sides: Side[]; canPlay: boolean };
+export type Manifest = { id: string; parents: string[]; machine: string; created: string; sessionStart: string; sessionEnd: string; kind: string; slots: SlotSum[]; furthest: number | null; summary: string };
+export type HistoryItem = { manifest: Manifest; thisPc: boolean; isBase: boolean; tip: boolean };
+export type RemoteView = { syncId: string; name: string; createdBy: string; latest: Manifest | null; lockedBy: string | null };
+export type Prepared = { ready: boolean; status: SyncStatus; notes: string[] };
 export type Profile = { version: number; id: string; name: string; values: Record<string, string> };
-export type InstallView = { install: Install; problems: string[]; sharesCacheWith: string[]; hasSchema: boolean };
+export type InstallView = { install: Install; problems: string[]; warnings: string[]; sharesCacheWith: string[]; hasSchema: boolean; dlss5: string };
 export type RunInfo = { pid: number; mode: string; installId: string; installName: string; playerId: string; started: string; log: string; command: string };
 export type AppView = {
-  root: string; exeDir: string; portable: boolean; config: Config; players: PlayerCard[]; profiles: Profile[];
-  installs: InstallView[]; kinds: string[]; running: RunInfo | null; runningLayers: string[]; gameExeFound: boolean;
+  version: string; root: string; exeDir: string; portable: boolean; config: Config; players: PlayerCard[]; profiles: Profile[];
+  installs: InstallView[]; kinds: string[]; kindDefs: Record<string, Kind>; running: RunInfo | null; runningLayers: string[]; gameExeFound: boolean;
 };
 export type KeyInfo = { key: string; section: string; label: string; description: string; values: string[]; valuesText: string; takesEffect: string; env: string | null; templateValue: string };
 export type Schema = { installId: string; exeSha256: string; source: string; sections: string[]; keys: KeyInfo[] };
 export type Change = { key: string; before: string | null; after: string | null };
 export type ErrorEntry = { id: string; codes: (number | string)[]; logPatterns: string[]; title: string; causes: string[]; steps: string[]; actions: string[]; source: string };
-export type RunEnded = { mode: string; playerId: string; code: number | null; elapsedSecs: number; summary: string; backup: string | null; archived: number; settingsChanges: Change[]; errors: ErrorEntry[]; log: string };
-export type Progress = { left: number | null; done: number | null; total: number | null; queued: number | null; complete: boolean; elapsedSecs: number; rate: number | null; etaSecs: number | null };
+export type RunEnded = { mode: string; playerId: string; code: number | null; elapsedSecs: number; summary: string; backup: string | null; archived: number; settingsChanges: Change[]; errors: ErrorEntry[]; log: string; crash: string | null; shaderSummary: string | null; notes: string[] };
+export type Progress = { left: number | null; done: number | null; total: number | null; queued: number | null; complete: boolean; elapsedSecs: number; rate: number | null; etaSecs: number | null; fps: number | null; frameMs: number | null };
 export type SaveInfo = { slot: string; title: string | null; mission: string | null; autosave: boolean | null; percent: number | null; saved: string; archived: string; hash: string; display?: string; install?: string };
 export type ArchiveItem = { entry: { id: string; dir: string; info: SaveInfo }; group: string; order: number; matched: boolean; autosave: boolean; inSlot: string | null; note: string; pinned: boolean };
 export type Slot = { name: string; slot: number; containerDir: string; version: number; info: { title: string; percent: number | null; saved: string | null } | null; hash: string };
@@ -38,9 +70,9 @@ export const api = {
   saveInstall: (install: Install, makeDefault: boolean) => invoke<Install>("save_install", { install, makeDefault }),
   removeInstall: (id: string) => invoke<void>("remove_install", { id }),
   setDefaultInstall: (id: string) => invoke<void>("set_default_install", { id }),
-  findInstalls: (folder?: string) => invoke<Install[]>("find_installs", { folder }),
+  findInstalls: (folder?: string, wider?: boolean) => invoke<Detected[]>("find_installs", { folder, wider }),
   createPlayer: (name: string) => invoke<Player>("create_player", { name }),
-  updatePlayer: (player: Player) => invoke<void>("update_player", { player }),
+  updatePlayer: (player: Player) => invoke<string>("update_player", { player }),
   selectPlayer: (id: string) => invoke<void>("select_player", { id }),
   deletePlayer: (id: string, confirmName: string) => invoke<string>("delete_player", { id, confirmName }),
   saveProfile: (profile: Profile, makeDefault: boolean) => invoke<Profile>("save_profile", { profile, makeDefault }),
@@ -66,4 +98,30 @@ export const api = {
   defaultSavesFolder: () => invoke<string>("default_saves_folder"),
   open: (path: string) => invoke<void>("open_path", { path }),
   logTail: (path: string, lines: number) => invoke<string>("read_log_tail", { path, lines }),
+  setSync: (folder: string, machineName: string) => invoke<void>("set_sync", { folder, machineName }),
+  syncStatus: (playerId: string) => invoke<SyncStatus>("sync_status", { playerId }),
+  syncPrepare: (playerId: string) => invoke<Prepared>("sync_prepare", { playerId }),
+  syncNow: (playerId: string) => invoke<string>("sync_now", { playerId }),
+  syncResolve: (playerId: string, keepId: string) => invoke<string>("sync_resolve", { playerId, keepId }),
+  syncForceUnlock: (playerId: string, confirmName: string) => invoke<string>("sync_force_unlock", { playerId, confirmName }),
+  modsSetVise: (playerId: string, on: boolean) => invoke<void>("mods_set_vise", { playerId, on }),
+  syncShare: (playerId: string) => invoke<void>("sync_share", { playerId }),
+  syncRemote: () => invoke<RemoteView[]>("sync_remote_players"),
+  syncJoin: (syncId: string, playerId?: string) => invoke<string>("sync_join", { syncId, playerId }),
+  syncStop: (playerId: string) => invoke<void>("sync_stop", { playerId }),
+  syncHistory: (playerId: string) => invoke<HistoryItem[]>("sync_history", { playerId }),
+  saveLauncherOptions: (a: { showFps: boolean; minimizeWhilePlaying: boolean; checksBeforePlay: Record<string, boolean> }) => invoke<void>("save_launcher_options", a),
+  checkList: () => invoke<CheckInfo[]>("pc_check_list"),
+  checks: (ids: string[], installId?: string, beforePlay?: boolean) => invoke<Check[]>("pc_checks", { ids, installId, beforePlay }),
+  fix: (id: string, installId?: string) => invoke<string>("pc_fix", { id, installId }),
+  installFiles: (installId?: string) => invoke<InstallFiles>("install_files", { installId }),
+  mods: (playerId: string, installId?: string) => invoke<ModsView>("mods_view", { playerId, installId }),
+  modSetEnabled: (scope: string, playerId: string, name: string, on: boolean) => invoke<void>("mods_set_enabled", { scope, playerId, name, on }),
+  modsAdd: (scope: string, playerId: string, files: string[]) => invoke<string[]>("mods_add", { scope, playerId, files }),
+  modRemove: (scope: string, playerId: string, name: string) => invoke<string>("mods_remove", { scope, playerId, name }),
+  dlss5: (playerId: string) => invoke<Dlss5View>("dlss5_view", { playerId }),
+  dlss5AddFiles: (playerId: string, files: string[]) => invoke<string>("dlss5_add_files", { playerId, files }),
+  dlss5CopyDlss: (playerId: string) => invoke<string>("dlss5_copy_dlss", { playerId }),
+  dlss5Remove: (playerId: string) => invoke<string>("dlss5_remove", { playerId }),
+  modsAddReshade: (scope: string, playerId: string, dll: string, addons: string[]) => invoke<string[]>("mods_add_reshade", { scope, playerId, dll, addons }),
 };

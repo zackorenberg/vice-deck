@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -55,6 +55,9 @@ pub struct Progress {
     /// Items a minute over the last 5 minutes.
     pub rate: Option<f64>,
     pub eta_secs: Option<u64>,
+    /// Frame rate the layer last reported (when "Show FPS" is on).
+    pub fps: Option<f64>,
+    pub frame_ms: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -70,6 +73,12 @@ pub struct RunEnded {
     pub settings_changes: Vec<crate::ini::Change>,
     pub errors: Vec<crate::errors::ErrorEntry>,
     pub log: String,
+    /// The layer's own crash record for this run (from crashes.log).
+    pub crash: Option<String>,
+    /// Shader preparation counts, for Translate / Preload.
+    pub shader_summary: Option<String>,
+    /// Other things seen in the output worth telling (retired replacement shaders...).
+    pub notes: Vec<String>,
 }
 
 /// The environment of spec 3.2: the parent's minus every LARP_* / VODKA_*, plus the launch's.
@@ -119,6 +128,23 @@ pub fn build_env(
     set("LARP_DLSS_PATH", opt(&inst.dlss_path));
     set("LARP_STREAMLINE_DIR", opt(&inst.streamline_dir));
     set("LARP_SDL_PATH", opt(&inst.sdl_path));
+    // FSR and XeSS from the folders Get-FSR.cmd / Get-XeSS.cmd fill beside the exe.
+    let exe_dir = root.resolve(&inst.exe).parent().map(Path::to_path_buf);
+    for (var, folder, file) in [
+        ("LARP_FSR_PATH", "fsr", "amd_fidelityfx_loader_dx12.dll"),
+        ("LARP_XESS_PATH", "xess", "libxess.dll"),
+    ] {
+        if inst.kind == "larp" && var == "LARP_XESS_PATH" {
+            continue;
+        }
+        if let Some(d) = exe_dir
+            .as_ref()
+            .map(|d| d.join(folder))
+            .filter(|d| d.join(file).is_file())
+        {
+            set(var, d.display().to_string());
+        }
+    }
     for line in &inst.extra_env {
         if let Some((k, v)) = line.split_once('=') {
             set(k.trim(), v.trim().to_string());
@@ -133,6 +159,8 @@ pub fn expand(template: &[String], cfg: &Config, root: &Root, console: &str) -> 
     let mut out = vec![];
     for a in template {
         match a.as_str() {
+            // Filled in by the caller (shader preparation mode); nothing by default.
+            "{prepareArgs}" => {}
             "{consoleArgs}" => {
                 if !console.is_empty() {
                     out.push("--console".into());
@@ -146,6 +174,43 @@ pub fn expand(template: &[String], cfg: &Config, root: &Root, console: &str) -> 
         }
     }
     out
+}
+
+/// A layer built from source: the exe sits under `target\`.
+pub fn is_source_build(exe: &Path) -> bool {
+    exe.components()
+        .any(|c| c.as_os_str().eq_ignore_ascii_case("target"))
+}
+
+/// Things worth a look that don't stop the install from being used.
+/// The install's extra environment turns native mods off (`<offEnv>=1`): its name, if so.
+pub fn mods_off_in_extra_env(inst: &Install, kind: &Kind) -> Option<String> {
+    let var = kind.mods.as_ref()?.off_env.clone()?;
+    inst.extra_env.iter().find_map(|l| {
+        let (k, v) = l.split_once('=')?;
+        (k.trim().eq_ignore_ascii_case(&var) && v.trim() == "1").then(|| var.clone())
+    })
+}
+
+pub fn install_warnings(root: &Root, inst: &Install) -> Vec<String> {
+    let mut v = vec![];
+    if inst
+        .extra_env
+        .iter()
+        .any(|l| l.replace(' ', "").eq_ignore_ascii_case("LARP_NO_MODS=1"))
+    {
+        v.push("Extra environment has LARP_NO_MODS=1: no native mods load (ReShade and DLSS 5 included), whatever a player's Mods choice says.".into());
+    }
+    let exe = root.resolve(&inst.exe);
+    if !inst.cache_dir.trim().is_empty() && !is_source_build(&exe) {
+        if let Some(r) = under_larp_root(&root.resolve(&inst.cache_dir)) {
+            v.push(format!(
+                "Cache folder is inside {} (holds .larp-root). Fine for a release or portable layer; a source build would refuse it.",
+                r.display()
+            ));
+        }
+    }
+    v
 }
 
 /// Spec 5.1 validation. Returns problems (empty = fine).
@@ -166,10 +231,13 @@ pub fn validate_install(root: &Root, kinds: &Kinds, inst: &Install) -> Vec<Strin
     } else {
         let c = root.resolve(&inst.cache_dir);
         if let Some(r) = under_larp_root(&c) {
-            v.push(format!(
-                "Cache folder is inside {} (holds .larp-root); the layer refuses it.",
-                r.display()
-            ));
+            // Only a source build refuses it; release and portable layers are fine with it.
+            if is_source_build(&exe) {
+                v.push(format!(
+                    "Cache folder is inside {} (holds .larp-root); a source build refuses it.",
+                    r.display()
+                ));
+            }
         }
     }
     for (label, p) in [
@@ -204,6 +272,104 @@ pub struct Launch {
     pub player: Player,
     pub args: Vec<String>,
     pub extra_env: Vec<(String, String)>,
+    /// Minimized and quiet until the layer exits: its output goes straight to the log file.
+    pub idle: bool,
+}
+
+/// The launch options and mods of a Play or Preload: environment changes (None removes the
+/// variable) and arguments for the game.
+pub fn option_env(
+    kind: &Kind,
+    inst: &Install,
+    player: &Player,
+    player_mods: &Path,
+) -> (Vec<(String, Option<String>)>, Vec<String>) {
+    let (mut env, args) = kind.resolve_options(&inst.options, &player.options);
+    if let Some(m) = &kind.mods {
+        match player.mods.as_str() {
+            "off" => {
+                if let Some(v) = &m.off_env {
+                    env.push((v.clone(), Some("1".into())));
+                }
+            }
+            "player" => {
+                if let Some(v) = &m.dir_env {
+                    env.push((v.clone(), Some(player_mods.display().to_string())));
+                }
+            }
+            _ => {}
+        }
+    }
+    (env, args)
+}
+
+/// DLSS 5 for this run: with the `dlss5` launch option on, the environment that points the layer
+/// at `dlss5\` (and ReShade copied where it can't be pointed); off, earlier copies turned off.
+fn dlss5_for_run(
+    root: &Root,
+    exe: &Path,
+    kind: &Kind,
+    inst: &Install,
+    player: &Player,
+    player_mods: &Path,
+) -> Result<Vec<(String, String)>> {
+    let on = kind
+        .choice(&inst.options, &player.options, "dlss5")
+        .as_deref()
+        == Some("on");
+    let folders = vec![crate::mods::install_dir(exe), player_mods.to_path_buf()];
+    let bin = root.root.join("_to_delete");
+    if !on {
+        if let Err(x) = crate::dlss5::sync_copies(exe, None, &folders, &bin) {
+            crate::log(root, &format!("DLSS 5 off: {x:#}"));
+        }
+        return Ok(vec![]);
+    }
+    if let Some(var) = mods_off_in_extra_env(inst, kind) {
+        anyhow::bail!(
+            "DLSS 5 is on, but {}'s extra environment sets {var}=1, which stops every native mod, ReShade included. Take that line out under Installs, or turn DLSS 5 off.",
+            inst.name
+        );
+    }
+    let plan = crate::dlss5::plan(exe, kind.mods.as_ref(), &player.mods, player_mods)?;
+    crate::dlss5::sync_copies(exe, plan.copy_to.as_deref(), &folders, &bin)?;
+    crate::log(root, &format!("DLSS 5 on: {:?}", plan.env));
+    Ok(plan.env)
+}
+
+/// Add game arguments after the `--` that separates them from the layer's.
+pub fn with_game_args(mut args: Vec<String>, game: &[String]) -> Vec<String> {
+    if game.is_empty() {
+        return args;
+    }
+    if !args.iter().any(|a| a == "--") {
+        args.push("--".into());
+    }
+    args.extend(game.iter().cloned());
+    args
+}
+
+/// What the run loop picks out of each line besides progress.
+#[derive(Default)]
+pub struct Scan {
+    pub want_fps: bool,
+    pub fps: crate::output::Fps,
+    pub shaders: crate::output::ShaderStats,
+}
+
+impl Scan {
+    /// True when the frame rate changed.
+    pub fn line(&mut self, l: &str) -> bool {
+        if l.contains("prepared")
+            || l.contains("PROGRESS")
+            || l.contains("retired")
+            || l.contains("argument")
+            || l.contains("invalid value")
+        {
+            self.shaders.ingest(l);
+        }
+        self.want_fps && self.fps.ingest(l)
+    }
 }
 
 /// Prepare and start; returns at once. The waiter thread does the post-run steps and emits `run-ended`.
@@ -254,6 +420,40 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
 
     let exe = root.resolve(&l.install.exe);
     let mut env = build_env(&cfg, &root, &l.install, &l.kind, &pp.data());
+    let mut args = l.args.clone();
+    if l.mode == Mode::Play || l.mode == Mode::Preload {
+        if l.player.mods == "player" {
+            fs::create_dir_all(pp.mods())?;
+        }
+        let dlss5_env = dlss5_for_run(&root, &exe, &l.kind, &l.install, &l.player, &pp.mods())?;
+        if l.player.sync_larp_folder && l.mode == Mode::Play {
+            match crate::larpdir::pull_here(&pp) {
+                Ok(0) => {}
+                Ok(n) => crate::log(
+                    &root,
+                    &format!(
+                        "{n} saves made in larp's own folder archived for {}",
+                        l.player.name
+                    ),
+                ),
+                Err(x) => crate::log(&root, &format!("reading larp's own folder failed: {x:#}")),
+            }
+        }
+        let (opt_env, game_args) = option_env(&l.kind, &l.install, &l.player, &pp.mods());
+        let exe_dir = exe.parent().unwrap_or(Path::new(".")).display().to_string();
+        for (k, v) in opt_env {
+            let v = v.map(|v| v.replace("{exeDir}", &exe_dir));
+            env.retain(|(ek, _)| !ek.eq_ignore_ascii_case(&k));
+            if let Some(v) = v {
+                env.push((k, v));
+            }
+        }
+        for (k, v) in dlss5_env {
+            env.retain(|(ek, _)| !ek.eq_ignore_ascii_case(&k));
+            env.push((k, v));
+        }
+        args = with_game_args(args, &game_args);
+    }
     for (k, v) in &l.extra_env {
         env.retain(|(ek, _)| !ek.eq_ignore_ascii_case(k));
         env.push((k.clone(), v.clone()));
@@ -274,20 +474,26 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
     prune_logs(&log_dir, tag, 20);
 
     let mut cmd = Command::new(&exe);
-    cmd.args(&l.args)
+    cmd.args(&args)
         .current_dir(exe.parent().unwrap_or(Path::new(".")))
         .env_clear()
         .envs(env.iter().map(|(k, v)| (k, v)))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stdin(Stdio::null());
+    let idle = l.idle && l.mode == Mode::Play;
+    if idle {
+        // No reader threads and no events while playing: the layer writes the log itself.
+        let f = fs::File::create(&log_path)?;
+        cmd.stdout(Stdio::from(f.try_clone()?))
+            .stderr(Stdio::from(f));
+    } else {
+        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    }
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
     let command_line = format!(
         "\"{}\" {}",
         exe.display(),
-        l.args
-            .iter()
+        args.iter()
             .map(|a| if a.contains(' ') {
                 format!("\"{a}\"")
             } else {
@@ -296,6 +502,12 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             .collect::<Vec<_>>()
             .join(" ")
     );
+    let started_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs().saturating_sub(5))
+        .unwrap_or(0);
+    let data_dir = pp.data();
+    let want_fps = cfg.show_fps && matches!(l.mode, Mode::Play | Mode::Preload);
     let mut child = cmd
         .spawn()
         .with_context(|| format!("starting {}", exe.display()))?;
@@ -317,6 +529,50 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             l.mode, l.install.name, l.player.id, command_line
         ),
     );
+
+    if idle {
+        let (inst, player, mode) = (l.install.clone(), l.player.clone(), l.mode);
+        let pid = info.pid;
+        std::thread::spawn(move || {
+            let _awake = crate::procs::KeepAwake::hold();
+            let started = Instant::now();
+            let _ = app.emit("run-idle", true);
+            show_window(&app, false);
+            let code = child.wait().ok().and_then(|s| s.code());
+            let elapsed = started.elapsed().as_secs();
+            show_window(&app, true);
+            let _ = app.emit("run-idle", false);
+            let _ = app.emit(
+                "run-line",
+                "[launcher] The game has exited. Reading the session log…".to_string(),
+            );
+            let (tail_text, scan) = read_log(&log_path, want_fps);
+            *state.run.lock().unwrap() = None;
+            let ended = finish(
+                &state,
+                mode,
+                &inst,
+                &player,
+                code,
+                elapsed,
+                &tail_text,
+                &log_path,
+                &scan,
+                pid,
+                started_unix,
+                &data_dir,
+            );
+            crate::log(
+                &state.root,
+                &format!(
+                    "end {:?} {} code {:?} after {} s: {}",
+                    mode, inst.name, code, elapsed, ended.summary
+                ),
+            );
+            let _ = app.emit("run-ended", ended);
+        });
+        return Ok(info);
+    }
 
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     for pipe in [
@@ -386,13 +642,29 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             elapsed_secs: 0,
             rate: None,
             eta_secs: None,
+            fps: None,
+            frame_ms: None,
+        };
+        let mut scan = Scan {
+            want_fps,
+            ..Default::default()
         };
         let mut samples: VecDeque<(Instant, u64)> = VecDeque::new();
         let mut done_at: Option<Instant> = None;
         let mut stop_sent = false;
-        let mut last_emit = Instant::now() - Duration::from_secs(5);
+        let mut last_emit = Instant::now() - Duration::from_secs(60);
+        let mut last_sent: Option<Progress> = None;
         loop {
-            let line = match rx.recv_timeout(Duration::from_millis(500)) {
+            // Wake often only while there is something to time: making pipelines, or a pending
+            // close after the completion line. Otherwise wait for the next line.
+            let busy = (!prog.complete && (prog.left.is_some() || prog.done.is_some()))
+                || (watch_stop && done_at.is_some() && !stop_sent);
+            let wait = if busy {
+                Duration::from_secs(1)
+            } else {
+                Duration::from_secs(30)
+            };
+            let line = match rx.recv_timeout(wait) {
                 Ok(l) => Some(l),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
@@ -401,6 +673,10 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
                 let clean = ansi.replace_all(&line, "").to_string();
                 if let Some(f) = log.as_mut() {
                     let _ = writeln!(f, "{clean}");
+                }
+                if scan.line(&clean) {
+                    prog.fps = scan.fps.fps;
+                    prog.frame_ms = scan.fps.frame_ms;
                 }
                 for (re, fields) in &rules {
                     if let Some(c) = re.captures(&clean) {
@@ -417,6 +693,16 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
                         }
                     }
                 }
+                // In play the layer never prints a completion line: "(0 being made)" is the end of
+                // loading. New pipelines later (a new area) start the count again.
+                match prog.left {
+                    Some(0) if !prog.complete => prog.complete = true,
+                    Some(l) if l > 0 && prog.complete && done_at.is_none() => {
+                        prog.complete = false;
+                        samples.clear();
+                    }
+                    _ => {}
+                }
                 if !done_line.is_empty() && clean.contains(&done_line) && done_at.is_none() {
                     done_at = Some(Instant::now());
                     prog.complete = true;
@@ -430,7 +716,12 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             // Rate over the last 5 minutes: from falling "left" or rising "done".
             let now = Instant::now();
             let metric = prog.done.or(prog.left.map(|l| u64::MAX - l));
-            if let Some(m) = metric {
+            if prog.complete {
+                // Loading is over: no rate or ETA to keep.
+                samples.clear();
+                prog.rate = None;
+                prog.eta_secs = None;
+            } else if let Some(m) = metric {
                 if samples
                     .back()
                     .is_none_or(|s| now.duration_since(s.0) >= Duration::from_secs(5))
@@ -459,9 +750,36 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
                     }
                 }
             }
-            if now.duration_since(last_emit) >= Duration::from_secs(1) {
+            // Send progress when it changed; the elapsed time alone only every 30 s.
+            let changed = last_sent.as_ref().is_none_or(|l| {
+                (
+                    l.left,
+                    l.done,
+                    l.total,
+                    l.queued,
+                    l.complete,
+                    l.rate.map(|r| r as u64),
+                    l.eta_secs,
+                    l.fps.map(|f| (f * 10.0) as u64),
+                    l.frame_ms.map(|f| (f * 10.0) as u64),
+                ) != (
+                    prog.left,
+                    prog.done,
+                    prog.total,
+                    prog.queued,
+                    prog.complete,
+                    prog.rate.map(|r| r as u64),
+                    prog.eta_secs,
+                    prog.fps.map(|f| (f * 10.0) as u64),
+                    prog.frame_ms.map(|f| (f * 10.0) as u64),
+                )
+            });
+            if (changed && now.duration_since(last_emit) >= Duration::from_secs(1))
+                || now.duration_since(last_emit) >= Duration::from_secs(30)
+            {
                 prog.elapsed_secs = started.elapsed().as_secs();
                 let _ = app.emit("run-progress", prog.clone());
+                last_sent = Some(prog.clone());
                 last_emit = now;
             }
             if watch_stop && !stop_sent {
@@ -497,7 +815,18 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         let tail_text = tail.iter().cloned().collect::<Vec<_>>().join("\n");
         *state.run.lock().unwrap() = None;
         let ended = finish(
-            &state, l_mode, &inst, &player, code, elapsed, &tail_text, &log_path,
+            &state,
+            l_mode,
+            &inst,
+            &player,
+            code,
+            elapsed,
+            &tail_text,
+            &log_path,
+            &scan,
+            pid,
+            started_unix,
+            &data_dir,
         );
         crate::log(
             &state.root,
@@ -520,8 +849,23 @@ fn finish(
     elapsed: u64,
     tail: &str,
     log: &Path,
+    scan: &Scan,
+    pid: u32,
+    started_unix: u64,
+    data_dir: &Path,
 ) -> RunEnded {
-    let errors = state.errors.lock().unwrap().matches(&inst.kind, code, tail);
+    // The layer's crash record, when it ended badly.
+    let crash = if code.is_some_and(|c| c != 0) || code.is_none() {
+        crate::output::read_crash_record(data_dir, pid, started_unix)
+    } else {
+        None
+    };
+    let errors =
+        state
+            .errors
+            .lock()
+            .unwrap()
+            .matches_crash(&inst.kind, code, tail, crash.as_deref());
     let mut ended = RunEnded {
         mode,
         player_id: player.id.clone(),
@@ -533,6 +877,13 @@ fn finish(
         settings_changes: vec![],
         errors,
         log: log.display().to_string(),
+        crash,
+        shader_summary: if mode == Mode::Translate || mode == Mode::Preload {
+            scan.shaders.summary(code != Some(0))
+        } else {
+            None
+        },
+        notes: scan.shaders.notes(),
     };
     if mode != Mode::Play {
         ended.summary = format!(
@@ -552,8 +903,37 @@ fn finish(
         }
         Err(e) => ended.summary = format!("Saves step FAILED: {e:#}. "),
     }
+    if player.sync_larp_folder && mode == Mode::Play {
+        let pp = PlayerPaths::new(&players_root, &player.id);
+        let r = {
+            let _g = state.busy.lock().unwrap();
+            crate::larpdir::push_here(&pp)
+        };
+        match r {
+            Ok(r) => crate::log(
+                &state.root,
+                &format!("larp's folder for {}: {r}", player.name),
+            ),
+            Err(x) => {
+                ended.summary += &format!("Copying to larp's own save folder FAILED: {x:#}. ")
+            }
+        }
+    }
     ended.settings_changes =
         crate::settings::after_exit(&state.root, &cfg, inst, player).unwrap_or_default();
+    let sync_note = match (crate::sync_ctx(state), player.sync_id.is_empty()) {
+        (Some(ctx), false) => {
+            let pp = PlayerPaths::new(&players_root, &player.id);
+            let summary = format!("{} min on {}", elapsed / 60, inst.name);
+            Some(crate::sync::after_session(
+                &ctx,
+                &pp,
+                &player.sync_id,
+                &summary,
+            ))
+        }
+        _ => None,
+    };
     ended.summary.push_str(&format!(
         "{} h {} min, backup {}, {} new save{} archived",
         elapsed / 3600,
@@ -566,6 +946,9 @@ fn finish(
         ended.archived,
         if ended.archived == 1 { "" } else { "s" }
     ));
+    if let Some(n) = sync_note {
+        ended.summary.push_str(&format!(". {n}"));
+    }
     if let Ok(mut p) = crate::model::load_player(&players_root, &player.id) {
         p.last_played = now_iso();
         p.last_summary = ended.summary.clone();
@@ -649,6 +1032,42 @@ pub fn is_alive(pid: u32) -> bool {
         .unwrap_or(false)
 }
 
+/// Minimize (false) or bring back (true) the launcher window.
+fn show_window(app: &AppHandle, show: bool) {
+    if let Some(w) = app.get_webview_window("main") {
+        if show {
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        } else {
+            let _ = w.minimize();
+        }
+    }
+}
+
+/// After an idle run: the log's last 2000 lines (colour codes removed) and what they say.
+pub fn read_log(log: &Path, want_fps: bool) -> (String, Scan) {
+    let ansi = Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]").unwrap();
+    let mut scan = Scan {
+        want_fps,
+        ..Default::default()
+    };
+    let text = fs::read(log)
+        .map(|b| String::from_utf8_lossy(&b).to_string())
+        .unwrap_or_default();
+    let mut tail: VecDeque<String> = VecDeque::new();
+    for line in text.lines() {
+        let clean = ansi
+            .replace_all(line.trim_end_matches('\r'), "")
+            .to_string();
+        scan.line(&clean);
+        tail.push_back(clean);
+        if tail.len() > 2000 {
+            tail.pop_front();
+        }
+    }
+    (tail.into_iter().collect::<Vec<_>>().join("\n"), scan)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -674,6 +1093,22 @@ mod tests {
             ..Default::default()
         };
         let env = build_env(&cfg, &root, &inst, &kind, Path::new("C:\\P\\data"));
+        assert!(
+            install_warnings(&root, &inst)
+                .iter()
+                .any(|w| w.contains("LARP_NO_MODS=1"))
+        );
+        let mk = Kind {
+            mods: Some(crate::kinds::ModsSupport {
+                dir_env: None,
+                off_env: Some("LARP_NO_MODS".into()),
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            mods_off_in_extra_env(&inst, &mk).as_deref(),
+            Some("LARP_NO_MODS")
+        );
         let get = |k: &str| env.iter().find(|(ek, _)| ek == k).map(|(_, v)| v.clone());
         assert!(get("LARP_STRAY").is_none());
         assert_eq!(get("LARP_CACHE_DIR").as_deref(), Some("C:\\L\\cache"));
@@ -703,6 +1138,232 @@ mod tests {
                 "--console",
                 "series-s"
             ]
+        );
+    }
+
+    #[test]
+    fn options_mods_and_game_args() {
+        let kinds: crate::kinds::Kinds =
+            serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap();
+        let vodka = &kinds.kinds["vodka"];
+        let mut inst = Install {
+            kind: "vodka".into(),
+            ..Default::default()
+        };
+        inst.options.insert("resolution".into(), "2560x1440".into());
+        inst.options.insert("dlss_preset".into(), "K".into());
+        inst.options.insert("skip_intro".into(), "skip".into());
+        let mut p = Player::default();
+        p.options.insert("dlss_preset".into(), "J".into());
+        p.options.insert("pipeline_banner".into(), "show".into());
+        p.options.insert("resolution".into(), String::new());
+        p.mods = "player".into();
+        let (env, game) = option_env(vodka, &inst, &p, Path::new("C:\\P\\mods"));
+        let get = |k: &str| env.iter().find(|(ek, _)| ek == k).map(|(_, v)| v.clone());
+        assert_eq!(
+            get("LARP_RESOLUTION"),
+            Some(Some("2560x1440".into())),
+            "empty = the install's"
+        );
+        assert_eq!(
+            get("LARP_DLSS_PRESET"),
+            Some(Some("J".into())),
+            "the player's wins"
+        );
+        assert_eq!(
+            get("LARP_HIDE_PIPELINE_BANNER"),
+            Some(None),
+            "a choice can unset"
+        );
+        assert_eq!(get("LARP_MODS_DIR"), Some(Some("C:\\P\\mods".into())));
+        assert_eq!(get("LARP_RT"), None, "not chosen: untouched");
+        assert_eq!(game, vec!["-skipToIIS"]);
+        p.mods = "off".into();
+        let (env, _) = option_env(vodka, &inst, &p, Path::new("x"));
+        assert!(env.contains(&("LARP_NO_MODS".into(), Some("1".into()))));
+        // larp has no player mods folder and no intro option.
+        let larp = &kinds.kinds["larp"];
+        p.mods = "player".into();
+        let (env, game) = option_env(
+            larp,
+            &Install {
+                kind: "larp".into(),
+                options: inst.options.clone(),
+                ..Default::default()
+            },
+            &p,
+            Path::new("x"),
+        );
+        assert!(env.iter().all(|(k, _)| k != "LARP_MODS_DIR"));
+        assert!(game.is_empty());
+        let a = with_game_args(vec!["run".into(), "g.exe".into()], &["-skipToIIS".into()]);
+        assert_eq!(a, vec!["run", "g.exe", "--", "-skipToIIS"]);
+        let a = with_game_args(vec!["run".into(), "--".into(), "-x".into()], &["-y".into()]);
+        assert_eq!(a, vec!["run", "--", "-x", "-y"]);
+        assert_eq!(with_game_args(vec!["run".into()], &[]), vec!["run"]);
+        // Every choice of every option has a label and a value.
+        for k in kinds.kinds.values() {
+            for o in &k.launch_options {
+                assert!(
+                    !o.choices.is_empty()
+                        && o.choices
+                            .iter()
+                            .all(|c| !c.value.is_empty() && !c.label.is_empty()),
+                    "{}",
+                    o.key
+                );
+            }
+        }
+        assert_eq!(
+            vodka.prepare_modes["balanced"],
+            vec!["--prepare-mode", "balanced"]
+        );
+    }
+
+    #[test]
+    fn fsr_and_xess_folders_beside_the_exe() {
+        let t = tempfile::tempdir().unwrap();
+        let root = Root {
+            exe_dir: t.path().into(),
+            root: t.path().into(),
+            portable: true,
+        };
+        fs::create_dir_all(t.path().join("fsr")).unwrap();
+        fs::create_dir_all(t.path().join("xess")).unwrap();
+        fs::write(t.path().join("fsr\\amd_fidelityfx_loader_dx12.dll"), b"").unwrap();
+        let inst = Install {
+            kind: "vodka".into(),
+            exe: t.path().join("vodka.exe").display().to_string(),
+            ..Default::default()
+        };
+        let env = build_env(
+            &Config::default(),
+            &root,
+            &inst,
+            &Kind::default(),
+            Path::new("C:\\d"),
+        );
+        let get = |k: &str| env.iter().find(|(ek, _)| ek == k).map(|(_, v)| v.clone());
+        assert_eq!(
+            get("LARP_FSR_PATH"),
+            Some(t.path().join("fsr").display().to_string())
+        );
+        assert_eq!(get("LARP_XESS_PATH"), None, "empty folder");
+    }
+
+    #[test]
+    fn idle_log_is_read_after_exit() {
+        let t = tempfile::tempdir().unwrap();
+        let log = t.path().join("run.log");
+        let mut text = String::new();
+        for i in 0..2100 {
+            text.push_str(&format!("\x1b[32mINFO\x1b[0m line {i}\r\n"));
+        }
+        text.push_str("30.0 fps, 33.3 ms/frame\r\nshader replacement a.dxil is retired; the translation is used\r\n");
+        fs::write(&log, text).unwrap();
+        let (tail, scan) = read_log(&log, true);
+        assert_eq!(tail.lines().count(), 2000);
+        assert!(!tail.contains('\x1b') && !tail.contains('\r'));
+        assert!(tail.ends_with("the translation is used"));
+        assert_eq!(scan.fps.fps, Some(30.0));
+        assert_eq!(scan.shaders.retired, 1);
+        let (_, off) = read_log(&log, false);
+        assert_eq!(off.fps.fps, None, "FPS off: not read");
+    }
+
+    #[test]
+    fn cache_inside_larp_root_only_blocks_source_builds() {
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("vodka");
+        fs::create_dir_all(repo.join("target\\release")).unwrap();
+        fs::create_dir_all(repo.join("portable")).unwrap();
+        fs::write(repo.join(".larp-root"), b"").unwrap();
+        fs::write(repo.join("target\\release\\vodka.exe"), b"").unwrap();
+        fs::write(repo.join("portable\\vodka.exe"), b"").unwrap();
+        let root = Root {
+            exe_dir: t.path().into(),
+            root: t.path().into(),
+            portable: true,
+        };
+        let mut kinds = Kinds::default();
+        kinds.kinds.insert("vodka".into(), Kind::default());
+        let mut inst = Install {
+            name: "v".into(),
+            kind: "vodka".into(),
+            exe: repo.join("portable\\vodka.exe").display().to_string(),
+            cache_dir: repo.join("portable\\cache").display().to_string(),
+            ..Default::default()
+        };
+        assert!(
+            validate_install(&root, &kinds, &inst).is_empty(),
+            "portable: allowed"
+        );
+        assert_eq!(install_warnings(&root, &inst).len(), 1, "but warned");
+        inst.exe = repo
+            .join("target\\release\\vodka.exe")
+            .display()
+            .to_string();
+        inst.shader_replace = repo.join("target").display().to_string();
+        assert!(
+            validate_install(&root, &kinds, &inst)
+                .iter()
+                .any(|p| p.contains("source build refuses"))
+        );
+        assert!(install_warnings(&root, &inst).is_empty());
+    }
+
+    #[test]
+    fn dlss5_option_points_the_layer_at_its_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let root = Root {
+            exe_dir: t.path().into(),
+            root: t.path().into(),
+            portable: true,
+        };
+        let exe = t.path().join("vodka.exe");
+        let kinds: crate::kinds::Kinds =
+            serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap();
+        let kind = kinds.kinds["vodka"].clone();
+        let mut inst = Install::default();
+        let mut p = Player::default();
+        let pm = t.path().join("pm");
+        assert!(
+            dlss5_for_run(&root, &exe, &kind, &inst, &p, &pm)
+                .unwrap()
+                .is_empty()
+        );
+        inst.options.insert("dlss5".into(), "on".into());
+        assert!(
+            dlss5_for_run(&root, &exe, &kind, &inst, &p, &pm).is_err(),
+            "not set up"
+        );
+        let src = t.path().join("src");
+        fs::create_dir_all(&src).unwrap();
+        let files: Vec<PathBuf> = [
+            "nvngx_dlss.dll",
+            "nvngx_dlssnr.dll",
+            "ReShade64.dll",
+            "renodx-dlss5.addon64",
+        ]
+        .iter()
+        .map(|n| {
+            fs::write(src.join(n), n).unwrap();
+            src.join(n)
+        })
+        .collect();
+        crate::dlss5::add_files(&exe, &files, &t.path().join("_to_delete")).unwrap();
+        let env = dlss5_for_run(&root, &exe, &kind, &inst, &p, &pm).unwrap();
+        assert!(env.contains(&(
+            "LARP_DLSS_PATH".into(),
+            t.path().join("dlss5").display().to_string()
+        )));
+        assert!(env.iter().any(|(k, _)| k == "LARP_MODS_DIR"));
+        // The player turns it off for themselves.
+        p.options.insert("dlss5".into(), "off".into());
+        assert!(
+            dlss5_for_run(&root, &exe, &kind, &inst, &p, &pm)
+                .unwrap()
+                .is_empty()
         );
     }
 }

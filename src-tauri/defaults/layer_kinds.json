@@ -1,32 +1,630 @@
 {
-  "version": 1,
+  "version": 4,
   "kinds": {
     "vodka": {
       "label": "VODKA",
       "processName": "vodka",
-      "play": ["run", "{gameExe}", "--execute", "{consoleArgs}"],
-      "preload": { "mode": "watch-log", "doneLine": "pipelines: every queued one is made", "settleSeconds": 60 },
-      "translate": ["prepare-shaders", "{gameDir}", "--pipelines"],
-      "nvProfile": ["nvprofile"],
+      "play": [
+        "run",
+        "{gameExe}",
+        "--execute",
+        "{consoleArgs}"
+      ],
+      "preload": {
+        "mode": "watch-log",
+        "doneLine": "pipelines: every queued one is made",
+        "settleSeconds": 60
+      },
+      "translate": [
+        "prepare-shaders",
+        "{gameDir}",
+        "{prepareArgs}"
+      ],
+      "nvProfile": [
+        "nvprofile"
+      ],
       "bindingsEnv": "LARP_MNK_BINDINGS",
       "bindingsFile": "bindings.ini",
       "progress": [
-        { "pattern": "PROGRESS (\\d+)/(\\d+)", "fields": ["done", "total"] },
-        { "pattern": "\\((\\d+) being made\\)", "fields": ["left"] },
-        { "pattern": "queued listed=(\\d+) queued=(\\d+)", "fields": ["listed", "queued"] },
-        { "pattern": "pipelines: every queued one is made", "fields": ["complete"] }
+        {
+          "pattern": "PROGRESS (\\d+)/(\\d+)",
+          "fields": [
+            "done",
+            "total"
+          ]
+        },
+        {
+          "pattern": "\\((\\d+) being made\\)",
+          "fields": [
+            "left"
+          ]
+        },
+        {
+          "pattern": "queued listed=(\\d+) queued=(\\d+)",
+          "fields": [
+            "listed",
+            "queued"
+          ]
+        },
+        {
+          "pattern": "pipelines: every queued one is made",
+          "fields": [
+            "complete"
+          ]
+        }
+      ],
+      "prepareModes": {
+        "full": [
+          "--pipelines"
+        ],
+        "balanced": [
+          "--prepare-mode",
+          "balanced"
+        ],
+        "fast": []
+      },
+      "mods": {
+        "dirEnv": "LARP_MODS_DIR",
+        "offEnv": "LARP_NO_MODS"
+      },
+      "launchOptions": [
+        {
+          "key": "resolution",
+          "label": "Resolution",
+          "env": "LARP_RESOLUTION",
+          "about": "Output size the game renders at, set at start.",
+          "choices": [
+            {
+              "value": "3840x2400",
+              "label": "3840 × 2400",
+              "env": "3840x2400"
+            },
+            {
+              "value": "3840x2160",
+              "label": "3840 × 2160",
+              "env": "3840x2160"
+            },
+            {
+              "value": "3440x1440",
+              "label": "3440 × 1440",
+              "env": "3440x1440"
+            },
+            {
+              "value": "2560x1600",
+              "label": "2560 × 1600",
+              "env": "2560x1600"
+            },
+            {
+              "value": "2560x1440",
+              "label": "2560 × 1440",
+              "env": "2560x1440"
+            },
+            {
+              "value": "1920x1200",
+              "label": "1920 × 1200",
+              "env": "1920x1200"
+            },
+            {
+              "value": "1920x1080",
+              "label": "1920 × 1080",
+              "env": "1920x1080"
+            },
+            {
+              "value": "1680x1050",
+              "label": "1680 × 1050",
+              "env": "1680x1050"
+            },
+            {
+              "value": "1664x936",
+              "label": "1664 × 936",
+              "env": "1664x936"
+            },
+            {
+              "value": "1280x800",
+              "label": "1280 × 800",
+              "env": "1280x800"
+            },
+            {
+              "value": "1280x720",
+              "label": "1280 × 720",
+              "env": "1280x720"
+            }
+          ]
+        },
+        {
+          "key": "ultrawide",
+          "label": "Ultrawide (VI-Ultrawide)",
+          "env": "LARP_ULTRAWIDE",
+          "about": "Plays at the monitor's own shape with the HUD laid out for it.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "1"
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "env": "0"
+            }
+          ]
+        },
+        {
+          "key": "dlss_preset",
+          "label": "DLSS preset",
+          "env": "LARP_DLSS_PRESET",
+          "about": "DLSS model preset (K is the layer's default).",
+          "choices": [
+            {
+              "value": "M",
+              "label": "M",
+              "env": "M"
+            },
+            {
+              "value": "L",
+              "label": "L",
+              "env": "L"
+            },
+            {
+              "value": "K",
+              "label": "K",
+              "env": "K"
+            },
+            {
+              "value": "J",
+              "label": "J",
+              "env": "J"
+            },
+            {
+              "value": "E",
+              "label": "E",
+              "env": "E"
+            },
+            {
+              "value": "D",
+              "label": "D",
+              "env": "D"
+            },
+            {
+              "value": "C",
+              "label": "C",
+              "env": "C"
+            },
+            {
+              "value": "B",
+              "label": "B",
+              "env": "B"
+            },
+            {
+              "value": "A",
+              "label": "A",
+              "env": "A"
+            }
+          ]
+        },
+        {
+          "key": "mfg_unlocker",
+          "label": "MFG-Unlocker",
+          "env": "LARP_MFG_UNLOCKER",
+          "about": "DLSS Multi Frame Generation on RTX 20/30/40 cards: loads mfg\\MFGUnlocker.dll beside the layer (get it with Get-MFG-Unlocker.cmd).",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "{exeDir}\\mfg\\MFGUnlocker.dll"
+            },
+            {
+              "value": "off",
+              "label": "Off"
+            }
+          ]
+        },
+        {
+          "key": "dlss5",
+          "label": "DLSS 5 (experimental)",
+          "about": "DLSS 5 neural rendering through ReShade and RenoDX's DLSS 5 add-on, from dlss5\\ beside the layer (get it with Get-DLSS5.cmd). On: the layer takes DLSS from dlss5\\ and loads ReShade from dlss5\\reshade\\; the normal dlss\\ and streamline\\ folders stay as they are. Off: nothing changes. Choose DLSS as the upscaler in the game; ReShade's overlay opens with Home.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On"
+            },
+            {
+              "value": "off",
+              "label": "Off"
+            }
+          ]
+        },
+        {
+          "key": "rt",
+          "label": "Ray tracing",
+          "env": "LARP_RT",
+          "about": "Hardware ray tracing, or rays traced against nothing (faster, wrong lighting).",
+          "choices": [
+            {
+              "value": "hardware",
+              "label": "Hardware",
+              "env": "hardware"
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "env": "off"
+            }
+          ]
+        },
+        {
+          "key": "perf_overlay",
+          "label": "Performance overlay (F9)",
+          "env": "LARP_PERF_OVERLAY",
+          "about": "Shows the F9 performance panel from the start.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "1"
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "env": "0"
+            }
+          ]
+        },
+        {
+          "key": "pipeline_banner",
+          "label": "Pipeline banner",
+          "env": "LARP_HIDE_PIPELINE_BANNER",
+          "about": "The on-screen 'pipelines being made' banner.",
+          "choices": [
+            {
+              "value": "show",
+              "label": "Shown"
+            },
+            {
+              "value": "hide",
+              "label": "Hidden",
+              "env": "1"
+            }
+          ]
+        },
+        {
+          "key": "vsync",
+          "label": "V-sync",
+          "env": "LARP_VSYNC",
+          "about": "Waits for the display's refresh.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "1"
+            },
+            {
+              "value": "off",
+              "label": "Off"
+            }
+          ]
+        },
+        {
+          "key": "tearing",
+          "label": "Tearing (uncapped present)",
+          "env": "LARP_NO_TEARING",
+          "about": "Off stops tearing presents.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "Allowed"
+            },
+            {
+              "value": "off",
+              "label": "Not allowed",
+              "env": "1"
+            }
+          ]
+        },
+        {
+          "key": "skip_intro",
+          "label": "Intro movies",
+          "about": "Skip the opening videos.",
+          "choices": [
+            {
+              "value": "skip",
+              "label": "Skipped",
+              "gameArgs": [
+                "-skipToIIS"
+              ]
+            },
+            {
+              "value": "play",
+              "label": "Played"
+            }
+          ]
+        },
+        {
+          "key": "gpu_crash_diagnostics",
+          "label": "GPU crash diagnostics",
+          "env": "LARP_D3D12_DRED",
+          "about": "Records where the GPU stopped when the driver resets (slower). Turn on to report a device-removed crash.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "1"
+            },
+            {
+              "value": "off",
+              "label": "Off"
+            }
+          ]
+        }
       ]
     },
     "larp": {
       "label": "larp",
       "processName": "larp",
-      "play": ["run", "{gameExe}", "--execute", "{consoleArgs}"],
-      "preload": { "mode": "env-exit", "env": { "LARP_PRELOAD": "1", "LARP_PRELOAD_THREADS": "max" }, "doneLine": "pipelines: preload done" },
-      "nvProfile": ["nv-profile", "--mb", "{heapMb}", "--exe", "{otherExes}"],
+      "play": [
+        "run",
+        "{gameExe}",
+        "--execute",
+        "{consoleArgs}"
+      ],
+      "preload": {
+        "mode": "env-exit",
+        "env": {
+          "LARP_PRELOAD": "1",
+          "LARP_PRELOAD_THREADS": "max"
+        },
+        "doneLine": "pipelines: preload done"
+      },
+      "nvProfile": [
+        "nv-profile",
+        "--mb",
+        "{heapMb}",
+        "--exe",
+        "{otherExes}"
+      ],
       "progress": [
-        { "pattern": "\\((\\d+) being made\\)", "fields": ["left"] },
-        { "pattern": "queued listed=(\\d+) queued=(\\d+)", "fields": ["listed", "queued"] },
-        { "pattern": "pipelines: preload done", "fields": ["complete"] }
+        {
+          "pattern": "\\((\\d+) being made\\)",
+          "fields": [
+            "left"
+          ]
+        },
+        {
+          "pattern": "queued listed=(\\d+) queued=(\\d+)",
+          "fields": [
+            "listed",
+            "queued"
+          ]
+        },
+        {
+          "pattern": "pipelines: preload done",
+          "fields": [
+            "complete"
+          ]
+        }
+      ],
+      "mods": {
+        "offEnv": "LARP_NO_MODS"
+      },
+      "launchOptions": [
+        {
+          "key": "resolution",
+          "label": "Resolution",
+          "env": "LARP_RESOLUTION",
+          "about": "Output size the game renders at, set at start.",
+          "choices": [
+            {
+              "value": "3840x2400",
+              "label": "3840 × 2400",
+              "env": "3840x2400"
+            },
+            {
+              "value": "3840x2160",
+              "label": "3840 × 2160",
+              "env": "3840x2160"
+            },
+            {
+              "value": "3440x1440",
+              "label": "3440 × 1440",
+              "env": "3440x1440"
+            },
+            {
+              "value": "2560x1600",
+              "label": "2560 × 1600",
+              "env": "2560x1600"
+            },
+            {
+              "value": "2560x1440",
+              "label": "2560 × 1440",
+              "env": "2560x1440"
+            },
+            {
+              "value": "1920x1200",
+              "label": "1920 × 1200",
+              "env": "1920x1200"
+            },
+            {
+              "value": "1920x1080",
+              "label": "1920 × 1080",
+              "env": "1920x1080"
+            },
+            {
+              "value": "1680x1050",
+              "label": "1680 × 1050",
+              "env": "1680x1050"
+            },
+            {
+              "value": "1664x936",
+              "label": "1664 × 936",
+              "env": "1664x936"
+            },
+            {
+              "value": "1280x800",
+              "label": "1280 × 800",
+              "env": "1280x800"
+            },
+            {
+              "value": "1280x720",
+              "label": "1280 × 720",
+              "env": "1280x720"
+            }
+          ]
+        },
+        {
+          "key": "dlss_preset",
+          "label": "DLSS preset",
+          "env": "LARP_DLSS_PRESET",
+          "about": "DLSS model preset (K is the layer's default).",
+          "choices": [
+            {
+              "value": "M",
+              "label": "M",
+              "env": "M"
+            },
+            {
+              "value": "L",
+              "label": "L",
+              "env": "L"
+            },
+            {
+              "value": "K",
+              "label": "K",
+              "env": "K"
+            },
+            {
+              "value": "J",
+              "label": "J",
+              "env": "J"
+            },
+            {
+              "value": "E",
+              "label": "E",
+              "env": "E"
+            },
+            {
+              "value": "D",
+              "label": "D",
+              "env": "D"
+            },
+            {
+              "value": "C",
+              "label": "C",
+              "env": "C"
+            },
+            {
+              "value": "B",
+              "label": "B",
+              "env": "B"
+            },
+            {
+              "value": "A",
+              "label": "A",
+              "env": "A"
+            }
+          ]
+        },
+        {
+          "key": "mfg_unlocker",
+          "label": "MFG-Unlocker",
+          "env": "LARP_MFG_UNLOCKER",
+          "about": "DLSS Multi Frame Generation on RTX 20/30/40 cards: loads mfg\\MFGUnlocker.dll beside the layer (get it with Get-MFG-Unlocker.cmd).",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "{exeDir}\\mfg\\MFGUnlocker.dll"
+            },
+            {
+              "value": "off",
+              "label": "Off"
+            }
+          ]
+        },
+        {
+          "key": "dlss5",
+          "label": "DLSS 5 (experimental)",
+          "about": "DLSS 5 neural rendering through ReShade and RenoDX's DLSS 5 add-on, from dlss5\\ beside the layer (get it with Get-DLSS5.cmd). On: the layer takes DLSS from dlss5\\ and loads ReShade from dlss5\\reshade\\; the normal dlss\\ and streamline\\ folders stay as they are. Off: nothing changes. Choose DLSS as the upscaler in the game; ReShade's overlay opens with Home.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On"
+            },
+            {
+              "value": "off",
+              "label": "Off"
+            }
+          ]
+        },
+        {
+          "key": "rt",
+          "label": "Ray tracing",
+          "env": "LARP_RT",
+          "about": "Hardware ray tracing, or rays traced against nothing (faster, wrong lighting).",
+          "choices": [
+            {
+              "value": "hardware",
+              "label": "Hardware",
+              "env": "hardware"
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "env": "off"
+            }
+          ]
+        },
+        {
+          "key": "perf_overlay",
+          "label": "Performance overlay (F9)",
+          "env": "LARP_PERF_OVERLAY",
+          "about": "Shows the F9 performance panel from the start.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "1"
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "env": "0"
+            }
+          ]
+        },
+        {
+          "key": "tearing",
+          "label": "Tearing (uncapped present)",
+          "env": "LARP_NO_TEARING",
+          "about": "Off stops tearing presents.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "Allowed"
+            },
+            {
+              "value": "off",
+              "label": "Not allowed",
+              "env": "1"
+            }
+          ]
+        },
+        {
+          "key": "gpu_crash_diagnostics",
+          "label": "GPU crash diagnostics",
+          "env": "LARP_D3D12_DRED",
+          "about": "Records where the GPU stopped when the driver resets (slower). Turn on to report a device-removed crash.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "1"
+            },
+            {
+              "value": "off",
+              "label": "Off"
+            }
+          ]
+        }
       ]
     }
   }

@@ -4,3 +4,6 @@ src-tauri/target/
 src-tauri/gen/
 .pnpm-store/
 release/
+dist-release/
+test-results/
+playwright-report/

@@ -20,6 +20,38 @@ pub struct ProgressRule {
     pub fields: Vec<String>,
 }
 
+/// One choice of a launch option: what it sets. `value` "" never appears (that is "default").
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OptionChoice {
+    pub value: String,
+    pub label: String,
+    /// Environment value; None with an `env` option removes the variable.
+    pub env: Option<String>,
+    /// Arguments the game gets after `--`.
+    pub game_args: Vec<String>,
+}
+
+/// A named launch option (resolution, DLSS preset...): set per install and per player, empty
+/// meaning "the default" (the layer's for an install, the install's for a player).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LaunchOption {
+    pub key: String,
+    pub label: String,
+    pub about: String,
+    pub env: Option<String>,
+    pub choices: Vec<OptionChoice>,
+}
+
+/// How a kind's native mods are switched: a folder variable and an "off" variable.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ModsSupport {
+    pub dir_env: Option<String>,
+    pub off_env: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Kind {
@@ -32,6 +64,55 @@ pub struct Kind {
     pub bindings_env: Option<String>,
     pub bindings_file: Option<String>,
     pub progress: Vec<ProgressRule>,
+    /// Arguments for `{prepareArgs}` in `translate`, by mode (full, balanced, fast).
+    pub prepare_modes: BTreeMap<String, Vec<String>>,
+    pub launch_options: Vec<LaunchOption>,
+    pub mods: Option<ModsSupport>,
+}
+
+impl Kind {
+    /// The environment changes and game arguments of the chosen options. `install` and `player`
+    /// map option keys to choice values; the player's wins, empty means not chosen.
+    /// The choice in effect for one launch option: the player's, else the install's.
+    pub fn choice(
+        &self,
+        install: &BTreeMap<String, String>,
+        player: &BTreeMap<String, String>,
+        key: &str,
+    ) -> Option<String> {
+        let o = self.launch_options.iter().find(|o| o.key == key)?;
+        let v = player
+            .get(key)
+            .filter(|v| !v.is_empty())
+            .or_else(|| install.get(key).filter(|v| !v.is_empty()))?;
+        o.choices
+            .iter()
+            .find(|c| &c.value == v)
+            .map(|c| c.value.clone())
+    }
+
+    pub fn resolve_options(
+        &self,
+        install: &BTreeMap<String, String>,
+        player: &BTreeMap<String, String>,
+    ) -> (Vec<(String, Option<String>)>, Vec<String>) {
+        let mut env = vec![];
+        let mut args = vec![];
+        for o in &self.launch_options {
+            let pick = player
+                .get(&o.key)
+                .filter(|v| !v.is_empty())
+                .or_else(|| install.get(&o.key).filter(|v| !v.is_empty()));
+            let Some(c) = pick.and_then(|v| o.choices.iter().find(|c| &c.value == v)) else {
+                continue;
+            };
+            if let Some(var) = &o.env {
+                env.push((var.clone(), c.env.clone()));
+            }
+            args.extend(c.game_args.iter().cloned());
+        }
+        (env, args)
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

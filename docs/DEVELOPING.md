@@ -1,0 +1,93 @@
+# Developing the Playthrough Launcher
+
+How to build, test and release it, and where the code is. For using it, see the
+[user guide](USER-GUIDE.md).
+
+## Building from source
+
+Requirements: Rust (stable), Node 22, and the WebView2 runtime.
+
+```powershell
+npx --yes pnpm@10 install --frozen-lockfile
+npx --yes pnpm@10 tauri build     # exe: src-tauri\target\release\playthrough-launcher.exe
+cd src-tauri; cargo test          # 50 tests: saves, sync, detection, checks, crashes, options, mods, DLSS 5
+npx --yes pnpm@10 test:ui         # 30 UI tests in Edge over a fake back end
+```
+
+The UI tests (`tests/ui`, `playwright.config.ts`) start the Vite dev server and open
+`tests/ui/harness.html`, which loads the real UI with Tauri's IPC mocked by `tests/ui/fake.ts`.
+They cover the tools, PC checks and fixes, install files, options, launch options, mods, the
+checks before Play, FPS, minimized play, the end-of-run panels, the Play panel's switches,
+sharing for sync, the Saves window, VISE and DLSS 5. None of it is part of
+`vite build` or the release. They use the installed Microsoft Edge, so nothing is downloaded.
+
+For development, `npx pnpm@10 tauri dev` runs the launcher with hot reload. The environment
+variable `PLAYTHROUGH_LAUNCHER_ROOT=<folder>` points a copy at a separate data folder. That's
+handy for running two "PCs" side by side on one machine against one sync folder.
+
+## Making a release
+
+Every build handed out gets its own version (see [CHANGELOG.md](../CHANGELOG.md)). Before a release, raise it
+with `scripts\bump-version.ps1 -Version 0.9.0` (numbered 0.Minor.Revision: a feature or change
+raises Minor, a bug fix Revision) and add a line to the changelog. `make-release.ps1` refuses a version already tagged on
+another commit, and tags the release commit `v<version>`. The window shows the version under
+its title.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\make-release.ps1
+```
+
+1. **Checks.** It refuses if the working tree has uncommitted changes. Pass `-AllowDirty` to
+   package anyway, and the package is then labelled `-dirty`.
+2. **Tests and build.** It runs the Rust tests, then builds the exe with
+   `npx pnpm@10 tauri build`.
+   - `-SkipTests` skips the tests.
+   - `-SkipBuild` packages the exe that's already built.
+3. **Packaging.** It creates `dist-release\playthrough-launcher-<version>-<branch>-<commit>\`,
+   holding:
+   - `playthrough-launcher.exe`;
+   - `portable.flag` (leave it out with `-NoPortable`);
+   - `README.md` and the `docs` folder;
+   - `VERSION.txt`, with the version, branch, commit, build time and the exe's SHA-256.
+4. **Zip.** It zips that folder to `dist-release\<same name>.zip` and prints the path.
+
+No config, players, saves or logs from this PC are included.
+
+## Code layout
+
+- **`src-tauri/src/saves.rs`:** a port of `save-manager\saves.ps1`.
+  - The header is at the start of blob 0: title UTF-16 at 0x28, slot at 0x128, percent as an
+    f32 at 0x158.
+  - A save's identity is the SHA-256 of blob 0.
+  - Library folders and `info.json` use the script's format, so both tools read each other's
+    entries.
+  - Also covers backups, restore and import.
+- **`sync.rs`:** folder sync (snapshots, lock, pull, push, conflicts, history).
+- **`chapters.rs` + `defaults/chapters.json`:** the chapter list, % bands and the autosave rule
+  (a title starting with `(Autosave)`).
+- **`ini.rs`, `settings.rs`:**
+  - the schema read from the layer's own settings.ini comments;
+  - writing settings before launch, and the diff after exit.
+- **`run.rs`:** the environment, launch, piped output, progress, and the steps after a run.
+- **`model.rs`:** players and profiles.
+- **`store.rs`:** the data folder, portable mode and `config.json`.
+- **`procs.rs`:** detecting running layers, and keeping Windows awake.
+- **`errors.rs`:** the troubleshooting database, matched by code, log text and crash site.
+- **`setup.rs`:** PC checks and fixes, and the install file check (`release-scripts/runtimes.json`).
+- **`output.rs`:** reading the layer's output: FPS, shader counts, the crash record.
+- **`mods.rs`:** mods folders (list, on/off, add, remove, ReShade) and the VISE switch.
+- **`dlss5.rs`:** DLSS 5's own folder beside the layer, its ReShade.ini, and what a run sets.
+- **`larpdir.rs`:** keeping larp's own save folder in step with a player (opt-in).
+- **`kinds.rs` + `defaults/layer_kinds.json`:** what each layer kind takes: commands,
+  launch options, mods variables.
+- **`release-scripts/`:** the download scripts shipped in the release's `scripts` folder.
+- **`detect.rs`:** finding installs in a folder and filling in their paths.
+- **`main.rs`:** the commands the UI calls.
+- **`src/main.ts`, `src/api.ts`, `src/style.css`:** the UI, plain TypeScript with no framework.
+- **`scripts/make-release.ps1`:** the release package.
+- **`tests/ui/`:** UI tests and their fake back end (development only).
+
+## Not built yet
+
+- Bundle logs.
+

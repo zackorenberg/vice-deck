@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "_note": "Chapters in story order; each title matches a save's mission name (case, apostrophe style and spacing ignored), or use {\"regex\": \"...\"}. The list's [Spoiler] missions are left out, so those saves fall into the percentage bands until assigned. Source: Zac's mission list, 2026-12-12.",
+  "version": 2,
+  "_note": "Chapters in story order. titles: main story and mandatory short tasks, in order; optional: optional and missable story jobs. A save's mission name is matched ignoring case, punctuation and spacing; {\"regex\": \"...\"} also works. A save whose mission isn't listed is placed by its completion % between saves already placed; the bands are the last resort. Source: Zac's full mission list, 2026-12-13.",
   "chapters": [
     {
       "name": "Chapter 1: Just Like Paradise",
@@ -8,24 +8,43 @@
         "Prologue",
         "Gone Fishing",
         "Gear Up",
-        "Just A Scratch",
-        "Lab Fees",
         "Unwanted Attention",
+        "Lab Fees",
         "Pipework",
+        "Just a Scratch",
         "Hey Arnold!",
         "Island Dreams",
         "Feng Shui",
         "Coming Home",
-        "Buck Me",
         "Clean Up After Donnie",
+        "Buck Me",
         "Down to Earth",
-        "Clear Skies",
+        "Deposit Cash Into BuckMe",
+        "Save for the Future",
         "Day Release",
+        "Clear Skies",
+        "Building a Life",
         "Swamped",
+        "Don Gone",
         "Recalibration",
         "Tourist Trap",
         "Home Sweet Home",
         "Discharge Time"
+      ],
+      "optional": [
+        "Get Shirley's Rum",
+        "Steal the Scooter",
+        "Pick Up Groceries",
+        "Buy Flowers",
+        "Buy Lucia a Necklace",
+        "Get The Chop",
+        "Get Lucia's Clothes",
+        "Catch a Bigger Fish",
+        "Meditate with Lucia",
+        "Find the Lost Drugs",
+        "Clock Out",
+        "Ring the Bell!",
+        "Donnie's Lost Drugs"
       ]
     },
     {
@@ -33,46 +52,71 @@
       "titles": [
         "What's in the Bag?",
         "Ambulance Chaser",
+        "Play Nurse",
+        "Overnight Charges",
         "Just Moved In",
         "Girls' Trip",
         "Moses",
+        "New Look",
+        "How Do I Look?",
+        "Got Pills?",
+        "Painkiller Supplier",
         "Daily Driver",
+        "Behind on Payments",
         "Slam Dunk",
         "Breakfast Run",
         "Coffee Break",
+        "Prepare for Vice City",
         "Afternoon Delight",
         "Checking Out"
+      ],
+      "optional": [
+        "Pick Up a Gun",
+        "Thrillbillies",
+        "Twist Wrist, Smash, Grab",
+        "Hit Avery Pawn",
+        "Hit Kingpin Bowling",
+        "Impounded Vehicle"
       ]
     },
     {
-      "name": "Chapter 3: TADM, Welcome to Vice City",
+      "name": "Chapter 3: Tits, Ass, Drug Money",
       "titles": [
         "Welcome to Vice City",
         "Dealer's Choice",
         "Meet the Heders",
         "Dubious Provenance",
         "Mami Knows Best",
-        "South Leonida Estate",
         "Tyrone",
         "Here, Kitty Kitty",
-        "Car Services",
+        "Send Money to Lorena",
+        "Car Service",
+        "Send More Money to Lorena",
         "Top Billing",
         "Boobie Time",
+        "Yasmani's Jewelry Jobs",
         "First Impressions",
         "Caught Slipping",
         "Crosstown Traffic",
         "Credit Check",
-        "Steal the Zorruso for Randy",
+        "Clonin' Keys, Makin' Gs",
         "Sinfrontera National Bank",
         "Security Expert",
+        "Heist Planning",
         "Ride or Die",
         "Company Property",
         "The Missing Link",
         "Safe Word",
         "Cooties",
-        "Bricked Up",
+        "South Leonida Real Estate",
         "Hidden Charges",
+        "Bricked Up",
         "The Cartel Heist"
+      ],
+      "optional": [
+        "Get Your Wheels",
+        "Race Against Yago",
+        "Pick Up Shayna"
       ]
     },
     {
@@ -86,11 +130,12 @@
         "Heavy Lifting",
         "Photo/Shoot",
         "Making Gainz",
+        "Blood Sweat and Gear",
+        "Too Much Baggage",
         "Watch It",
         "Cash Injections",
         "Amateur Hour",
         "Dirty Work",
-        "Too Much Baggage",
         "Adventures in Babysitting",
         "Fresh Evidence",
         "Power Play",
@@ -101,7 +146,16 @@
         "Team Building",
         "Fully Catered",
         "VCIA Takedown",
-        "Sunset"
+        "Tie Up Loose Ends",
+        "Sunset",
+        "Starting From Zero"
+      ],
+      "optional": [
+        "Pool Day",
+        "Attend Eddie Acosta's Party",
+        "It's a Date!",
+        "Bad Driver!",
+        "That's Where the Money Is…"
       ]
     },
     {
@@ -109,11 +163,15 @@
       "titles": [
         "Bird in the Hand",
         "Taking Liberties",
-        "VC Baby",
         "Doggie Bag",
+        "VC Baby",
         "Operation Savage Glory",
-        "Protective Custody"
-      ]
+        "Honest Abe",
+        "Unfinished Business",
+        "Protective Custody",
+        "The End of the Road"
+      ],
+      "optional": []
     }
   ],
   "bands": [
