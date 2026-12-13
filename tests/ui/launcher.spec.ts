@@ -340,3 +340,18 @@ test("the larp-folder switch is in the Play panel and saved for the player", asy
   await expect.poll(async () => ((await calls(page, "update_player")).at(-1)?.args.player as { syncLarpFolder: boolean })?.syncLarpFolder).toBe(true);
   await expect(box).toBeChecked();
 });
+
+test("sync: after choosing a folder, an unshared player says so and can be shared from Play or the sync settings", async ({ page }) => {
+  await expect(page.locator(".panel.play")).toContainText("set a sync folder");
+  await page.evaluate(() => (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke("set_sync", { folder: "Z:\\Sync", machineName: "PC" }));
+  await nav(page, "Options");
+  await expect(page.locator("#unshared")).toContainText("Zac");
+  await nav(page, "Play");
+  const play = page.locator(".panel.play");
+  await expect(play).toContainText("not shared yet");
+  await play.locator("#q-share").click();
+  expect((await calls(page, "sync_share")).length).toBe(1);
+  await expect(play).not.toContainText("not shared yet");
+  await nav(page, "Options");
+  await expect(page.locator("#unshared")).toHaveCount(0);
+});

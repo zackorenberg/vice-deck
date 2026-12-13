@@ -244,6 +244,13 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
   items.push(quick("larp's own save folder", h("label", { class: "check", id: "q-larp" },
     h("input", { type: "checkbox", checked: !!p.syncLarpFolder, onchange: (e: Event) => run(() => save({ syncLarpFolder: (e.target as HTMLInputElement).checked })) }),
     h("span", {}, "Keep in step with this player")), h("span", { title: LARP_FOLDER_ABOUT }, "after each session; the old copy goes to _to_delete")));
+  if (S.config.syncFolder && !p.syncId) {
+    items.push(quick("Sync between PCs", h("span", { class: "qrow" },
+      btn("Share to the sync folder", () => shareFlow(p), "b small primary", { id: "q-share" })),
+      h("span", { class: "bad" }, "not shared yet: nothing of this player is in the sync folder")));
+  } else if (!S.config.syncFolder) {
+    items.push(quick("Sync between PCs", h("span", { class: "muted small" }, "off"), h("span", {}, "set a sync folder under Options & paths")));
+  }
   const rest = opts.filter((o) => o.key !== "dlss5");
   const changed = rest.filter((o) => p.options[o.key]).length;
   const more = rest.length ? h("details", { class: "more-opts", id: "q-more" },
@@ -456,10 +463,17 @@ async function syncHistory(p: Player) {
       : h("p", { class: "muted" }, "Nothing in the sync folder yet."));
 }
 
+async function shareFlow(p: Player) {
+  await api.syncShare(p.id);
+  closeModal();
+  await refresh();
+  return `${p.name} is now in the sync folder. Its saves go there after each session, and the other PC can Join it under Options & paths.`;
+}
+
 function syncSection(p: Player): HTMLElement[] {
   if (!S.config.syncFolder) return [h("h3", {}, "Sync"), h("p", { class: "muted small" }, "Sync is off. Choose a sync folder under Paths & import to share this player's saves with another PC.")];
   if (!p.syncId) return [h("h3", {}, "Sync"), h("p", { class: "muted small" }, "Shares only this player's game saves through the sync folder. Settings and backups stay on each PC."),
-    h("div", { class: "row" }, btn("Share this player", async () => { await api.syncShare(p.id); closeModal(); await refresh(); return `${p.name} is now synced.`; }, "b primary"))];
+    h("div", { class: "row" }, btn("Share this player", () => shareFlow(p), "b primary"))];
   return [h("h3", {}, "Sync"), h("p", { class: "muted small" }, `Synced as ${p.syncId}.`),
     h("div", { class: "row" },
       btn("Sync now", () => { closeModal(); return syncNowFlow(p); }),
@@ -478,8 +492,16 @@ function viewSync(m: HTMLElement) {
         S.config.syncFolder ? btn("Turn sync off", async () => { if (!await ask("Turn sync off on this PC? Shared players can't start until it's back on or you stop syncing them.")) return; await api.setSync("", d.name); await refresh(); return "Sync is off."; }) : null,
         h("span", { class: "spacer" }),
         btn("Open sync log", () => api.open(`${S.root}\\logs\\sync.log`)),
-        btn("Save", async () => { await api.setSync(d.folder, d.name); await refresh(); return d.folder ? "Sync folder saved." : "Sync is off."; }, "b primary"))));
+        btn("Save", async () => { await api.setSync(d.folder, d.name); await refresh(); return d.folder ? "Sync folder saved. Now share a player below: until then nothing is copied there." : "Sync is off."; }, "b primary"))));
   if (!S.config.syncFolder) return;
+  const unshared = S.players.filter((x) => !x.player.syncId);
+  if (unshared.length) {
+    m.append(h("h3", {}, "Players on this PC not in the sync folder"), h("div", { class: "panel", id: "unshared" },
+      h("p", { class: "muted small" }, "Sync copies only shared players. Share one here to put its game saves in the sync folder; the other PC then Joins it below."),
+      ...unshared.map((x) => h("div", { class: "row" }, h("span", { class: "dot", style: `background:${x.player.color}` }), h("span", {}, x.player.name),
+        h("span", { class: "muted small" }, x.saves ? `${x.saves} saves` : "no saves yet"), h("span", { class: "spacer" }),
+        btn("Share", () => shareFlow(x.player), "b primary", { "data-share": x.player.id })))));
+  }
   const list = h("div", {}, h("p", { class: "muted" }, "Reading the sync folder…"));
   m.append(h("h3", {}, "Shared players in the sync folder"), h("div", { class: "panel" }, list));
   void api.syncRemote().then((rs) => {
@@ -500,7 +522,7 @@ function viewSync(m: HTMLElement) {
               return "Joined. The saves come in when you press Play or Sync now.";
             }, "b primary"))));
         })))
-      : h("p", { class: "muted" }, "No shared players yet. Share one from its ⋯ menu."));
+      : h("p", { class: "muted" }, "No shared players yet. Share one above."));
   }).catch((e) => list.replaceChildren(h("p", { class: "warn" }, String(e))));
 }
 
