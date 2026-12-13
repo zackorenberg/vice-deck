@@ -1,6 +1,6 @@
 [package]
 name = "playthrough-launcher"
-version = "0.12.2"
+version = "0.12.3"
 edition = "2024"
 
 [workspace]

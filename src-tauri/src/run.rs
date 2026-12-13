@@ -201,6 +201,15 @@ pub fn install_warnings(root: &Root, inst: &Install) -> Vec<String> {
     {
         v.push("Extra environment has LARP_NO_MODS=1: no native mods load (ReShade and DLSS 5 included), whatever a player's Mods choice says.".into());
     }
+    if !inst.dlss_path.trim().is_empty() {
+        let d = root.resolve(&inst.dlss_path);
+        if d.join("nvngx_dlss.dll").is_file() && !d.join("nvngx_dlssd.dll").is_file() {
+            v.push(format!(
+                "{} has nvngx_dlss.dll but no nvngx_dlssd.dll: Ray Reconstruction then uses whatever copy the NVIDIA driver downloaded (C:\\ProgramData\\NVIDIA\\NGX), which may be another version. Put nvngx_dlssd.dll from the same DLSS release beside it.",
+                d.display()
+            ));
+        }
+    }
     let exe = root.resolve(&inst.exe);
     if !inst.cache_dir.trim().is_empty() && !is_source_build(&exe) {
         if let Some(r) = under_larp_root(&root.resolve(&inst.cache_dir)) {
@@ -1112,6 +1121,30 @@ pub fn read_log(log: &Path, want_fps: bool) -> (String, Scan) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_dlss_folder_without_ray_reconstruction_is_a_warning() {
+        let t = tempfile::tempdir().unwrap();
+        let root = Root {
+            exe_dir: t.path().into(),
+            root: t.path().into(),
+            portable: true,
+        };
+        let d = t.path().join("dlss");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("nvngx_dlss.dll"), "x").unwrap();
+        let inst = Install {
+            dlss_path: d.display().to_string(),
+            ..Default::default()
+        };
+        assert!(
+            install_warnings(&root, &inst)
+                .iter()
+                .any(|w| w.contains("nvngx_dlssd.dll"))
+        );
+        std::fs::write(d.join("nvngx_dlssd.dll"), "x").unwrap();
+        assert!(install_warnings(&root, &inst).is_empty());
+    }
+
     use super::*;
     #[test]
     fn env_is_clean() {
