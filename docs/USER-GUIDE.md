@@ -184,7 +184,75 @@ For a Play session, the launcher does the following:
   environment.
 - Keys the install's schema doesn't know are listed separately and are never written.
 - **Duplicate**, **Rename**, **Delete** and **Make default** are on each profile.
-  **+ From a settings.ini…** imports one.
+
+### Making profiles
+
+| Button (Settings) | What it does |
+|---|---|
+| **+ New profile** | An empty profile |
+| **+ From a preset…** | A profile from a built-in starting point (below) |
+| **+ Import from other installs…** | Lists every `settings.ini` other installs and layers wrote, newest first, with their main values. Tick the ones to keep and name them; only those become profiles. Nothing changes in those folders |
+| **+ From a settings.ini…** | One file you pick |
+
+The import looks in the launcher's folder and the one above it, each install's folder, larp's
+own data folder (`%LOCALAPPDATA%\larp\data`) and the players' data folders. **Look in another
+folder…** searches one more.
+
+Built-in presets:
+
+| Preset | Settings | DLSS 5 |
+|---|---|---|
+| DLSS 5 | DLSS Quality, Ray Reconstruction on, frame generation off, Reflex on | On |
+| RTX: DLSS Quality + frame generation 2x | VODKA's RTX preset: DLSS Quality, DLSS frame generation 2x, Reflex on | Off |
+| FSR Quality + FSR frame generation 2x | VODKA's setup for cards without DLSS frame generation | Off |
+| Steady 30 | 30 fps cap, DLSS Balanced, frame generation off, Reflex on | Off |
+| Light on the CPU | Draw distance 70%, crowds and traffic 75% | not set |
+
+### DLSS 5, ReShade and launch options in a profile
+
+Above its keys, a profile has three more fields:
+
+- **DLSS 5**: on, off, or not set (the install's choice).
+- **ReShade profile**: which ReShade setup DLSS 5 runs use (next section), or the install's own.
+- **Launch options**: resolution, DLSS preset and the rest, folded underneath.
+
+At Play the order is: the layer's default, then the install, then the player's profile, then
+the player's own choices. So one profile can be "Steady 30" with DLSS 5 off and another
+"Max detail" with DLSS 5 on and its own ReShade look; switching the Profile on the Play panel
+switches all of it. The Play panel's DLSS 5 select says "Profile's (On)" when the value comes
+from the profile.
+
+### ReShade profiles
+
+A **ReShade profile** is a ReShade setup of its own, in `reshade-profiles\<name>\` in the
+launcher's folder. It holds:
+
+| File or folder | What it is |
+|---|---|
+| `ReShade.ini` | ReShade's settings and the DLSS 5 add-on's tuning (Strength, Style, Look) |
+| Presets (`*.ini`) | Which effects are on and their values; pick the one in use |
+| `Shaders\`, `Textures\` | Third-party shaders (`.fx`, `.fxh`) and the textures they load |
+
+`reshade-profiles\_shared\Shaders` and `Textures` are searched after a profile's own, for packs
+every profile uses.
+
+- **+ New ReShade profile…** (Settings) makes one: a copy of the DLSS 5 setup a player plays
+  with now (also **Save this ReShade setup as a profile…** in the DLSS 5 dialog), a ReShade
+  folder with a `ReShade.ini`, a zip (an exported profile or a ReShade setup), or empty.
+- Each profile has **Import a preset…**, **Add shaders…** (files, a folder, or a shader pack's
+  zip, whose `Shaders` and `Textures` go where they belong), **Add textures…**, the same for the
+  shared folders, **Open folder**, **Export…** (a zip), **Rename** and **Remove**.
+- A file that's already there, and a removed profile, go to `_to_delete`.
+- While DLSS 5 is on, the run points ReShade at the profile's folder
+  (`RESHADE_BASE_PATH_OVERRIDE`). Before each run the launcher sets five lines in its
+  `ReShade.ini` and nothing else: `AddonPath` (where the DLSS 5 add-on is), `EffectSearchPaths`
+  and `TextureSearchPaths` (the profile's and the shared folders), `PresetPath` if none is set,
+  and the add-on's `NRRuntimePath` (the DLSS 5 model). What you change in the game is saved
+  into the profile.
+- ReShade itself, the add-on and the DLSS 5 files stay in the install's `dlss5` folder and are
+  never copied into a profile. ReShade add-ons (`.addon64`) go there (DLSS 5 → **Files…**);
+  texture mods that are game mods (`.dll`, `.asi`) go under **Mods**.
+- A player can pick a different ReShade profile, or the install's setup, on the Play panel.
 
 ## The archive
 

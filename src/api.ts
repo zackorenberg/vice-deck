@@ -46,11 +46,14 @@ export type Manifest = { id: string; parents: string[]; machine: string; created
 export type HistoryItem = { manifest: Manifest; thisPc: boolean; isBase: boolean; tip: boolean };
 export type RemoteView = { syncId: string; name: string; createdBy: string; latest: Manifest | null; lockedBy: string | null };
 export type Prepared = { ready: boolean; status: SyncStatus; notes: string[] };
-export type Profile = { version: number; id: string; name: string; values: Record<string, string> };
+export type Profile = { version: number; id: string; name: string; values: Record<string, string>; options?: Record<string, string>; reshade?: string; about?: string };
+export type Preset = { id: string; name: string; about: string; values: Record<string, string>; options: Record<string, string> };
+export type FoundIni = { path: string; folder: string; modified: number; values: Record<string, string> };
+export type ReshadeProfile = { version: number; id: string; name: string; about: string; dir: string; presets: string[]; preset: string; shaders: number; textures: number; strength: string; style: string };
 export type InstallView = { install: Install; problems: string[]; warnings: string[]; sharesCacheWith: string[]; hasSchema: boolean; dlss5: string };
 export type RunInfo = { pid: number; mode: string; installId: string; installName: string; playerId: string; started: string; log: string; command: string };
 export type AppView = {
-  version: string; root: string; exeDir: string; portable: boolean; config: Config; players: PlayerCard[]; profiles: Profile[];
+  version: string; root: string; exeDir: string; portable: boolean; config: Config; players: PlayerCard[]; profiles: Profile[]; reshadeProfiles: ReshadeProfile[];
   installs: InstallView[]; kinds: string[]; kindDefs: Record<string, Kind>; running: RunInfo | null; runningLayers: string[]; gameExeFound: boolean;
 };
 export type KeyInfo = { key: string; section: string; label: string; description: string; values: string[]; valuesText: string; takesEffect: string; env: string | null; templateValue: string };
@@ -78,6 +81,17 @@ export const api = {
   saveProfile: (profile: Profile, makeDefault: boolean) => invoke<Profile>("save_profile", { profile, makeDefault }),
   deleteProfile: (id: string) => invoke<void>("delete_profile", { id }),
   importProfile: (name: string, path: string) => invoke<Profile>("import_profile", { name, path }),
+  profilePresets: () => invoke<Preset[]>("profile_presets"),
+  profileFromPreset: (presetId: string, name: string) => invoke<Profile>("profile_from_preset", { presetId, name }),
+  findSettingsFiles: (extra?: string) => invoke<FoundIni[]>("find_settings_files", { extra }),
+  reshadeCreate: (name: string, from?: string) => invoke<ReshadeProfile>("reshade_create", { name, from }),
+  reshadeFromDlss5: (playerId: string, name: string) => invoke<ReshadeProfile>("reshade_from_dlss5", { playerId, name }),
+  reshadeRename: (id: string, name: string) => invoke<void>("reshade_rename", { id, name }),
+  reshadeRemove: (id: string) => invoke<void>("reshade_remove", { id }),
+  reshadeAdd: (id: string, what: string, files: string[], shared: boolean) => invoke<string>("reshade_add", { id, what, files, shared }),
+  reshadeSetPreset: (id: string, file: string) => invoke<void>("reshade_set_preset", { id, file }),
+  reshadeExport: (id: string, to: string) => invoke<void>("reshade_export", { id, to }),
+  reshadeFolder: (id: string, sub: string) => invoke<string>("reshade_folder", { id, sub }),
   schema: (installId: string) => invoke<Schema | null>("get_schema", { installId }),
   setSchemaSource: (installId: string, path: string) => invoke<number>("set_schema_source", { installId, path }),
   resolveSetting: (playerId: string, key: string, value: string | null, action: "keep" | "profile" | "discard") => invoke<void>("resolve_setting", { playerId, key, value, action }),

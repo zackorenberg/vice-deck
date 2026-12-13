@@ -26,6 +26,11 @@ the download scripts it ships are separate, and run only when you run them.
 - **DLSS 5 (experimental).** A switch that points the layer at a separate DLSS 5 folder
   (ReShade, RenoDX's DLSS 5 add-on and NVIDIA's model for your card), leaving the normal DLSS
   and Streamline alone. See [DLSS 5](docs/USER-GUIDE.md#dlss-5).
+- **Profiles and ReShade profiles.** A settings profile can turn DLSS 5 on and pick its own
+  ReShade setup, so "Steady 30" and "Max detail + DLSS 5" are one switch apart. Built-in
+  presets, profiles imported from other installs' `settings.ini`, and ReShade profiles with
+  their own presets, shaders and textures. See
+  [Settings profiles](docs/USER-GUIDE.md#settings-profiles-and-overrides).
 - **PC checks and fixes.** GPU and driver, page file, shader cache, the layer's files, each
   with a fix button where one exists.
 - **Troubleshooting.** A crash or a failed start is matched against known causes, with steps.

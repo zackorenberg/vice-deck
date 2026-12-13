@@ -177,7 +177,7 @@ pub fn gpu_tier(gpu_name: &str) -> Option<&'static str> {
 }
 
 /// `text` with `key` in `[section]` set to `value`, or taken out for None (case ignored).
-fn ini_set(text: &str, section: &str, key: &str, value: Option<&str>) -> String {
+pub fn ini_set(text: &str, section: &str, key: &str, value: Option<&str>) -> String {
     let head = format!("[{section}]");
     let mut out: Vec<String> = vec![];
     let (mut inside, mut seen, mut done) = (false, false, false);

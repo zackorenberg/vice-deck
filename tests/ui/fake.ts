@@ -1,5 +1,5 @@
 // A fake back end: the answers the UI tests need, kept in memory.
-import type { AppView, Check, CheckInfo, InstallFiles, Kind, ModsView, Player, RunInfo } from "../../src/api";
+import type { AppView, Check, CheckInfo, InstallFiles, Kind, ModsView, Player, Profile, ReshadeProfile, RunInfo } from "../../src/api";
 
 const option = (key: string, label: string, env: string | null, choices: [string, string, string | null][]) => ({
   key, label, about: `${label} (test)`, env, choices: choices.map(([value, l, e]) => ({ value, label: l, env: e, gameArgs: value === "skip" ? ["-skipToIIS"] : [] })),
@@ -39,14 +39,14 @@ export function fakeState() {
     lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, syncLarpFolder: false, options: {}, mods: "",
   };
   const state: AppView = {
-    version: "0.11.1", root: "C:\\L", exeDir: "C:\\L", portable: true,
+    version: "0.12.0", root: "C:\\L", exeDir: "C:\\L", portable: true,
     config: {
       installs: [{ id: "vodka-070", name: "VODKA 0.7.0", kind: "vodka", exe: "D:\\vodka\\vodka.exe", cacheDir: "D:\\cache", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [], options: { resolution: "2560x1440" } }],
       defaultInstall: "vodka-070", gameDir: "D:\\game", gameExeName: "game_scarlett_master.exe", playersRoot: "players", backupKeep: 10, currentPlayer: "zac",
       defaultProfile: "", saveManagerDir: "", theme: "dark", syncFolder: "", machineName: "PC", showFps: true, minimizeWhilePlaying: false, checksBeforePlay: {}, findInstallsWider: false,
     },
     players: [{ player, percent: 35.6, mission: "Afternoon Delight", chapter: "Chapter 2", saves: 2, dataDir: "C:\\L\\players\\zac\\data", sync: null }],
-    profiles: [], installs: [], kinds: ["vodka"], kindDefs: { vodka }, running: null, runningLayers: [], gameExeFound: true,
+    profiles: [], reshadeProfiles: [], installs: [], kinds: ["vodka"], kindDefs: { vodka }, running: null, runningLayers: [], gameExeFound: true,
   };
   state.installs = state.config.installs.map((install) => ({ install, problems: [], warnings: ["Cache folder is inside D:\\vodka (holds .larp-root). Fine for a release or portable layer; a source build would refuse it."], sharesCacheWith: [], hasSchema: true, dlss5: "" }));
   // What the checks return; tests change these.
@@ -137,6 +137,41 @@ export function fakeState() {
         case "stop": return null;
         case "error_db": return { entries: [] };
         case "open_path": return null;
+        case "get_schema": return { installId: "vodka-070", exeSha256: "", source: "", sections: ["picture"], keys: [{ key: "frame_rate", section: "picture", label: "Frame-rate cap", description: "Cap.", values: ["default", "30", "60"], valuesText: "", takesEffect: "At once.", env: null, templateValue: "default" }] };
+        case "save_profile": {
+          const pr = a.profile as Profile;
+          if (!pr.id) pr.id = pr.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+          state.profiles = [...state.profiles.filter((x) => x.id !== pr.id), pr];
+          if (a.makeDefault || !state.config.defaultProfile) state.config.defaultProfile = pr.id;
+          return pr;
+        }
+        case "profile_presets": return [
+          { id: "dlss5", name: "DLSS 5", about: "DLSS 5 on.", values: { upscaler: "dlss", upscaler_mode: "quality" }, options: { dlss5: "on" } },
+          { id: "steady30", name: "Steady 30", about: "30 fps.", values: { frame_rate: "30" }, options: { dlss5: "off" } },
+        ];
+        case "profile_from_preset": {
+          const pr: Profile = { version: 1, id: String(a.presetId), name: String(a.name), values: { frame_rate: "30" }, options: { dlss5: a.presetId === "dlss5" ? "on" : "off" }, reshade: "", about: "From the preset" };
+          state.profiles.push(pr);
+          return pr;
+        }
+        case "find_settings_files": return [
+          { path: "D:\\vodka-v0.6.0\\portable\\data\\7952987A\\settings.ini", folder: "D:\\vodka-v0.6.0\\portable\\data", modified: 1765000000, values: { frame_rate: "30", upscaler: "dlss" } },
+          { path: "D:\\larp\\data\\7952987A\\settings.ini", folder: "D:\\larp\\data", modified: 1764000000, values: {} },
+        ];
+        case "import_profile": {
+          const pr: Profile = { version: 1, id: `imp-${state.profiles.length}`, name: String(a.name), values: { frame_rate: "30" }, about: `Imported from ${a.path}` };
+          state.profiles.push(pr);
+          return pr;
+        }
+        case "reshade_create": case "reshade_from_dlss5": {
+          const id = String(a.name).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+          const r: ReshadeProfile = { version: 1, id, name: String(a.name), about: "", dir: `C:\\L\\reshade-profiles\\${id}`, presets: ["ReShadePreset.ini"], preset: "ReShadePreset.ini", shaders: 0, textures: 0, strength: "1", style: "0" };
+          state.reshadeProfiles.push(r);
+          return r;
+        }
+        case "reshade_add": { const r = state.reshadeProfiles.find((x) => x.id === a.id)!; if (a.what === "shaders") r.shaders += (a.files as string[]).length; return `${(a.files as string[]).length} files added`; }
+        case "reshade_remove": state.reshadeProfiles = state.reshadeProfiles.filter((x) => x.id !== a.id); return null;
+        case "reshade_folder": return `C:\\L\\reshade-profiles\\${a.id}${a.sub ? `\\${a.sub}` : ""}`;
         case "plugin:dialog|open": return (a.options as { multiple?: boolean } | undefined)?.multiple ? ["D:\\dl\\nvngx_dlssnr.dll", "D:\\dl\\ReShade64.dll", "D:\\dl\\renodx-dlss5.addon64"] : null;
         default: return null;
       }

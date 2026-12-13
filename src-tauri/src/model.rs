@@ -197,6 +197,13 @@ pub struct Profile {
     pub id: String,
     pub name: String,
     pub values: BTreeMap<String, String>,
+    /// Launch options (DLSS 5 among them) this profile sets: above the install's, below a
+    /// player's own. Empty values are ignored.
+    pub options: BTreeMap<String, String>,
+    /// The ReShade profile DLSS 5 runs use with this profile; empty = the install's own setup.
+    pub reshade: String,
+    /// Where it came from, shown in the list (a preset's name, an imported file).
+    pub about: String,
 }
 
 pub fn profiles_dir(root: &Root) -> PathBuf {

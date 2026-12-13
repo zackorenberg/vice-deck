@@ -271,7 +271,7 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.11.1");
+  await expect(page.locator("#version")).toHaveText("v0.12.0");
   await nav(page, "Installs");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");
@@ -392,4 +392,54 @@ test("the folded launch options stay open while choosing, and the while-playing 
   const saved = (await calls(page, "save_launcher_options")).at(-1)!.args;
   expect(JSON.stringify(saved)).toContain('"minimizeWhilePlaying":true');
   await expect(page.locator("#q-minimize")).toBeChecked();
+});
+
+test("a profile from a preset carries DLSS 5, and the Play panel says so", async ({ page }) => {
+  await nav(page, "Settings");
+  await page.locator("#from-preset").click();
+  page.once("dialog", (d) => d.accept("Max detail"));
+  await page.locator('[data-preset="dlss5"]').getByRole("button", { name: "Make this profile" }).click();
+  await expect(page.locator("#profile-links")).toBeVisible();
+  await expect(page.locator("#pl-dlss5")).toHaveValue("on");
+  // Pick it for the player: the DLSS 5 select now names the profile as where "on" comes from.
+  await nav(page, "Play");
+  await page.locator("#q-profile").selectOption("dlss5");
+  await expect(page.locator("#q-dlss5 option").first()).toHaveText("Profile's (On)");
+  await expect(page.locator(".panel.play")).toContainText("DLSS 5 on");
+});
+
+test("import from other installs makes profiles only from the ticked files", async ({ page }) => {
+  await nav(page, "Settings");
+  await page.locator("#import-ini").click();
+  const rows = page.locator("#ini-table tr[data-ini]");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("fps cap 30");
+  await page.locator("#ini-make").click();
+  expect(await calls(page, "import_profile")).toHaveLength(0);
+  await rows.first().locator("input[type=checkbox]").check();
+  await rows.first().locator("td input:not([type])").fill("Steady 30 (mine)");
+  await page.locator("#ini-make").click();
+  const c = await calls(page, "import_profile");
+  expect(c).toHaveLength(1);
+  expect(c[0].args.name).toBe("Steady 30 (mine)");
+  await expect(page.locator(".split .list")).toContainText("Steady 30 (mine)");
+});
+
+test("ReShade profiles: made, linked to a settings profile, shaders added, folders opened", async ({ page }) => {
+  await nav(page, "Settings");
+  await page.locator("#new-reshade").click();
+  await page.locator("#rs-empty").click();
+  await expect(page.locator("#rs-summary")).toContainText("Strength 1, Style Model A");
+  await page.locator("#rs-open").click();
+  expect((await calls(page, "open_path")).at(-1)!.args.path).toBe("C:\\L\\reshade-profiles\\dlss-5");
+  // A settings profile points at it, and the Play panel shows it.
+  page.once("dialog", (d) => d.accept("High"));
+  await page.locator(".split .list").getByRole("button", { name: "+ New profile" }).click();
+  await page.locator("#pl-reshade").selectOption("dlss-5");
+  expect(JSON.stringify((await calls(page, "save_profile")).at(-1)!.args)).toContain('"reshade":"dlss-5"');
+  await nav(page, "Play");
+  await page.locator("#q-profile").selectOption("high");
+  await expect(page.locator("#q-reshade option").first()).toHaveText("Profile's (DLSS 5)");
+  await page.locator("#q-reshade").selectOption("none");
+  expect(JSON.stringify((await calls(page, "update_player")).at(-1)!.args)).toContain('"reshade":"none"');
 });

@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
-import { open as pick } from "@tauri-apps/plugin-dialog";
-import { api, AppView, Check, CheckInfo, Detected, Install, InstallFiles, KeyInfo, LaunchOption, ModFile, Player, PlayerCard, Profile, Progress, RunEnded, Schema, SyncStatus } from "./api";
+import { open as pick, save as pickSave } from "@tauri-apps/plugin-dialog";
+import { api, AppView, Check, CheckInfo, Detected, Install, InstallFiles, KeyInfo, LaunchOption, ModFile, Player, PlayerCard, Preset, Profile, Progress, ReshadeProfile, RunEnded, Schema, SyncStatus } from "./api";
 
 type View = "players" | "settings" | "installs" | "paths" | "tools" | "trouble" | "running";
 let view: View = "players";
@@ -8,7 +8,7 @@ let S: AppView;
 let lastRun: RunEnded | null = null;
 let progress: Progress | null = null;
 const logLines: string[] = [];
-let settingsTarget: { kind: "profile"; id: string } | { kind: "player"; id: string } | null = null;
+let settingsTarget: { kind: "profile"; id: string } | { kind: "player"; id: string } | { kind: "reshade"; id: string } | null = null;
 let settingsInstall = "";
 let settingsSearch = "";
 let editingInstall: Install | null = null;
@@ -223,11 +223,13 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
       ...choices.map(([v, l]) => h("option", { value: v, selected: v === value }, l)));
   const quick = (label: string, control: HTMLElement, note?: Kid) => h("label", { class: "q" }, h("span", { class: "ql" }, label), control, note ? h("span", { class: "muted small" }, note) : null);
   const defInst = S.config.installs.find((i) => i.id === S.config.defaultInstall);
+  const prof = S.profiles.find((x) => x.id === (p.profile || S.config.defaultProfile));
+  const brings = profileBrings(prof);
   const consoleName: Record<string, string> = { "series-x": "Series X", "series-s": "Series S" };
   const items: HTMLElement[] = [
     quick("Install", sel("q-install", p.install, [["", `Default (${defInst?.name ?? "none"})`], ...S.config.installs.map((i) => [i.id, i.name] as [string, string])], (v) => save({ install: v }))),
     quick("Profile", sel("q-profile", p.profile, [["", `Default (${S.profiles.find((x) => x.id === S.config.defaultProfile)?.name ?? "none"})`], ...S.profiles.map((x) => [x.id, x.name] as [string, string])], (v) => save({ profile: v })),
-      `${overrides} setting override${overrides === 1 ? "" : "s"}`),
+      [brings, `${overrides} setting override${overrides === 1 ? "" : "s"}`].filter(Boolean).join(" · ")),
     quick("Console", sel("q-console", p.console, [["", `The install's (${consoleName[inst?.console ?? ""] ?? "layer default"})`], ["series-x", "Series X"], ["series-s", "Series S"]], (v) => save({ console: v }))),
   ];
   if (kind?.mods) {
@@ -238,13 +240,19 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
   const opts = kind?.launchOptions ?? [];
   const dlss = opts.find((o) => o.key === "dlss5");
   if (dlss && inst) {
-    const instOn = inst.options?.dlss5 === "on";
+    const fromProfile = prof?.options?.dlss5;
+    const instOn = (fromProfile ?? inst.options?.dlss5) === "on";
     const ready = iv?.dlss5 === "ready";
     items.push(quick("DLSS 5 (experimental)", h("span", { class: "qrow" },
-      sel("q-dlss5", p.options.dlss5 ?? "", [["", `Install's (${instOn ? "On" : "Off"})`], ["on", "On"], ["off", "Off"]], (v) => setOpt("dlss5", v), dlss.about),
+      sel("q-dlss5", p.options.dlss5 ?? "", [["", `${fromProfile ? "Profile's" : "Install's"} (${instOn ? "On" : "Off"})`], ["on", "On"], ["off", "Off"]], (v) => setOpt("dlss5", v), dlss.about),
       btn(ready ? "Files…" : "Set up…", () => dlss5Dialog(p.id), "b small")),
       ready ? null : h("span", { class: (p.options.dlss5 ?? (instOn ? "on" : "off")) === "on" ? "bad" : "muted small" },
         `${iv?.dlss5 === "incomplete" ? "files incomplete" : "not set up"}${(p.options.dlss5 ?? (instOn ? "on" : "off")) === "on" ? ": Play will refuse until it is" : ""}`)));
+    const profRs = prof?.reshade ? S.reshadeProfiles?.find((r) => r.id === prof.reshade)?.name ?? `${prof.reshade} (missing)` : "";
+    items.push(quick("ReShade profile", h("span", { class: "qrow" },
+      sel("q-reshade", p.options.reshade ?? "", [["", `Profile's (${profRs || "the install's setup"})`], ["none", "The install's setup"], ...(S.reshadeProfiles ?? []).map((r) => [r.id, r.name] as [string, string])], (v) => setOpt("reshade", v)),
+      btn("Edit…", () => { const id = p.options.reshade && p.options.reshade !== "none" ? p.options.reshade : prof?.reshade; settingsTarget = id ? { kind: "reshade", id } : null; if (id) { view = "settings"; render(); } else newReshadeDialog(); }, "b small")),
+      "used while DLSS 5 is on"));
   }
   items.push(quick("larp's own save folder", h("label", { class: "check", id: "q-larp" },
     h("input", { type: "checkbox", checked: !!p.syncLarpFolder, onchange: (e: Event) => run(() => save({ syncLarpFolder: (e.target as HTMLInputElement).checked })) }),
@@ -257,6 +265,7 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
     items.push(quick("Sync between PCs", h("span", { class: "muted small" }, "off"), h("span", {}, "set a sync folder under Options & paths")));
   }
   const rest = opts.filter((o) => o.key !== "dlss5");
+  const above = (k: string) => prof?.options?.[k] ? ["Profile's", prof.options[k]] as const : ["Install's", inst?.options?.[k]] as const;
   const changed = rest.filter((o) => p.options[o.key]).length;
   const launcherOpt = (key: "showFps" | "minimizeWhilePlaying", on: boolean) => run(async () => {
     await api.saveLauncherOptions({ showFps: S.config.showFps ?? true, minimizeWhilePlaying: S.config.minimizeWhilePlaying ?? false, checksBeforePlay: { ...(S.config.checksBeforePlay ?? {}) }, [key]: on });
@@ -269,7 +278,7 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
   const more = rest.length ? h("details", { class: "more-opts", id: "q-more", open: launchOptsOpen, ontoggle: (e: Event) => (launchOptsOpen = (e.target as HTMLDetailsElement).open) },
     h("summary", {}, `Launch options${changed ? ` (${changed} set for ${p.name})` : ""}`),
     h("div", { class: "quick" }, ...rest.map((o) => quick(o.label,
-      sel(`q-opt-${o.key}`, p.options[o.key] ?? "", [["", `Install's (${choiceLabel(o, inst?.options?.[o.key]) ?? "layer default"})`], ...o.choices.map((c) => [c.value, c.label] as [string, string])], (v) => setOpt(o.key, v), o.about))))) : null;
+      sel(`q-opt-${o.key}`, p.options[o.key] ?? "", [["", `${above(o.key)[0]} (${choiceLabel(o, above(o.key)[1]) ?? "layer default"})`], ...o.choices.map((c) => [c.value, c.label] as [string, string])], (v) => setOpt(o.key, v), o.about))))) : null;
   return h("div", { class: "panel play" },
     h("div", { class: "row" },
       h("h3", { style: "margin:0" }, `${p.name}`),
@@ -669,6 +678,8 @@ function viewSettings(m: HTMLElement) {
     settingsTarget = { kind: "profile", id: p.id };
     await refresh();
   }));
+  list.append(btn("+ From a preset…", () => presetDialog(), "b", { id: "from-preset" }));
+  list.append(btn("+ Import from other installs…", () => importIniDialog(), "b", { id: "import-ini" }));
   list.append(btn("+ From a settings.ini…", async () => {
     const f = await pickFile(undefined, ["ini"]);
     if (!f) return;
@@ -678,6 +689,10 @@ function viewSettings(m: HTMLElement) {
     settingsTarget = { kind: "profile", id: p.id };
     await refresh();
   }));
+  list.append(h("div", { class: "muted small", style: "margin-top:12px" }, "ReShade profiles (DLSS 5)"));
+  for (const r of S.reshadeProfiles ?? [])
+    list.append(h("button", { class: `b ${settingsTarget?.kind === "reshade" && settingsTarget.id === r.id ? "on" : ""}`, "data-reshade": r.id, onclick: () => { settingsTarget = { kind: "reshade", id: r.id }; render(); } }, r.name));
+  list.append(btn("+ New ReShade profile…", () => newReshadeDialog(), "b", { id: "new-reshade" }));
   list.append(h("div", { class: "muted small", style: "margin-top:12px" }, "Player overrides"));
   for (const c of S.players)
     list.append(h("button", { class: `b ${settingsTarget?.kind === "player" && settingsTarget.id === c.player.id ? "on" : ""}`, onclick: () => { settingsTarget = { kind: "player", id: c.player.id }; render(); } }, c.player.name));
@@ -687,6 +702,10 @@ function viewSettings(m: HTMLElement) {
 }
 
 async function renderEditor(el: HTMLElement) {
+  if (settingsTarget?.kind === "reshade") {
+    reshadeEditor(el, settingsTarget.id);
+    return;
+  }
   const instSel = h("select", { onchange: (e: Event) => { settingsInstall = (e.target as HTMLSelectElement).value; render(); } },
     ...S.config.installs.map((i) => h("option", { value: i.id, selected: i.id === settingsInstall }, i.name)));
   if (!S.config.installs.length) {
@@ -712,7 +731,7 @@ async function renderEditor(el: HTMLElement) {
   }
   const inst = S.config.installs.find((i) => i.id === settingsInstall);
   const envSet = new Set((inst?.extraEnv ?? []).map((l) => l.split("=")[0].trim()));
-  const target = settingsTarget;
+  const target = settingsTarget as { kind: "profile" | "player"; id: string };
   const player = target.kind === "player" ? S.players.find((c) => c.player.id === target.id)?.player : undefined;
   const profileId = target.kind === "profile" ? target.id : player?.profile || S.config.defaultProfile;
   const profile: Profile | undefined = S.profiles.find((p) => p.id === profileId);
@@ -738,6 +757,7 @@ async function renderEditor(el: HTMLElement) {
     target.kind === "profile" && profile ? btn("Make default", async () => { await api.saveProfile(profile, true); await refresh(); }) : null,
     target.kind === "profile" && profile ? btn("Rename", async () => { const n = prompt("Name", profile.name); if (n) { await api.saveProfile({ ...profile, name: n, values }, false); await refresh(); } }) : null,
     target.kind === "profile" && profile ? btn("Delete", async () => { if (await ask(`Delete profile ${profile.name}? (moved to _to_delete)`)) { await api.deleteProfile(profile.id); settingsTarget = null; await refresh(); } }, "b danger") : null));
+  if (target.kind === "profile" && profile) el.append(profileLinks(profile, inst));
   for (const section of schema.sections) {
     el.append(h("h3", {}, `[${section}]`));
     for (const k of schema.keys.filter((x) => x.section === section)) {
@@ -1106,12 +1126,182 @@ async function dlss5Dialog(playerId: string) {
       st.exists ? btn("Remove…", async () => { if (!(await ask(`Move ${st.folder} to _to_delete?`))) return; const r = await api.dlss5Remove(playerId); await again(); return r; }, "b danger") : null),
     h("h3", {}, "Turn it on"),
     field(`For ${cur?.player.name ?? "this player"}`, playerSel),
+    h("div", { class: "row" }, h("span", { class: "muted small" }, "Keep this look apart from others: a ReShade profile, picked by a settings profile or on the Play panel."), h("span", { class: "spacer" }),
+      btn("Save this ReShade setup as a profile…", async () => { const n = prompt("ReShade profile name", "DLSS 5"); if (!n) return; const v2 = await api.reshadeFromDlss5(playerId, n); closeModal(); settingsTarget = { kind: "reshade", id: v2.id }; view = "settings"; await refresh(); return `ReShade profile ${v2.name} made.`; }, "b", { id: "dlss5-save-reshade" })),
     h("p", { class: "muted small" }, `It's the "DLSS 5" launch option: set it for every player on the install, or for one player in their ⋯ dialog. Now ${v.onForPlayer === "on" ? "on" : "off"} for ${cur?.player.name ?? "this player"}.`),
     h("ul", { class: "small" },
       h("li", {}, "In the game, choose DLSS as the upscaler. ReShade's overlay opens with Home."),
       h("li", {}, "With the player's Mods set to None, DLSS 5 can't load: Play says so."),
       h("li", {}, "Untested with this layer. If the game doesn't start or DLSS 5 doesn't show, turn it off.")),
     h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Close", closeModal, "b primary")));
+}
+
+// ---------- settings profiles: presets, imports, DLSS 5 and ReShade ----------
+const KEY_LABELS: [string, string][] = [["upscaler", "upscaler"], ["upscaler_mode", "mode"], ["frame_rate", "fps cap"], ["frame_generation", "frame gen"], ["ray_reconstruction", "RR"], ["draw_scale", "draw"], ["texture_detail", "textures"]];
+/** A short line of a settings file's main values. */
+function keyValues(values: Record<string, string>): string {
+  const parts = KEY_LABELS.filter(([k]) => values[k]).map(([k, l]) => `${l} ${values[k]}`);
+  const rest = Object.keys(values).length - parts.length;
+  return [...parts, rest > 0 ? `+${rest} more` : ""].filter(Boolean).join(" · ") || "all defaults";
+}
+
+/** What a settings profile brings besides its settings.ini values. */
+function profileBrings(p: Profile | undefined): string {
+  if (!p) return "";
+  const bits: string[] = [];
+  if (p.options?.dlss5) bits.push(`DLSS 5 ${p.options.dlss5}`);
+  if (p.reshade) bits.push(`ReShade: ${S.reshadeProfiles?.find((r) => r.id === p.reshade)?.name ?? `${p.reshade} (missing)`}`);
+  return bits.join(" · ");
+}
+
+/** DLSS 5, ReShade profile and the other launch options a settings profile sets. */
+function profileLinks(profile: Profile, inst: Install | undefined): HTMLElement {
+  const kind = inst ? S.kindDefs?.[inst.kind] : undefined;
+  const save = async (change: Partial<Profile>) => { await api.saveProfile({ ...profile, ...change }, false); await refresh(); };
+  const setOpt = (key: string, v: string) => {
+    const o = { ...(profile.options ?? {}) };
+    if (v) o[key] = v; else delete o[key];
+    return run(() => save({ options: o }));
+  };
+  const opts = kind?.launchOptions ?? [];
+  const sel = (id: string, value: string, choices: [string, string][], onchange: (v: string) => unknown, title = "") =>
+    h("select", { id, title, onchange: (e: Event) => onchange((e.target as HTMLSelectElement).value) }, ...choices.map(([v, l]) => h("option", { value: v, selected: v === value }, l)));
+  const others = opts.filter((o) => o.key !== "dlss5");
+  return h("div", { class: "panel", id: "profile-links" },
+    profile.about ? h("p", { class: "muted small", style: "margin-top:0" }, profile.about) : null,
+    h("div", { class: "quick" },
+      h("label", { class: "q" }, h("span", { class: "ql" }, "DLSS 5"),
+        sel("pl-dlss5", profile.options?.dlss5 ?? "", [["", "Not set (the install's)"], ["on", "On"], ["off", "Off"]], (v) => setOpt("dlss5", v)),
+        h("span", { class: "muted small" }, "a player's own choice still wins")),
+      h("label", { class: "q" }, h("span", { class: "ql" }, "ReShade profile"),
+        sel("pl-reshade", profile.reshade ?? "", [["", "The install's ReShade setup"], ...(S.reshadeProfiles ?? []).map((r) => [r.id, r.name] as [string, string])], (v) => run(() => save({ reshade: v }))),
+        h("span", { class: "muted small" }, "used when DLSS 5 is on"))),
+    others.length ? h("details", { class: "more-opts" },
+      h("summary", {}, `Launch options${Object.keys(profile.options ?? {}).filter((k) => k !== "dlss5").length ? " (some set)" : ""}`),
+      h("div", { class: "quick" }, ...others.map((o) => h("label", { class: "q" }, h("span", { class: "ql" }, o.label),
+        sel(`pl-opt-${o.key}`, profile.options?.[o.key] ?? "", [["", "Not set (the install's)"], ...o.choices.map((c) => [c.value, c.label] as [string, string])], (v) => setOpt(o.key, v), o.about))))) : null,
+    h("p", { class: "muted small", style: "margin-bottom:0" }, "Order at Play: the layer's default, then the install, then this profile, then the player's own choices."));
+}
+
+async function presetDialog() {
+  const presets: Preset[] = await api.profilePresets();
+  modal(h("h2", {}, "New profile from a preset"),
+    h("p", { class: "small" }, "Starting points; each makes a new profile you can change. Values a layer version doesn't know are left alone by it."),
+    ...presets.map((pr) => h("div", { class: "panel", "data-preset": pr.id },
+      h("div", { class: "row" }, h("b", {}, pr.name), h("span", { class: "spacer" }),
+        btn("Make this profile", async () => {
+          const n = prompt("Profile name", pr.name);
+          if (!n) return;
+          const p = await api.profileFromPreset(pr.id, n);
+          settingsTarget = { kind: "profile", id: p.id };
+          closeModal();
+          await refresh();
+          return `Profile ${p.name} made.`;
+        }, "b small")),
+      h("div", { class: "small" }, pr.about),
+      h("div", { class: "muted small" }, [keyValues(pr.values), pr.options.dlss5 ? `DLSS 5 ${pr.options.dlss5}` : ""].filter(Boolean).join(" · ")))),
+    h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Close", closeModal)));
+}
+
+async function importIniDialog(extra?: string) {
+  modal(h("h2", {}, "Import profiles from other installs"), h("p", { class: "muted" }, "Looking for settings.ini files…"));
+  const found = await api.findSettingsFiles(extra);
+  const picked = new Map<string, string>();
+  const rows = found.map((f) => {
+    const name = h("input", { value: f.folder.split(/[\\/]/).filter((x) => !/^(data|portable)$/i.test(x)).pop() ?? "Imported", oninput: () => { if (picked.has(f.path)) picked.set(f.path, name.value); } }) as HTMLInputElement;
+    const tick = h("input", { type: "checkbox", onchange: (e: Event) => { if ((e.target as HTMLInputElement).checked) picked.set(f.path, name.value); else picked.delete(f.path); } });
+    return h("tr", { "data-ini": f.path },
+      h("td", {}, tick),
+      h("td", { class: "small", title: f.path }, f.folder),
+      h("td", { class: "small muted" }, f.modified ? new Date(f.modified * 1000).toLocaleDateString() : ""),
+      h("td", { class: "small" }, keyValues(f.values)),
+      h("td", {}, name));
+  });
+  modal(h("h2", {}, "Import profiles from other installs"),
+    h("p", { class: "small" }, "The settings.ini files other installs and layers wrote, newest first. Tick the ones to make profiles from; nothing changes in those folders."),
+    found.length
+      ? h("table", { class: "tbl", id: "ini-table" }, h("tr", {}, h("th", {}), h("th", {}, "Folder"), h("th", {}, "Changed"), h("th", {}, "Values set"), h("th", {}, "Profile name")), ...rows)
+      : h("p", { class: "muted" }, "None found here. Pick a folder to look in."),
+    h("div", { class: "row" },
+      btn("Look in another folder…", async () => { const f = await pickFolder(); if (f) await importIniDialog(f); }),
+      h("span", { class: "spacer" }), btn("Cancel", closeModal),
+      btn("Make profiles", async () => {
+        if (!picked.size) return "Tick at least one.";
+        for (const [path, name] of picked) await api.importProfile(name || "Imported", path);
+        closeModal();
+        await refresh();
+        return `${picked.size} profile${picked.size === 1 ? "" : "s"} made.`;
+      }, "b primary", { id: "ini-make" })));
+}
+
+function newReshadeDialog() {
+  const cur = current();
+  const name = h("input", { placeholder: "Name", value: "DLSS 5" }) as HTMLInputElement;
+  const done = async (v: ReshadeProfile) => { settingsTarget = { kind: "reshade", id: v.id }; view = "settings"; closeModal(); await refresh(); return `ReShade profile ${v.name} made.`; };
+  modal(h("h2", {}, "New ReShade profile"),
+    h("p", { class: "small" }, "A ReShade setup of its own: ReShade.ini (with the DLSS 5 add-on's Strength and Style), presets, shaders and textures. Pick one for a settings profile or a player; DLSS 5 runs then use it. ReShade itself and the DLSS 5 files stay in the install's dlss5 folder."),
+    field("Name", name),
+    h("div", { class: "qcol", style: "gap:8px" },
+      cur ? btn(`Copy the DLSS 5 setup ${cur.player.name} plays with now`, async () => done(await api.reshadeFromDlss5(cur.player.id, name.value)), "b", { id: "rs-from-dlss5" }) : null,
+      btn("Import a ReShade folder (one with a ReShade.ini)…", async () => { const f = await pickFolder(); if (f) return done(await api.reshadeCreate(name.value, f)); }, "b"),
+      btn("Import a zip (an exported profile or a ReShade setup)…", async () => { const f = await pickFile(undefined, ["zip"]); if (f) return done(await api.reshadeCreate(name.value, f)); }, "b"),
+      btn("Start empty (the add-on's defaults)", async () => done(await api.reshadeCreate(name.value)), "b", { id: "rs-empty" })),
+    h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Cancel", closeModal)));
+  name.focus();
+}
+
+function reshadeEditor(el: HTMLElement, id: string) {
+  const r = S.reshadeProfiles?.find((x) => x.id === id);
+  if (!r) { el.append(h("p", { class: "muted" }, "Not found.")); return; }
+  const usedBy = S.profiles.filter((p) => p.reshade === id).map((p) => p.name);
+  const add = (what: string, shared: boolean, ext?: string[]) => async () => {
+    const files = await pickFiles(ext);
+    if (!files.length) return;
+    const m = await api.reshadeAdd(id, what, files, shared);
+    await refresh();
+    return m;
+  };
+  const addFolder = (what: string, shared: boolean) => async () => {
+    const f = await pickFolder();
+    if (!f) return;
+    const m = await api.reshadeAdd(id, what, [f], shared);
+    await refresh();
+    return m;
+  };
+  const open = (rid: string, sub: string) => async () => api.open(await api.reshadeFolder(rid, sub));
+  const style: Record<string, string> = { "0": "Model A", "1": "Model B" };
+  el.append(h("div", { class: "row", style: "margin:10px 0" },
+    h("h3", { style: "margin:0" }, `ReShade profile: ${r.name}`), h("span", { class: "spacer" }),
+    btn("Rename", async () => { const n = prompt("Name", r.name); if (n) { await api.reshadeRename(id, n); await refresh(); } }),
+    btn("Export…", async () => { const to = await pickSave({ defaultPath: `${r.id}.zip`, filters: [{ name: "zip", extensions: ["zip"] }] }); if (to) { await api.reshadeExport(id, to); return `Saved ${to}`; } }),
+    btn("Remove", async () => { if (await ask(`Move the ReShade profile ${r.name} to _to_delete?${usedBy.length ? ` ${usedBy.join(", ")} use it.` : ""}`)) { await api.reshadeRemove(id); settingsTarget = null; await refresh(); } }, "b danger")),
+    h("p", { class: "muted small" }, r.about),
+    h("div", { class: "panel", id: "rs-summary" },
+      h("div", { class: "small" }, `DLSS 5 add-on: Strength ${r.strength || "default (1)"}, Style ${style[r.style] ?? (r.style || "default")}. Change them in the game (ReShade's overlay, Home), and they're kept here.`),
+      h("div", { class: "small" }, `${r.shaders} shader file${r.shaders === 1 ? "" : "s"} · ${r.textures} texture${r.textures === 1 ? "" : "s"} · used by ${usedBy.length ? usedBy.join(", ") : "no settings profile yet"}`),
+      h("div", { class: "muted small" }, r.dir)),
+    h("h3", {}, "Preset"),
+    h("div", { class: "row" },
+      r.presets.length
+        ? h("select", { id: "rs-preset", onchange: (e: Event) => run(async () => { await api.reshadeSetPreset(id, (e.target as HTMLSelectElement).value); await refresh(); }) },
+          ...(r.presets.includes(r.preset) ? [] : [h("option", { value: "", selected: true }, r.preset || "none yet")]),
+          ...r.presets.map((p) => h("option", { value: p, selected: p === r.preset }, p)))
+        : h("span", { class: "muted small" }, "None yet: ReShade makes ReShadePreset.ini when you turn an effect on in the game."),
+      btn("Import a preset…", add("preset", false, ["ini"]))),
+    h("h3", {}, "Shaders and textures"),
+    h("p", { class: "small" }, "Third-party shaders (.fx, .fxh) and the textures they load. Add files, a folder, or a shader pack's zip: its Shaders and Textures folders go where they belong. The shared folders are searched after this profile's own, for packs every profile uses. A file already there goes to _to_delete first."),
+    h("div", { class: "row" },
+      btn("Add shaders…", add("shaders", false, ["fx", "fxh", "zip"]), "b", { id: "rs-add-shaders" }),
+      btn("Add a shader folder…", addFolder("shaders", false)),
+      btn("Add textures…", add("textures", false)),
+      btn("Open folder", open(id, ""), "b", { id: "rs-open" }),
+      btn("Shaders", open(id, "shaders"), "b small"),
+      btn("Textures", open(id, "textures"), "b small")),
+    h("div", { class: "row", style: "margin-top:8px" }, h("span", { class: "muted small" }, "Shared:"),
+      btn("Add shaders to shared…", add("shaders", true, ["fx", "fxh", "zip"])),
+      btn("Add textures to shared…", add("textures", true)),
+      btn("Open shared folder", open("_shared", ""), "b small")),
+    h("p", { class: "muted small" }, "Texture-loading mods that are game mods (.dll, .asi) go under Mods; ReShade add-ons (.addon64) go in ReShade's folder with the DLSS 5 add-on (DLSS 5 → Files…)."));
 }
 
 // ---------- tools ----------

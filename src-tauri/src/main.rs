@@ -11,7 +11,9 @@ mod larpdir;
 mod model;
 mod mods;
 mod output;
+mod presets;
 mod procs;
+mod reshade;
 mod run;
 mod saves;
 mod settings;
@@ -490,6 +492,7 @@ struct AppView {
     config: Config,
     players: Vec<PlayerCard>,
     profiles: Vec<Profile>,
+    reshade_profiles: Vec<reshade::View>,
     installs: Vec<InstallView>,
     kinds: Vec<String>,
     /// Each kind's launch options, preparation modes and mods support.
@@ -600,6 +603,7 @@ fn get_state(st: S) -> R<AppView> {
                 .is_file(),
         players,
         profiles: model::list_profiles(&st.root),
+        reshade_profiles: reshade::list(&st.root.root),
         installs,
         kinds: kinds.kinds.keys().cloned().collect(),
         kind_defs: kinds.kinds.clone(),
@@ -905,6 +909,154 @@ fn delete_profile(st: S, id: String) -> R<()> {
     Ok(())
 }
 
+#[tauri::command]
+fn profile_presets() -> Vec<presets::Preset> {
+    presets::all()
+}
+
+/// A new settings profile from a built-in preset.
+#[tauri::command]
+fn profile_from_preset(st: S, preset_id: String, name: String) -> R<Profile> {
+    let Some(pr) = presets::all().into_iter().find(|p| p.id == preset_id) else {
+        return Err(format!("No preset {preset_id}"));
+    };
+    let mut p = Profile {
+        version: 1,
+        name: if name.trim().is_empty() {
+            pr.name.to_string()
+        } else {
+            name
+        },
+        values: pr.values,
+        options: pr.options,
+        about: format!("From the preset {}", pr.name),
+        ..Default::default()
+    };
+    e(model::save_profile(&st.root, &mut p))?;
+    Ok(p)
+}
+
+/// The settings.ini files other installs and layers wrote: under the launcher's folder and the
+/// one above it, each install's folder, larp's own data folder and the players' data folders.
+#[tauri::command]
+async fn find_settings_files(st: S<'_>, extra: Option<String>) -> R<Vec<presets::Found>> {
+    let cfg = st.cfg.lock().unwrap().clone();
+    let mut bases: Vec<PathBuf> = vec![];
+    if let Some(x) = extra.filter(|x| !x.trim().is_empty()) {
+        bases.push(PathBuf::from(x));
+    } else {
+        bases.push(st.root.root.clone());
+        if let Some(up) = st.root.exe_dir.parent() {
+            bases.push(up.to_path_buf());
+        }
+        for i in &cfg.installs {
+            if let Some(d) = st.root.resolve(&i.exe).parent() {
+                bases.push(d.to_path_buf());
+            }
+        }
+        if let Ok(l) = std::env::var("LOCALAPPDATA") {
+            bases.push(PathBuf::from(l).join("larp").join("data"));
+        }
+        bases.push(cfg.players_root(&st.root));
+    }
+    tauri::async_runtime::spawn_blocking(move || presets::find(&bases))
+        .await
+        .map_err(|x| x.to_string())
+}
+
+#[tauri::command]
+fn reshade_list(st: S) -> Vec<reshade::View> {
+    reshade::list(&st.root.root)
+}
+
+/// A ReShade profile: empty, from a folder holding a ReShade.ini, or from a zip.
+#[tauri::command]
+fn reshade_create(st: S, name: String, from: Option<String>) -> R<reshade::View> {
+    let from = from.filter(|f| !f.trim().is_empty()).map(PathBuf::from);
+    let about = from
+        .as_ref()
+        .map(|f| format!("Imported from {}", f.display()))
+        .unwrap_or_default();
+    e(reshade::create(
+        &st.root.root,
+        &name,
+        &about,
+        from.as_deref(),
+    ))
+}
+
+/// A ReShade profile from the ReShade setup a player's DLSS 5 runs use now (the add-on's tuning
+/// included): the ReShade.ini changed last of the places DLSS 5 puts ReShade.
+#[tauri::command]
+fn reshade_from_dlss5(st: S, player_id: String, name: String) -> R<reshade::View> {
+    let (player, _, _, exe) = e(dlss5_parts(&st, &player_id))?;
+    let pp = PlayerPaths::new(&players_root(&st), &player.id);
+    let newest = [dlss5::reshade_dir(&exe), mods::install_dir(&exe), pp.mods()]
+        .into_iter()
+        .filter(|d| d.join("ReShade.ini").is_file())
+        .max_by_key(|d| {
+            std::fs::metadata(d.join("ReShade.ini"))
+                .and_then(|m| m.modified())
+                .ok()
+        });
+    let Some(src) = newest else {
+        return Err("No ReShade.ini where DLSS 5 puts ReShade for this player. Set DLSS 5 up and play once first.".into());
+    };
+    e(reshade::create(
+        &st.root.root,
+        &name,
+        &format!("From the DLSS 5 setup in {}", src.display()),
+        Some(&src),
+    ))
+}
+
+#[tauri::command]
+fn reshade_rename(st: S, id: String, name: String) -> R<()> {
+    e(reshade::rename(&st.root.root, &id, &name))
+}
+
+/// Moved to _to_delete; settings profiles that used it are left pointing at nothing (a run
+/// then says so).
+#[tauri::command]
+fn reshade_remove(st: S, id: String) -> R<()> {
+    e(reshade::remove(&st.root.root, &id)).map(|_| ())
+}
+
+#[tauri::command]
+fn reshade_add(st: S, id: String, what: String, files: Vec<String>, shared: bool) -> R<String> {
+    let files: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
+    let n = e(reshade::add(&st.root.root, &id, &what, &files, shared))?;
+    Ok(format!("{n} files added"))
+}
+
+#[tauri::command]
+fn reshade_set_preset(st: S, id: String, file: String) -> R<()> {
+    e(reshade::set_preset(&st.root.root, &id, &file))
+}
+
+#[tauri::command]
+fn reshade_export(st: S, id: String, to: String) -> R<()> {
+    e(reshade::export(&st.root.root, &id, Path::new(&to)))
+}
+
+/// The folder to open for a profile: the profile itself, its Shaders/Textures, or the shared ones.
+#[tauri::command]
+fn reshade_folder(st: S, id: String, sub: String) -> R<String> {
+    let base = if id == reshade::SHARED {
+        reshade::root_dir(&st.root.root).join(reshade::SHARED)
+    } else {
+        reshade::dir(&st.root.root, &id)
+    };
+    let d = match sub.as_str() {
+        "" => base,
+        "shaders" => base.join("Shaders"),
+        "textures" => base.join("Textures"),
+        _ => return Err(format!("Unknown folder {sub}")),
+    };
+    std::fs::create_dir_all(&d).map_err(|x| x.to_string())?;
+    Ok(d.display().to_string())
+}
+
 /// Turn a settings.ini into a profile (values only; `default` values are left out).
 #[tauri::command]
 fn import_profile(st: S, name: String, path: String) -> R<Profile> {
@@ -915,9 +1067,10 @@ fn import_profile(st: S, name: String, path: String) -> R<Profile> {
         .collect();
     let mut p = Profile {
         version: 1,
-        id: String::new(),
         name,
         values,
+        about: format!("Imported from {path}"),
+        ..Default::default()
     };
     e(model::save_profile(&st.root, &mut p))?;
     Ok(p)
@@ -1005,9 +1158,20 @@ fn launch_parts(
         .filter(|s| !s.is_empty())
         .or(Some(player.install.clone()).filter(|s| !s.is_empty()))
         .unwrap_or(cfg.default_install.clone());
-    let Some(inst) = cfg.install(&iid).cloned() else {
+    let Some(mut inst) = cfg.install(&iid).cloned() else {
         bail!("No install selected. Add one under Installs.")
     };
+    // The player's settings profile sits between the install and the player.
+    if let (Some(p), _) = model::effective(&st.root, &cfg, &player) {
+        for (k, v) in p.options {
+            if !v.is_empty() {
+                inst.options.insert(k, v);
+            }
+        }
+        if !p.reshade.is_empty() {
+            inst.options.insert(run::RESHADE_KEY.into(), p.reshade);
+        }
+    }
     let Some(kind) = st.kinds.lock().unwrap().kinds.get(&inst.kind).cloned() else {
         bail!("Unknown kind {}", inst.kind)
     };
@@ -1945,6 +2109,18 @@ fn main() {
             save_profile,
             delete_profile,
             import_profile,
+            profile_presets,
+            profile_from_preset,
+            find_settings_files,
+            reshade_list,
+            reshade_create,
+            reshade_from_dlss5,
+            reshade_rename,
+            reshade_remove,
+            reshade_add,
+            reshade_set_preset,
+            reshade_export,
+            reshade_folder,
             get_schema,
             set_schema_source,
             resolve_setting,

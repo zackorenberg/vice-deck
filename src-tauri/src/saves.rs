@@ -464,7 +464,7 @@ pub fn zip_saves(saves: &Path, zip_path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn add_dir<W: Write + std::io::Seek>(
+pub fn add_dir<W: Write + std::io::Seek>(
     z: &mut zip::ZipWriter<W>,
     dir: &Path,
     prefix: &str,

@@ -303,6 +303,20 @@ pub fn option_env(
     (env, args)
 }
 
+/// The option key that names a ReShade profile for DLSS 5 runs (a settings profile's, or the
+/// player's own choice, which wins); "none" = the install's own ReShade setup.
+pub const RESHADE_KEY: &str = "reshade";
+
+pub fn reshade_profile(inst: &Install, player: &Player) -> Option<String> {
+    player
+        .options
+        .get(RESHADE_KEY)
+        .filter(|v| !v.is_empty())
+        .or_else(|| inst.options.get(RESHADE_KEY).filter(|v| !v.is_empty()))
+        .filter(|v| v.as_str() != "none")
+        .cloned()
+}
+
 /// DLSS 5 for this run: with the `dlss5` launch option on, the environment that points the layer
 /// at `dlss5\` (and ReShade copied where it can't be pointed); off, earlier copies turned off.
 fn dlss5_for_run(
@@ -331,8 +345,23 @@ fn dlss5_for_run(
             inst.name
         );
     }
-    let plan = crate::dlss5::plan(exe, kind.mods.as_ref(), &player.mods, player_mods)?;
+    let mut plan = crate::dlss5::plan(exe, kind.mods.as_ref(), &player.mods, player_mods)?;
     crate::dlss5::sync_copies(exe, plan.copy_to.as_deref(), &folders, &bin)?;
+    if let Some(id) = reshade_profile(inst, player) {
+        // ReShade still loads from where it was put; its settings, presets, shaders and
+        // textures come from the ReShade profile's folder.
+        let addons = plan
+            .copy_to
+            .clone()
+            .unwrap_or_else(|| crate::dlss5::reshade_dir(exe));
+        let model = crate::dlss5::folder(exe).join(crate::dlss5::MODEL);
+        let dir = crate::reshade::prepare(&root.root, &id, &addons, &model)?;
+        for (k, v) in plan.env.iter_mut() {
+            if k == "RESHADE_BASE_PATH_OVERRIDE" {
+                *v = dir.display().to_string();
+            }
+        }
+    }
     crate::log(root, &format!("DLSS 5 on: {:?}", plan.env));
     Ok(plan.env)
 }
@@ -1358,6 +1387,22 @@ mod tests {
             t.path().join("dlss5").display().to_string()
         )));
         assert!(env.iter().any(|(k, _)| k == "LARP_MODS_DIR"));
+        // A ReShade profile (a settings profile's) moves ReShade's base folder to it; one
+        // that is gone stops the run with a reason; the player's "none" wins.
+        inst.options.insert(RESHADE_KEY.into(), "look".into());
+        assert!(dlss5_for_run(&root, &exe, &kind, &inst, &p, &pm).is_err());
+        crate::reshade::create(&root.root, "Look", "", None).unwrap();
+        let env = dlss5_for_run(&root, &exe, &kind, &inst, &p, &pm).unwrap();
+        let base = crate::reshade::dir(&root.root, "look")
+            .display()
+            .to_string();
+        assert!(env.contains(&("RESHADE_BASE_PATH_OVERRIDE".into(), base)));
+        p.options.insert(RESHADE_KEY.into(), "none".into());
+        let env = dlss5_for_run(&root, &exe, &kind, &inst, &p, &pm).unwrap();
+        assert!(env.contains(&(
+            "RESHADE_BASE_PATH_OVERRIDE".into(),
+            crate::dlss5::reshade_dir(&exe).display().to_string()
+        )));
         // The player turns it off for themselves.
         p.options.insert("dlss5".into(), "off".into());
         assert!(
