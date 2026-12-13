@@ -3,6 +3,7 @@
 
 mod chapters;
 mod detect;
+mod dlss5;
 mod errors;
 mod ini;
 mod kinds;
@@ -812,6 +813,7 @@ fn update_player(st: S, player: Player) -> R<String> {
     cur.copy_to_save_manager = player.copy_to_save_manager;
     cur.options = player.options;
     cur.mods = player.mods;
+    cur.dlss5 = player.dlss5;
     e(model::save_player(&pr, &cur))?;
     if turned_on {
         // Bring the save manager's library up to date now, not only after the next session.
@@ -1687,6 +1689,95 @@ fn mods_remove(
     e(mods::remove(&dir, &name, &st.root.root.join("_to_delete"))).map(|p| p.display().to_string())
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Dlss5View {
+    supported: bool,
+    player_folders: bool,
+    install_name: String,
+    install_dir: String,
+    player_dir: String,
+    exe_dir: String,
+    install: Option<dlss5::Status>,
+    player: Option<dlss5::Status>,
+    /// The player's choice: "" as set up, "on", "off".
+    choice: String,
+}
+
+#[tauri::command]
+fn dlss5_view(st: S, player_id: String) -> R<Dlss5View> {
+    let (idir, pdir, inst, support, player) = e(mods_dirs(&st, &player_id, None))?;
+    Ok(Dlss5View {
+        supported: support.is_some(),
+        player_folders: support.as_ref().is_some_and(|m| m.dir_env.is_some()),
+        install_name: inst.name.clone(),
+        exe_dir: idir
+            .parent()
+            .unwrap_or(Path::new("."))
+            .display()
+            .to_string(),
+        install: dlss5::status(&idir),
+        player: dlss5::status(&pdir),
+        install_dir: idir.display().to_string(),
+        player_dir: pdir.display().to_string(),
+        choice: player.dlss5,
+    })
+}
+
+#[tauri::command]
+fn dlss5_setup(
+    st: S,
+    scope: String,
+    player_id: String,
+    reshade: String,
+    addon: String,
+    model: String,
+) -> R<String> {
+    let dir = e(mods_target(&st, &scope, &player_id, None))?;
+    let (idir, ..) = e(mods_dirs(&st, &player_id, None))?;
+    let exe_dir = idir.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let s = e(dlss5::set_up(
+        &dir,
+        &exe_dir,
+        Path::new(&reshade),
+        Path::new(&addon),
+        Path::new(&model),
+        &st.root.root.join("_to_delete"),
+    ))?;
+    log(
+        &st.root,
+        &format!(
+            "DLSS 5 set up in {} ({}, {}, {})",
+            dir.display(),
+            s.reshade,
+            s.addon,
+            s.model
+        ),
+    );
+    Ok(format!("DLSS 5 set up in {}.", dir.display()))
+}
+
+#[tauri::command]
+fn dlss5_set(st: S, scope: String, player_id: String, on: bool) -> R<()> {
+    let dir = e(mods_target(&st, &scope, &player_id, None))?;
+    e(dlss5::set_enabled(&dir, on))
+}
+
+#[tauri::command]
+fn dlss5_remove(st: S, scope: String, player_id: String) -> R<String> {
+    let dir = e(mods_target(&st, &scope, &player_id, None))?;
+    let (idir, pdir, ..) = e(mods_dirs(&st, &player_id, None))?;
+    // The model beside the exe stays while the other folder still uses it.
+    let other = if dir == idir { pdir } else { idir };
+    let keep = dlss5::load(&other).is_some();
+    let moved = e(dlss5::remove(&dir, &st.root.root.join("_to_delete"), keep))?;
+    Ok(format!(
+        "DLSS 5 removed: {} file{} moved to _to_delete.",
+        moved.len(),
+        if moved.len() == 1 { "" } else { "s" }
+    ))
+}
+
 #[tauri::command]
 fn mods_add_reshade(
     st: S,
@@ -1798,6 +1889,10 @@ fn main() {
             mods_add,
             mods_remove,
             mods_add_reshade,
+            dlss5_view,
+            dlss5_setup,
+            dlss5_set,
+            dlss5_remove,
             set_sync,
             sync_status,
             sync_prepare,

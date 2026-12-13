@@ -31,7 +31,11 @@ export type Player = {
   options: Record<string, string>;
   /** "" the install's mods, "player" this player's own folder too, "off" none. */
   mods: string;
+  /** DLSS 5 (RenoDX): "" as set up, "on", "off". */
+  dlss5: string;
 };
+export type Dlss5Status = { folder: string; reshade: string; addon: string; model: string; enabled: boolean; missing: string[] };
+export type Dlss5View = { supported: boolean; playerFolders: boolean; installName: string; installDir: string; playerDir: string; exeDir: string; install: Dlss5Status | null; player: Dlss5Status | null; choice: string };
 export type PlayerCard = { player: Player; percent: number | null; mission: string | null; chapter: string | null; saves: number; dataDir: string; sync: SyncStatus | null };
 export type SlotSum = { name: string; hash: string; title: string | null; percent: number | null; saved: string | null };
 export type Side = { id: string; machine: string; thisPc: boolean; created: string; slots: SlotSum[]; furthest: number | null; suggested: boolean };
@@ -112,5 +116,9 @@ export const api = {
   modSetEnabled: (scope: string, playerId: string, name: string, on: boolean) => invoke<void>("mods_set_enabled", { scope, playerId, name, on }),
   modsAdd: (scope: string, playerId: string, files: string[]) => invoke<string[]>("mods_add", { scope, playerId, files }),
   modRemove: (scope: string, playerId: string, name: string) => invoke<string>("mods_remove", { scope, playerId, name }),
+  dlss5: (playerId: string) => invoke<Dlss5View>("dlss5_view", { playerId }),
+  dlss5Setup: (scope: string, playerId: string, reshade: string, addon: string, model: string) => invoke<string>("dlss5_setup", { scope, playerId, reshade, addon, model }),
+  dlss5Set: (scope: string, playerId: string, on: boolean) => invoke<void>("dlss5_set", { scope, playerId, on }),
+  dlss5Remove: (scope: string, playerId: string) => invoke<string>("dlss5_remove", { scope, playerId }),
   modsAddReshade: (scope: string, playerId: string, dll: string, addons: string[]) => invoke<string[]>("mods_add_reshade", { scope, playerId, dll, addons }),
 };

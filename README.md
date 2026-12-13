@@ -32,6 +32,7 @@ For sync, Dropbox, Google Drive or a mapped drive moves the files.
 13. [Install files and download scripts](#install-files-and-download-scripts)
 14. [Launch options](#launch-options)
 15. [Mods](#mods)
+15a. [DLSS 5](#dlss-5)
 16. [Troubleshooting](#troubleshooting)
 17. [Sync between PCs](#sync-between-pcs)
 18. [Testing sync on a second PC](#testing-sync-on-a-second-pc)
@@ -401,6 +402,34 @@ VODKA loads every `.dll` and `.asi` from `LARP_MODS_DIR` when set, then from `mo
 - **ReShade / RenoDX… (experimental):** copies `ReShade64.dll` and any `.addon64` (RenoDX) into
   the folder and starts a `ReShade.ini` there. The layer loads ReShade like any mod; whether it
   hooks Direct3D 12 in time depends on the layer. Remove it if the game doesn't start.
+
+## DLSS 5
+
+Experimental. DLSS 5 neural rendering through ReShade and RenoDX's DLSS 5 add-on, since the
+game has no DLSS 5 of its own and NVIDIA offers no override. The launcher downloads none of the
+files; get them yourself:
+
+1. `ReShade64.dll` from a ReShade build with **full add-on support**.
+2. RenoDX's DLSS 5 add-on (`.addon64`).
+3. `nvngx_dlssnr.dll`, the DLSS 5 model. It runs on RTX 50 cards; older cards need a patched one.
+
+**Tools → DLSS 5…** (or **Set up…** beside DLSS 5 in the player dialog) asks for the three files
+and sets them up in the install's mods folder (every player) or the player's own folder:
+
+- ReShade and the add-on go into the mods folder, which the layer loads at start.
+- `nvngx_dlssnr.dll` goes beside the layer's exe, not in the mods folder (which would load it
+  as a mod). A different one already there is moved to `_to_delete`.
+- `ReShade.ini` in the mods folder gets `[ADDON] LoadFromDllMain=1` and `AddonPath=.\`, so the
+  add-on hooks in before the game creates its DLSS feature. Other ReShade settings are kept.
+- `dlss5.json` records the files. **On** turns ReShade and the add-on on or off (`.disabled`),
+  and **Remove** moves them, the record and the model to `_to_delete` (the model stays while
+  the other folder still uses it).
+
+Each player has **DLSS 5: As set up / On / Off** in the player dialog; On and Off are applied
+to the mods folders at every Play. The **DLSS 5** PC check looks at the install's setup: files
+there, and an RTX 50 card. In the game, choose DLSS as the upscaler; ReShade's overlay opens
+with Home. Whether ReShade hooks in early enough under the layer is untested: if the game
+doesn't start, turn DLSS 5 off.
 
 ## Troubleshooting
 

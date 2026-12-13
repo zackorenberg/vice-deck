@@ -39,6 +39,8 @@ pub struct Player {
     /// Native mods: "" the install's (its mods folder), "player" this player's own mods folder,
     /// "off" none.
     pub mods: String,
+    /// DLSS 5 (RenoDX): "" as set up in the mods folders, "on", "off".
+    pub dlss5: String,
 }
 
 impl Default for Player {
@@ -63,6 +65,7 @@ impl Default for Player {
             copy_to_save_manager: false,
             options: BTreeMap::new(),
             mods: String::new(),
+            dlss5: String::new(),
         }
     }
 }

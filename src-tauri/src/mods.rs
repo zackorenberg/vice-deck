@@ -187,9 +187,11 @@ pub fn add_reshade(
     if !ini.exists() {
         fs::write(
             &ini,
-            "[ADDON]\r\nAddonPath=.\\\r\n\r\n[GENERAL]\r\nEffectSearchPaths=.\\reshade-shaders\\Shaders\\**\r\nTextureSearchPaths=.\\reshade-shaders\\Textures\\**\r\n",
+            "[GENERAL]\r\nEffectSearchPaths=.\\reshade-shaders\\Shaders\\**\r\nTextureSearchPaths=.\\reshade-shaders\\Textures\\**\r\n",
         )?;
     }
+    // Add-ons load early (before the game makes its device) and from this folder.
+    crate::dlss5::ensure_ini(&ini)?;
     Ok(added)
 }
 

@@ -141,6 +141,12 @@ pub const CHECKS: &[CheckInfo] = &[
         admin: false,
     },
     CheckInfo {
+        id: "dlss5",
+        title: "DLSS 5",
+        about: "When DLSS 5 is set up (Tools → DLSS 5): its files are there, and the card is an RTX 50.",
+        admin: false,
+    },
+    CheckInfo {
         id: "files",
         title: "Install files",
         about: "Agility SDK, DLSS, Streamline, FSR, XeSS and SDL3 beside the layer, checked by SHA-256.",
@@ -673,6 +679,7 @@ pub fn run(ids: &[String], ctx: &Ctx) -> Vec<Check> {
         "gpupref",
         "hags",
         "memory",
+        "dlss5",
     ]
     .iter()
     .any(|i| want(i));
@@ -931,6 +938,43 @@ fn one(
             }
         }
         "files" => files_check(ctx.install?, ctx.root),
+        "dlss5" => {
+            let title = "DLSS 5";
+            let exe = exe?;
+            let st = crate::dlss5::status(&crate::mods::install_dir(exe))?;
+            if !st.missing.is_empty() {
+                Check::new(
+                    id,
+                    title,
+                    Status::Bad,
+                    format!(
+                        "Set up in {}, but missing: {}. Set it up again in Tools → DLSS 5.",
+                        st.folder,
+                        st.missing.join(", ")
+                    ),
+                )
+            } else if !st.enabled {
+                Check::new(id, title, Status::Info, "Set up and turned off.")
+            } else {
+                match facts.main_gpu() {
+                    Some(g) if !crate::dlss5::is_rtx50(&g.name) => Check::new(
+                        id,
+                        title,
+                        Status::Warn,
+                        format!(
+                            "On, but {} isn't an RTX 50 card: DLSS 5 needs one, or a patched nvngx_dlssnr.dll.",
+                            g.name
+                        ),
+                    ),
+                    _ => Check::new(
+                        id,
+                        title,
+                        Status::Ok,
+                        "Set up and on. Choose DLSS as the upscaler in the game's settings.",
+                    ),
+                }
+            }
+        }
         _ => return None,
     })
 }

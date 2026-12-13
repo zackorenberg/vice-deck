@@ -271,9 +271,38 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.8.0");
+  await expect(page.locator("#version")).toHaveText("v0.9.0");
   await nav(page, "Installs");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");
   await expect(row.locator(".warn")).toContainText("Fine for a release or portable layer");
+});
+
+test.describe("DLSS 5", () => {
+  test("set up in the install's mods folder, then turn off and remove", async ({ page }) => {
+    await nav(page, "Tools");
+    await page.locator("#open-dlss5").click();
+    const m = page.locator(".modal").first();
+    await expect(m).toContainText("RTX 50");
+    await expect(m.locator('[data-dlss5="install"]')).toContainText("Not set up.");
+    await m.locator('[data-dlss5-setup="install"]').click();
+    await page.locator(".modal-bg.ask button", { hasText: "Pick files" }).click();
+    await expect(page.locator('.modal [data-dlss5="install"]')).toContainText("renodx-dlss5.addon64");
+    const setup = (await calls(page, "dlss5_setup"))[0].args;
+    expect(setup).toMatchObject({ scope: "install", reshade: "D:\\dl\\ReShade64.dll", addon: "D:\\dl\\renodx-dlss5.addon64", model: "D:\\dl\\nvngx_dlssnr.dll" });
+    await page.locator('.modal [data-dlss5-on="install"]').uncheck();
+    expect((await calls(page, "dlss5_set"))[0].args).toMatchObject({ scope: "install", on: false });
+    await expect(page.locator('.modal [data-dlss5-on="install"]')).not.toBeChecked();
+    await page.locator('.modal [data-dlss5="install"] button', { hasText: "Remove" }).click();
+    await page.locator(".modal-bg.ask button", { hasText: "OK" }).click();
+    await expect(page.locator('.modal [data-dlss5="install"]')).toContainText("Not set up.");
+  });
+
+  test("a player chooses DLSS 5 on or off", async ({ page }) => {
+    await page.locator(".card button.more").first().click();
+    await expect(page.locator("#player-dlss5")).toHaveValue("");
+    await page.locator("#player-dlss5").selectOption("off");
+    await page.locator(".modal button", { hasText: "Save" }).click();
+    expect(((await calls(page, "update_player"))[0].args.player as { dlss5: string }).dlss5).toBe("off");
+  });
 });

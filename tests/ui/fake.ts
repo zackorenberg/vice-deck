@@ -35,10 +35,10 @@ const emitLater = (e: string, p: unknown) => new Promise<void>((r) => setTimeout
 export function fakeState() {
   const player: Player = {
     id: "zac", name: "Zac", color: "#4f8cff", profile: "", overrides: {}, install: "", console: "", locked: false, created: "", lastPlayed: "",
-    lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, options: {}, mods: "",
+    lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, options: {}, mods: "", dlss5: "",
   };
   const state: AppView = {
-    version: "0.8.0", root: "C:\\L", exeDir: "C:\\L", portable: true,
+    version: "0.9.0", root: "C:\\L", exeDir: "C:\\L", portable: true,
     config: {
       installs: [{ id: "vodka-070", name: "VODKA 0.7.0", kind: "vodka", exe: "D:\\vodka\\vodka.exe", cacheDir: "D:\\cache", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [], options: { resolution: "2560x1440" } }],
       defaultInstall: "vodka-070", gameDir: "D:\\game", gameExeName: "game_scarlett_master.exe", playersRoot: "players", backupKeep: 10, currentPlayer: "zac",
@@ -71,6 +71,9 @@ export function fakeState() {
   };
   const run = (mode: string): RunInfo => ({ pid: 4242, mode, installId: "vodka-070", installName: "VODKA 0.7.0", playerId: "zac", started: "", log: "C:\\L\\run.log", command: "vodka.exe run" });
   let beforePlay: Check[] = [];
+  let dlss5: { folder: string; reshade: string; addon: string; model: string; enabled: boolean; missing: string[] } | null = null;
+  const picks = ["D:\\dl\\ReShade64.dll", "D:\\dl\\renodx-dlss5.addon64", "D:\\dl\\nvngx_dlssnr.dll"];
+  let pick = 0;
 
   return {
     state, results, files, mods, player,
@@ -115,10 +118,14 @@ export function fakeState() {
             return list;
           })();
         }
+        case "dlss5_view": return { supported: true, playerFolders: true, installName: "VODKA 0.7.0", installDir: "D:\\vodka\\mods", playerDir: "C:\\L\\players\\zac\\mods", exeDir: "D:\\vodka", install: dlss5 ? structuredClone(dlss5) : null, player: null, choice: player.dlss5 };
+        case "dlss5_setup": dlss5 = { folder: "D:\\vodka\\mods", reshade: "ReShade64.dll", addon: "renodx-dlss5.addon64", model: "D:\\vodka\\nvngx_dlssnr.dll", enabled: true, missing: [] }; return "DLSS 5 set up in D:\\vodka\\mods.";
+        case "dlss5_set": if (dlss5) dlss5.enabled = a.on as boolean; return null;
+        case "dlss5_remove": dlss5 = null; return "DLSS 5 removed: 3 files moved to _to_delete.";
         case "stop": return null;
         case "error_db": return { entries: [] };
         case "open_path": return null;
-        case "plugin:dialog|open": return null;
+        case "plugin:dialog|open": return picks[pick++ % 3];
         default: return null;
       }
     },
