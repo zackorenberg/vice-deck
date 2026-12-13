@@ -471,6 +471,7 @@ struct PlayerCard {
 struct InstallView {
     install: Install,
     problems: Vec<String>,
+    warnings: Vec<String>,
     shares_cache_with: Vec<String>,
     has_schema: bool,
 }
@@ -478,6 +479,7 @@ struct InstallView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AppView {
+    version: &'static str,
     root: String,
     exe_dir: String,
     portable: bool,
@@ -554,6 +556,7 @@ fn get_state(st: S) -> R<AppView> {
             let cache = st.root.resolve(&i.cache_dir);
             InstallView {
                 problems: run::validate_install(&st.root, &kinds, i),
+                warnings: run::install_warnings(&st.root, i),
                 shares_cache_with: cfg
                     .installs
                     .iter()
@@ -570,6 +573,7 @@ fn get_state(st: S) -> R<AppView> {
         })
         .collect();
     Ok(AppView {
+        version: env!("CARGO_PKG_VERSION"),
         root: st.root.root.display().to_string(),
         exe_dir: st.root.exe_dir.display().to_string(),
         portable: st.root.portable,

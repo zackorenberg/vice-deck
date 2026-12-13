@@ -262,10 +262,17 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
             None
         }
     });
-    // The cache: the script's, else cache\ beside the exe (not inside a .larp-root tree, which the
-    // layer refuses), else <repo>-cache next to the repo.
+    // The cache: the script's, else cache\ beside the exe, else <repo>-cache next to the repo.
+    // Inside a .larp-root tree is refused only by a source build; elsewhere it's just noted.
+    let source = crate::run::is_source_build(exe);
     let env_cache = from_env("LARP_CACHE_DIR", &mut found, "Cache");
     let env_cache = match env_cache {
+        Some(c) if under_larp_root(Path::new(&c)).is_some() && !source => {
+            check.push(format!(
+                "Cache: {c} is inside a folder holding .larp-root. Fine for a release or portable layer."
+            ));
+            Some(c)
+        }
         Some(c) if under_larp_root(Path::new(&c)).is_some() => {
             found.pop();
             check.push(format!(
@@ -277,8 +284,11 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
     };
     let cache = env_cache.or_else(|| {
         let own = exe_dir.join("cache");
-        if own.is_dir() && under_larp_root(&own).is_none() {
+        if own.is_dir() && (!source || under_larp_root(&own).is_none()) {
             found.push("Cache: cache\\ beside the exe".into());
+            if under_larp_root(&own).is_some() {
+                check.push("Cache: cache\\ beside the exe is inside a folder holding .larp-root. Fine for a release or portable layer.".into());
+            }
             return Some(norm(&own));
         }
         let sib = repo.with_file_name(format!(
@@ -503,12 +513,13 @@ mod tests {
         assert_eq!(p.layout, "portable");
         assert_eq!(p.install.name, "VODKA v9.0.0 (portable)");
         assert!(p.install.dlss_path.ends_with("dlss"));
-        // portable\cache is inside the repo's .larp-root tree: a sibling cache is suggested.
+        // portable\cache is inside the repo's .larp-root tree: fine for a portable layer, noted.
         assert!(
-            p.install.cache_dir.ends_with("vodka-v9.0.0-cache"),
+            p.install.cache_dir.ends_with("portable\\cache"),
             "{}",
             p.install.cache_dir
         );
+        assert!(p.check.iter().any(|c| c.contains(".larp-root")));
         assert!(!p.check.is_empty());
     }
 

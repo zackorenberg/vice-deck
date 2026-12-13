@@ -40,6 +40,19 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
 if ($dirty -and -not $AllowDirty) {
     throw "There are uncommitted changes. Commit them, or run again with -AllowDirty."
 }
+# Every build gets its own version: the three version fields must agree, and a version already
+# tagged on another commit is refused (bump it with scripts\bump-version.ps1).
+$cargoVersion = (Select-String -Path (Join-Path $repo 'src-tauri\Cargo.toml') -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+$tauriVersion = (Get-Content (Join-Path $repo 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json).version
+if ($cargoVersion -ne $version -or $tauriVersion -ne $version) {
+    throw "Versions differ: package.json $version, Cargo.toml $cargoVersion, tauri.conf.json $tauriVersion. Run scripts\bump-version.ps1."
+}
+if ($commit -ne 'nogit') {
+    $tagged = git rev-list -n 1 "v$version" 2>$null
+    if ($LASTEXITCODE -eq 0 -and $tagged -and -not (git rev-parse HEAD).Trim().Equals($tagged.Trim())) {
+        throw "Version $version is already used by commit $($tagged.Substring(0,7)). Bump it: scripts\bump-version.ps1 -Version <new>."
+    }
+}
 $safeBranch = ($branch -replace '[^A-Za-z0-9._-]', '-')
 $name = "playthrough-launcher-$version-$safeBranch-$commit" + $(if ($dirty) { '-dirty' } else { '' })
 
@@ -102,6 +115,10 @@ Windows 10 and 11). See README.md, "Testing sync on a second PC".
 "@ | Set-Content -Path (Join-Path $dir 'VERSION.txt') -Encoding utf8
 
 Compress-Archive -Path $dir -DestinationPath $zip -CompressionLevel Optimal
+if ($commit -ne 'nogit' -and -not $dirty) {
+    git rev-parse -q --verify "refs/tags/v$version" *> $null
+    if ($LASTEXITCODE -ne 0) { git tag -a "v$version" -m "Playthrough Launcher $version" | Out-Null; Step "Tagged v$version" }
+}
 
 $size = '{0:N1} MB' -f ((Get-Item $zip).Length / 1MB)
 Step 'Done'

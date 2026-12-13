@@ -176,6 +176,27 @@ pub fn expand(template: &[String], cfg: &Config, root: &Root, console: &str) -> 
     out
 }
 
+/// A layer built from source: the exe sits under `target\`.
+pub fn is_source_build(exe: &Path) -> bool {
+    exe.components()
+        .any(|c| c.as_os_str().eq_ignore_ascii_case("target"))
+}
+
+/// Things worth a look that don't stop the install from being used.
+pub fn install_warnings(root: &Root, inst: &Install) -> Vec<String> {
+    let mut v = vec![];
+    let exe = root.resolve(&inst.exe);
+    if !inst.cache_dir.trim().is_empty() && !is_source_build(&exe) {
+        if let Some(r) = under_larp_root(&root.resolve(&inst.cache_dir)) {
+            v.push(format!(
+                "Cache folder is inside {} (holds .larp-root). Fine for a release or portable layer; a source build would refuse it.",
+                r.display()
+            ));
+        }
+    }
+    v
+}
+
 /// Spec 5.1 validation. Returns problems (empty = fine).
 pub fn validate_install(root: &Root, kinds: &Kinds, inst: &Install) -> Vec<String> {
     let mut v = vec![];
@@ -194,10 +215,13 @@ pub fn validate_install(root: &Root, kinds: &Kinds, inst: &Install) -> Vec<Strin
     } else {
         let c = root.resolve(&inst.cache_dir);
         if let Some(r) = under_larp_root(&c) {
-            v.push(format!(
-                "Cache folder is inside {} (holds .larp-root); the layer refuses it.",
-                r.display()
-            ));
+            // Only a source build refuses it; release and portable layers are fine with it.
+            if is_source_build(&exe) {
+                v.push(format!(
+                    "Cache folder is inside {} (holds .larp-root); a source build refuses it.",
+                    r.display()
+                ));
+            }
         }
     }
     for (label, p) in [
@@ -352,7 +376,9 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             fs::create_dir_all(pp.mods())?;
         }
         let (opt_env, game_args) = option_env(&l.kind, &l.install, &l.player, &pp.mods());
+        let exe_dir = exe.parent().unwrap_or(Path::new(".")).display().to_string();
         for (k, v) in opt_env {
+            let v = v.map(|v| v.replace("{exeDir}", &exe_dir));
             env.retain(|(ek, _)| !ek.eq_ignore_ascii_case(&k));
             if let Some(v) = v {
                 env.push((k, v));
@@ -1143,5 +1169,46 @@ mod tests {
         assert_eq!(scan.shaders.retired, 1);
         let (_, off) = read_log(&log, false);
         assert_eq!(off.fps.fps, None, "FPS off: not read");
+    }
+
+    #[test]
+    fn cache_inside_larp_root_only_blocks_source_builds() {
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("vodka");
+        fs::create_dir_all(repo.join("target\\release")).unwrap();
+        fs::create_dir_all(repo.join("portable")).unwrap();
+        fs::write(repo.join(".larp-root"), b"").unwrap();
+        fs::write(repo.join("target\\release\\vodka.exe"), b"").unwrap();
+        fs::write(repo.join("portable\\vodka.exe"), b"").unwrap();
+        let root = Root {
+            exe_dir: t.path().into(),
+            root: t.path().into(),
+            portable: true,
+        };
+        let mut kinds = Kinds::default();
+        kinds.kinds.insert("vodka".into(), Kind::default());
+        let mut inst = Install {
+            name: "v".into(),
+            kind: "vodka".into(),
+            exe: repo.join("portable\\vodka.exe").display().to_string(),
+            cache_dir: repo.join("portable\\cache").display().to_string(),
+            ..Default::default()
+        };
+        assert!(
+            validate_install(&root, &kinds, &inst).is_empty(),
+            "portable: allowed"
+        );
+        assert_eq!(install_warnings(&root, &inst).len(), 1, "but warned");
+        inst.exe = repo
+            .join("target\\release\\vodka.exe")
+            .display()
+            .to_string();
+        inst.shader_replace = repo.join("target").display().to_string();
+        assert!(
+            validate_install(&root, &kinds, &inst)
+                .iter()
+                .any(|p| p.contains("source build refuses"))
+        );
+        assert!(install_warnings(&root, &inst).is_empty());
     }
 }

@@ -137,7 +137,7 @@ function render() {
   const keep = prev && prev.dataset.view === view ? prev.scrollTop : 0;
   const navItem = (v: View, label: string) => h("button", { class: view === v ? "on" : "", onclick: () => { view = v; void run(refresh); } }, label);
   const nav = h("nav", {},
-    h("h1", {}, "Playthrough Launcher"),
+    h("h1", {}, "Playthrough Launcher"), S.version ? h("div", { class: "muted small", id: "version", style: "margin:-6px 0 8px" }, `v${S.version}`) : null,
     navItem("players", "Players"), navItem("settings", "Settings"), navItem("installs", "Installs"),
     navItem("paths", "Options & paths"), navItem("tools", "Tools"), navItem("trouble", "Troubleshooting"),
     S.running || lastRun ? h("button", { class: `run ${view === "running" ? "on" : ""}`, onclick: () => { view = "running"; render(); } }, S.running ? `● Running: ${S.running.mode}` : "Last run") : null,
@@ -678,7 +678,7 @@ function viewInstalls(m: HTMLElement) {
     const i = v.install;
     t.append(h("tr", {}, h("td", {}, i.name, i.id === S.config.defaultInstall ? h("span", { class: "badge" }, "default") : null),
       h("td", {}, i.kind), h("td", { class: "small" }, i.cacheDir, v.sharesCacheWith.length ? h("div", { class: "muted" }, `shared with ${v.sharesCacheWith.join(", ")}`) : null),
-      h("td", { class: "small" }, v.problems.length ? h("span", { class: "bad" }, v.problems.join(" ")) : h("span", { class: "ok" }, "OK"), v.hasSchema ? null : h("div", { class: "muted" }, "no settings schema yet")),
+      h("td", { class: "small" }, v.problems.length ? h("span", { class: "bad" }, v.problems.join(" ")) : h("span", { class: "ok" }, "OK"), ...(v.warnings ?? []).map((w) => h("div", { class: "warn" }, `⚠ ${w}`)), v.hasSchema ? null : h("div", { class: "muted" }, "no settings schema yet")),
       h("td", {}, h("div", { class: "row" },
         btn("Edit", () => { editingInstall = { ...i, extraEnv: [...i.extraEnv], options: { ...(i.options ?? {}) } }; render(); }),
         btn("Duplicate", () => { editingInstall = { ...i, id: "", name: `${i.name} copy`, extraEnv: [...i.extraEnv], options: { ...(i.options ?? {}) } }; render(); }),

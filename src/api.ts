@@ -41,10 +41,10 @@ export type HistoryItem = { manifest: Manifest; thisPc: boolean; isBase: boolean
 export type RemoteView = { syncId: string; name: string; createdBy: string; latest: Manifest | null; lockedBy: string | null };
 export type Prepared = { ready: boolean; status: SyncStatus; notes: string[] };
 export type Profile = { version: number; id: string; name: string; values: Record<string, string> };
-export type InstallView = { install: Install; problems: string[]; sharesCacheWith: string[]; hasSchema: boolean };
+export type InstallView = { install: Install; problems: string[]; warnings: string[]; sharesCacheWith: string[]; hasSchema: boolean };
 export type RunInfo = { pid: number; mode: string; installId: string; installName: string; playerId: string; started: string; log: string; command: string };
 export type AppView = {
-  root: string; exeDir: string; portable: boolean; config: Config; players: PlayerCard[]; profiles: Profile[];
+  version: string; root: string; exeDir: string; portable: boolean; config: Config; players: PlayerCard[]; profiles: Profile[];
   installs: InstallView[]; kinds: string[]; kindDefs: Record<string, Kind>; running: RunInfo | null; runningLayers: string[]; gameExeFound: boolean;
 };
 export type KeyInfo = { key: string; section: string; label: string; description: string; values: string[]; valuesText: string; takesEffect: string; env: string | null; templateValue: string };

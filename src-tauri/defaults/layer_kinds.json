@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "kinds": {
     "vodka": {
       "label": "VODKA",
@@ -199,6 +199,23 @@
               "value": "A",
               "label": "A",
               "env": "A"
+            }
+          ]
+        },
+        {
+          "key": "mfg_unlocker",
+          "label": "MFG-Unlocker",
+          "env": "LARP_MFG_UNLOCKER",
+          "about": "DLSS Multi Frame Generation on RTX 20/30/40 cards: loads mfg\\MFGUnlocker.dll beside the layer (get it with Get-MFG-Unlocker.cmd).",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "{exeDir}\\mfg\\MFGUnlocker.dll"
+            },
+            {
+              "value": "off",
+              "label": "Off"
             }
           ]
         },
@@ -488,6 +505,23 @@
               "value": "A",
               "label": "A",
               "env": "A"
+            }
+          ]
+        },
+        {
+          "key": "mfg_unlocker",
+          "label": "MFG-Unlocker",
+          "env": "LARP_MFG_UNLOCKER",
+          "about": "DLSS Multi Frame Generation on RTX 20/30/40 cards: loads mfg\\MFGUnlocker.dll beside the layer (get it with Get-MFG-Unlocker.cmd).",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "{exeDir}\\mfg\\MFGUnlocker.dll"
+            },
+            {
+              "value": "off",
+              "label": "Off"
             }
           ]
         },

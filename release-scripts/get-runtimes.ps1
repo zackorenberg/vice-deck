@@ -15,8 +15,7 @@ alone. A file with a different hash is renamed to <name>.old-<time> before the n
 The folder holding vodka.exe or larp.exe. Asked for when left out.
 
 .PARAMETER Components
-Any of D3D12, DLSS, DLSSRR, Streamline, MFG, FSR, XeSS, SDL3. Default: D3D12, DLSS,
-Streamline, SDL3.
+Any of D3D12, DLSS, DLSSRR, Streamline, MFG, FSR, XeSS, SDL3. Default: all of them.
 
 .PARAMETER List
 Only show what is installed and what is missing.
@@ -29,7 +28,7 @@ Only show what is installed and what is missing.
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [string]$Destination,
-    [string[]]$Components = @('D3D12', 'DLSS', 'Streamline', 'SDL3'),
+    [string[]]$Components = @('D3D12', 'DLSS', 'DLSSRR', 'Streamline', 'MFG', 'FSR', 'XeSS', 'SDL3'),
     [switch]$List
 )
 

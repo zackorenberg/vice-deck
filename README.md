@@ -377,10 +377,11 @@ All of them run `get-runtimes.ps1` with the list in `runtimes.json` (URLs and ha
 Named options per layer kind, from `layer_kinds.json` (`launchOptions`). Each sets an
 environment variable or adds a game argument after `--`:
 
-- VODKA: Resolution (`LARP_RESOLUTION`), Ultrawide, DLSS preset (`LARP_DLSS_PRESET`), Ray
+- VODKA: Resolution (`LARP_RESOLUTION`), Ultrawide, DLSS preset (`LARP_DLSS_PRESET`),
+  MFG-Unlocker (`LARP_MFG_UNLOCKER` = `mfg\MFGUnlocker.dll` beside the layer), Ray
   tracing (`LARP_RT`), Performance overlay (`LARP_PERF_OVERLAY`), Pipeline banner, V-sync,
   Tearing, Intro movies (`-skipToIIS`), GPU crash diagnostics (`LARP_D3D12_DRED`).
-- larp: the ones larp knows (Resolution, DLSS preset, Ray tracing, Performance overlay,
+- larp: the ones larp knows (Resolution, DLSS preset, MFG-Unlocker, Ray tracing, Performance overlay,
   Tearing, GPU crash diagnostics).
 
 An install's options start at **Layer default** (nothing set). A player's start at **The
@@ -583,6 +584,12 @@ Tip: to try it with your real saves without risk, make a new player, import a co
 saves into it, and share that player.
 
 ## Making a release
+
+Every build handed out gets its own version (see `CHANGELOG.md`). Before a release, raise it
+with `scripts\bump-version.ps1 -Version 0.7.0` (a feature raises the middle number, a fix the
+last) and add a line to the changelog. `make-release.ps1` refuses a version already tagged on
+another commit, and tags the release commit `v<version>`. The window shows the version under
+its title.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\make-release.ps1
