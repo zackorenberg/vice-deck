@@ -183,8 +183,24 @@ pub fn is_source_build(exe: &Path) -> bool {
 }
 
 /// Things worth a look that don't stop the install from being used.
+/// The install's extra environment turns native mods off (`<offEnv>=1`): its name, if so.
+pub fn mods_off_in_extra_env(inst: &Install, kind: &Kind) -> Option<String> {
+    let var = kind.mods.as_ref()?.off_env.clone()?;
+    inst.extra_env.iter().find_map(|l| {
+        let (k, v) = l.split_once('=')?;
+        (k.trim().eq_ignore_ascii_case(&var) && v.trim() == "1").then(|| var.clone())
+    })
+}
+
 pub fn install_warnings(root: &Root, inst: &Install) -> Vec<String> {
     let mut v = vec![];
+    if inst
+        .extra_env
+        .iter()
+        .any(|l| l.replace(' ', "").eq_ignore_ascii_case("LARP_NO_MODS=1"))
+    {
+        v.push("Extra environment has LARP_NO_MODS=1: no native mods load (ReShade and DLSS 5 included), whatever a player's Mods choice says.".into());
+    }
     let exe = root.resolve(&inst.exe);
     if !inst.cache_dir.trim().is_empty() && !is_source_build(&exe) {
         if let Some(r) = under_larp_root(&root.resolve(&inst.cache_dir)) {
@@ -308,6 +324,12 @@ fn dlss5_for_run(
             crate::log(root, &format!("DLSS 5 off: {x:#}"));
         }
         return Ok(vec![]);
+    }
+    if let Some(var) = mods_off_in_extra_env(inst, kind) {
+        anyhow::bail!(
+            "DLSS 5 is on, but {}'s extra environment sets {var}=1, which stops every native mod, ReShade included. Take that line out under Installs, or turn DLSS 5 off.",
+            inst.name
+        );
     }
     let plan = crate::dlss5::plan(exe, kind.mods.as_ref(), &player.mods, player_mods)?;
     crate::dlss5::sync_copies(exe, plan.copy_to.as_deref(), &folders, &bin)?;
@@ -1071,6 +1093,22 @@ mod tests {
             ..Default::default()
         };
         let env = build_env(&cfg, &root, &inst, &kind, Path::new("C:\\P\\data"));
+        assert!(
+            install_warnings(&root, &inst)
+                .iter()
+                .any(|w| w.contains("LARP_NO_MODS=1"))
+        );
+        let mk = Kind {
+            mods: Some(crate::kinds::ModsSupport {
+                dir_env: None,
+                off_env: Some("LARP_NO_MODS".into()),
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            mods_off_in_extra_env(&inst, &mk).as_deref(),
+            Some("LARP_NO_MODS")
+        );
         let get = |k: &str| env.iter().find(|(ek, _)| ek == k).map(|(_, v)| v.clone());
         assert!(get("LARP_STRAY").is_none());
         assert_eq!(get("LARP_CACHE_DIR").as_deref(), Some("C:\\L\\cache"));

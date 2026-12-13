@@ -22,7 +22,7 @@ export type CheckInfo = { id: string; title: string; about: string; admin: boole
 export type FileResult = { component: string; label: string; purpose: string; folder: string; required: boolean; status: Status; detail: string; missing: string[]; different: string[]; script: string };
 export type InstallFiles = { installName: string; files: FileResult[]; game: Check; shaders: Check | null; scriptsDir: string };
 export type ModFile = { name: string; enabled: boolean; bytes: number; kind: string; loadedByLayer: boolean };
-export type ModsView = { supported: boolean; playerFolders: boolean; installName: string; installDir: string; installFiles: ModFile[]; playerDir: string; playerFiles: ModFile[]; mode: string };
+export type ModsView = { supported: boolean; playerFolders: boolean; installName: string; installDir: string; installFiles: ModFile[]; playerDir: string; playerFiles: ModFile[]; mode: string; alsoLoaded: string[]; notes: string[]; vise: string };
 export type Player = {
   id: string; name: string; color: string; profile: string; overrides: Record<string, string>; install: string;
   console: string; locked: boolean; created: string; lastPlayed: string; lastSummary: string;
@@ -104,6 +104,7 @@ export const api = {
   syncNow: (playerId: string) => invoke<string>("sync_now", { playerId }),
   syncResolve: (playerId: string, keepId: string) => invoke<string>("sync_resolve", { playerId, keepId }),
   syncForceUnlock: (playerId: string, confirmName: string) => invoke<string>("sync_force_unlock", { playerId, confirmName }),
+  modsSetVise: (playerId: string, on: boolean) => invoke<void>("mods_set_vise", { playerId, on }),
   syncShare: (playerId: string) => invoke<void>("sync_share", { playerId }),
   syncRemote: () => invoke<RemoteView[]>("sync_remote_players"),
   syncJoin: (syncId: string, playerId?: string) => invoke<string>("sync_join", { syncId, playerId }),

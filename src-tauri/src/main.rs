@@ -1624,6 +1624,12 @@ struct ModsView {
     player_files: Vec<mods::ModFile>,
     /// The player's choice: "" the install's, "player", "off".
     mode: String,
+    /// Other folders the layer loads mods from by itself, shown for reference.
+    also_loaded: Vec<String>,
+    /// Things that change what loads (VISE beside the exe, LARP_NO_MODS in the install).
+    notes: Vec<String>,
+    /// VISE beside the exe: "on", "off", or "" when it isn't installed.
+    vise: String,
 }
 
 fn mods_dirs(
@@ -1652,7 +1658,36 @@ fn mods_dirs(
 #[tauri::command]
 fn mods_view(st: S, player_id: String, install_id: Option<String>) -> R<ModsView> {
     let (idir, pdir, inst, support, player) = e(mods_dirs(&st, &player_id, install_id))?;
+    let exe = st.root.resolve(&inst.exe);
+    let mut notes = vec![];
+    let (_, _, kind) = e(launch_parts(
+        &st,
+        Some(player_id.clone()),
+        Some(inst.id.clone()),
+    ))?;
+    if let Some(var) = run::mods_off_in_extra_env(&inst, &kind) {
+        notes.push(format!("{}'s extra environment sets {var}=1, so none of these load. Take that line out under Installs to use mods.", inst.name));
+    }
+    let vise = mods::vise_state(&exe);
+    if !vise.is_empty() {
+        notes.push("VISE is installed beside the exe. It loads through its own xinput1_4.dll, not through these folders, so Mods: None doesn't stop it; use the switch here.".into());
+    }
+    let mut also_loaded = vec![];
+    if inst.kind == "larp" {
+        if let Some(r) = util::under_larp_root(&exe) {
+            let d = r.join("mods");
+            if d != idir {
+                also_loaded.push(d.display().to_string());
+            }
+        }
+        if let Ok(l) = std::env::var("LOCALAPPDATA") {
+            also_loaded.push(format!("{l}\\larp\\mods"));
+        }
+    }
     Ok(ModsView {
+        also_loaded,
+        notes,
+        vise,
         supported: support.is_some(),
         player_folders: support.as_ref().is_some_and(|m| m.dir_env.is_some()),
         install_name: inst.name,
@@ -1677,6 +1712,13 @@ fn mods_target(
         "player" => Ok(pdir),
         _ => bail!("Unknown mods folder {scope}"),
     }
+}
+
+#[tauri::command]
+fn mods_set_vise(st: S, player_id: String, install_id: Option<String>, on: bool) -> R<()> {
+    e(assert_quiet(&st))?;
+    let (_, _, inst, ..) = e(mods_dirs(&st, &player_id, install_id))?;
+    e(mods::set_vise(&st.root.resolve(&inst.exe), on))
 }
 
 #[tauri::command]
@@ -1931,6 +1973,7 @@ fn main() {
             install_files,
             mods_view,
             mods_set_enabled,
+            mods_set_vise,
             mods_add,
             mods_remove,
             mods_add_reshade,

@@ -43,6 +43,46 @@ fn kind_of(name: &str) -> &'static str {
     }
 }
 
+const VISE_PROXY: &str = "xinput1_4.dll";
+
+/// VISE beside the exe (`vise_core.dll` and its `xinput1_4.dll` proxy, parked as `.off` when
+/// off, as VODKA's own launcher does): "on", "off", or "" when it isn't there.
+pub fn vise_state(exe: &Path) -> String {
+    let d = exe.parent().unwrap_or(Path::new("."));
+    if !d.join("vise_core.dll").is_file() {
+        return String::new();
+    }
+    if d.join(VISE_PROXY).is_file() {
+        "on".into()
+    } else if d.join(format!("{VISE_PROXY}.off")).is_file()
+        || d.join(format!("{VISE_PROXY}.disabled")).is_file()
+    {
+        "off".into()
+    } else {
+        String::new()
+    }
+}
+
+/// Turn VISE on or off by renaming its proxy (never deleting it).
+pub fn set_vise(exe: &Path, on: bool) -> Result<()> {
+    let d = exe.parent().unwrap_or(Path::new("."));
+    let live = d.join(VISE_PROXY);
+    let parked = [
+        d.join(format!("{VISE_PROXY}.off")),
+        d.join(format!("{VISE_PROXY}.disabled")),
+    ];
+    match (on, vise_state(exe).as_str()) {
+        (_, "") => anyhow::bail!("VISE isn't installed beside {}", exe.display()),
+        (true, "off") => {
+            let from = parked.iter().find(|p| p.is_file()).unwrap();
+            fs::rename(from, &live)?;
+        }
+        (false, "on") => fs::rename(&live, &parked[0])?,
+        _ => {}
+    }
+    Ok(())
+}
+
 /// The install's own folder: `mods` beside the layer's exe.
 pub fn install_dir(exe: &Path) -> PathBuf {
     exe.parent().unwrap_or(Path::new(".")).join("mods")
@@ -248,6 +288,22 @@ mod tests {
         assert!(parked.is_file() && !dir.join("ViceHook.dll").exists());
         remove(&dir, "..", &bin).unwrap_err();
         remove(&dir, "missing.dll", &bin).unwrap_err();
+    }
+
+    #[test]
+    fn vise_switch_renames_its_proxy() {
+        let t = tempfile::tempdir().unwrap();
+        let exe = t.path().join("vodka.exe");
+        assert_eq!(vise_state(&exe), "");
+        assert!(set_vise(&exe, false).is_err());
+        fs::write(t.path().join("vise_core.dll"), b"v").unwrap();
+        fs::write(t.path().join("xinput1_4.dll"), b"p").unwrap();
+        assert_eq!(vise_state(&exe), "on");
+        set_vise(&exe, false).unwrap();
+        assert_eq!(vise_state(&exe), "off");
+        assert!(t.path().join("xinput1_4.dll.off").is_file());
+        set_vise(&exe, true).unwrap();
+        assert_eq!(vise_state(&exe), "on");
     }
 
     #[test]

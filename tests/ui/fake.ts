@@ -68,7 +68,7 @@ export function fakeState() {
   const mods: ModsView = {
     supported: true, playerFolders: true, installName: "VODKA 0.7.0", installDir: "D:\\vodka\\mods", playerDir: "C:\\L\\players\\zac\\mods", mode: "",
     installFiles: [{ name: "ViceHook.dll", enabled: true, bytes: 204800, kind: "dll", loadedByLayer: true }, { name: "fov.asi", enabled: false, bytes: 4096, kind: "asi", loadedByLayer: false }],
-    playerFiles: [],
+    playerFiles: [], alsoLoaded: [], notes: ["VISE is installed beside the exe. It loads through its own xinput1_4.dll, not through these folders, so Mods: None doesn't stop it; use the switch here."], vise: "on",
   };
   const run = (mode: string): RunInfo => ({ pid: 4242, mode, installId: "vodka-070", installName: "VODKA 0.7.0", playerId: "zac", started: "", log: "C:\\L\\run.log", command: "vodka.exe run" });
   let beforePlay: Check[] = [];
@@ -102,6 +102,7 @@ export function fakeState() {
         case "sync_share": player.syncId = `${player.id}-abc123`; state.players[0].player = { ...player }; return null;
         case "sync_remote_players": return player.syncId ? [{ syncId: player.syncId, name: player.name, createdBy: "PC", latest: null, lockedBy: "" }] : [];
         case "mods_view": return structuredClone(mods);
+        case "mods_set_vise": mods.vise = a.on ? "on" : "off"; return null;
         case "mods_set_enabled": { const f = mods.installFiles.find((m) => m.name === a.name); if (f) f.enabled = a.on as boolean; return null; }
         case "mods_add": case "mods_add_reshade": return [];
         case "mods_remove": return "C:\\L\\_to_delete\\x";

@@ -1014,6 +1014,13 @@ async function modsDialog(playerId: string) {
     h("p", { class: "muted small" }, `Loaded at start: every .dll and .asi that is on. ${player?.name ?? "This player"} uses ${modeLabel[v.mode] ?? v.mode} (change it in the player's ⋯ dialog). Nothing is deleted: removed files go to _to_delete.`),
     section("install", `${v.installName}: mods folder (every player)`, v.installDir, v.installFiles),
     v.playerFolders ? section("player", `${player?.name ?? "Player"}'s own folder`, v.playerDir, v.playerFiles) : null,
+    v.alsoLoaded.length ? h("div", { class: "panel", id: "mods-also" }, h("b", {}, "Also loaded by the layer"),
+      h("p", { class: "muted small" }, "The layer reads these too, by itself. A name found in an earlier folder is skipped."),
+      ...v.alsoLoaded.map((d) => h("div", { class: "row" }, h("span", { class: "small" }, d), h("span", { class: "spacer" }), btn("Open folder", () => api.open(d))))) : null,
+    v.vise ? h("div", { class: "panel", id: "mods-vise" }, h("div", { class: "row" }, h("b", {}, "VISE"), h("span", { class: "spacer" }),
+      h("label", { class: "check" }, h("input", { type: "checkbox", checked: v.vise === "on", onchange: (e: Event) => run(async () => { await api.modsSetVise(playerId, (e.target as HTMLInputElement).checked); await again(); }) }), h("span", {}, v.vise === "on" ? "On" : "Off"))),
+      h("p", { class: "muted small" }, "Turned off by renaming its xinput1_4.dll to .off, as VODKA's own launcher does. Its plugins and scripts are managed in VISE's own folders.")) : null,
+    ...v.notes.map((n) => h("div", { class: "warn", style: "margin:8px 0" }, `⚠ ${n}`)),
     h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Close", closeModal, "b primary")));
 }
 

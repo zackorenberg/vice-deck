@@ -355,3 +355,13 @@ test("sync: after choosing a folder, an unshared player says so and can be share
   await nav(page, "Options");
   await expect(page.locator("#unshared")).toHaveCount(0);
 });
+
+test("mods: VISE has its own switch, and what changes loading is said", async ({ page }) => {
+  await page.locator(".panel.play").getByText("Manage…").first().click();
+  const vise = page.locator("#mods-vise");
+  await expect(vise).toContainText("VISE");
+  await expect(page.getByText("Mods: None doesn't stop it")).toBeVisible();
+  await vise.locator("input").uncheck();
+  expect((await calls(page, "mods_set_vise")).at(-1)!.args.on).toBe(false);
+  await expect(page.locator("#mods-vise")).toContainText("Off");
+});
