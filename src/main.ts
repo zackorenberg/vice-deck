@@ -179,7 +179,7 @@ function viewPlayers(m: HTMLElement) {
       c.sync ? h("div", { class: `sync s-${c.sync.state}`, title: c.sync.detail }, syncLabel(c.sync)) : null,
       h("div", { class: "meta" }, c.saves ? `${pct(c.percent)} · ${c.chapter ?? ""}` : "No saves yet", h("br"), c.mission ?? "", h("br"), p.lastPlayed ? `Played ${p.lastPlayed.replace("T", " ").slice(0, 16)}` : ""),
       h("div", { class: "icons", onclick: (e: Event) => e.stopPropagation() },
-        btn("Archive", () => openArchive(p.id), "b", { title: "Archived saves and backups" }),
+        btn("Saves", () => openArchive(p.id), "b", { title: "Live slots, every archived save, and backups" }),
         btn("Settings", () => { settingsTarget = { kind: "player", id: p.id }; view = "settings"; render(); }, "b", { title: "This player's settings overrides" }),
         btn("⋯", () => editPlayer(p), "b more", { title: "Edit player" }))));
   }
@@ -452,7 +452,7 @@ function viewSync(m: HTMLElement) {
 
 // ---------- archive ----------
 let showAuto = false;
-async function openArchive(playerId: string, tab: "saves" | "backups" = "saves") {
+async function openArchive(playerId: string, tab: "saves" | "backups" | "slots" = "saves") {
   const A = await api.archive(playerId);
   const body = h("div");
   const others = S.players.filter((x) => x.player.id !== playerId);
@@ -533,10 +533,17 @@ async function openArchive(playerId: string, tab: "saves" | "backups" = "saves")
     for (const s of A.slots) t.append(h("tr", {}, h("td", {}, s.name), h("td", {}, pct(s.info?.percent)), h("td", {}, s.info?.title ?? "?"), h("td", {}, `v${s.version}`)));
     body.append(t);
   };
-  modal(h("div", { class: "row modal-head" }, h("h2", {}, `${A.player.name}: archive`), h("span", { class: "spacer" }),
-    btn("Saves", renderSaves), btn("Backups", renderBackups), btn("Live slots", renderSlots), btn("Close", closeModal)), body);
-  if (tab === "saves") renderSaves();
-  else renderBackups();
+  // The open view's button is coloured.
+  const tabs: Record<string, [HTMLElement, () => void]> = {};
+  const show = (k: string) => {
+    for (const [name, [b]] of Object.entries(tabs)) b.classList.toggle("primary", name === k);
+    tabs[k][1]();
+  };
+  for (const [k, label, render] of [["slots", "Live slots", renderSlots], ["saves", "All saves", renderSaves], ["backups", "Backups", renderBackups]] as const)
+    tabs[k] = [btn(label, () => show(k), "b", { "data-tab": k }), render];
+  modal(h("div", { class: "row modal-head" }, h("h2", {}, `${A.player.name}: saves`), h("span", { class: "spacer" }),
+    tabs.slots[0], tabs.saves[0], tabs.backups[0], btn("Close", closeModal)), body);
+  show(tab);
 }
 
 // ---------- settings ----------

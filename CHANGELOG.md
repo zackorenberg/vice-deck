@@ -8,6 +8,7 @@ git tag (`v0.4.0` …) on its commit.
 
 | Version | Commit | Branch | What changed |
 |---|---|---|---|
+| 0.10.2 | (this tag) | feature/dlss5 | A player's Archive button is now Saves; its views are Live slots, All saves, Backups, in that order, and the open one is coloured |
 | 0.10.1 | (this tag) | feature/dlss5 | Fix: with DLSS 5 on, ReShade refused to load under the layer (Windows error 1114); the launcher now sets RESHADE_DISABLE_LOADING_CHECK=1 for those runs |
 | 0.10.0 | (this tag) | feature/dlss5 | DLSS 5 reworked as a switch with its own folder: Get-DLSS5.cmd gets DLSS 310.9.16, ReShade 6.8.0 add-on build, RenoDX DLSS 5 10.8.0 and the model for the card (NVIDIA's signed build for RTX 50, ShortFuse's patched build for RTX 20/30/40) into dlss5\; a DLSS 5 launch option points the layer there and leaves dlss\ and streamline\ alone |
 | 0.9.0 | (this tag) | feature/dlss5 | DLSS 5 (experimental) through ReShade and RenoDX's DLSS 5 add-on: set up in Tools, on/off per folder and per player, DLSS 5 PC check (files, RTX 50); the ReShade helper loads add-ons early |

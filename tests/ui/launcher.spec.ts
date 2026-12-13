@@ -271,7 +271,7 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.10.1");
+  await expect(page.locator("#version")).toHaveText("v0.10.2");
   await nav(page, "Installs");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");
@@ -303,4 +303,17 @@ test.describe("DLSS 5", () => {
     await page.locator(".card button.more").first().click();
     await expect(page.locator(".modal")).toContainText("DLSS 5 (experimental)");
   });
+});
+
+test("a player's Saves: Live slots, All saves, Backups, with the open one coloured", async ({ page }) => {
+  await page.locator(".card button", { hasText: "Saves" }).first().click();
+  const head = page.locator(".modal .modal-head");
+  await expect(head.locator("h2")).toHaveText("Zac: saves");
+  await expect(head.locator("button[data-tab]")).toHaveText(["Live slots", "All saves", "Backups"]);
+  await expect(head.locator('[data-tab="saves"]')).toHaveClass(/primary/);
+  await expect(head.locator('[data-tab="slots"]')).not.toHaveClass(/primary/);
+  await head.locator('[data-tab="slots"]').click();
+  await expect(head.locator('[data-tab="slots"]')).toHaveClass(/primary/);
+  await expect(head.locator('[data-tab="saves"]')).not.toHaveClass(/primary/);
+  await expect(page.locator(".modal")).toContainText("slot0");
 });

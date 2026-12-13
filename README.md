@@ -114,7 +114,7 @@ overrides. The cards on **Players** show:
 
 Click a card to select that player. Its buttons:
 
-- **Archive:** saves, backups and live slots (see [The archive](#the-archive)).
+- **Saves:** live slots, every archived save, and backups (see [The archive](#the-archive)).
 - **Settings:** this player's overrides.
 - **⋯:** edit the player.
   - **Name** and **Colour**.
@@ -189,9 +189,10 @@ For a Play session, the launcher does the following:
 
 ## The archive
 
-**Archive** on a card opens three tabs.
+**Saves** on a card opens three views, in this order: **Live slots**, **All saves** (open
+first) and **Backups**. The open view's button is coloured.
 
-- **Saves:** every archived save, grouped by chapter.
+- **All saves:** every archived save, grouped by chapter.
   - **Grouping:** chapters come from the save's mission name, looked up in `chapters.json`.
     The list has every named mission of the five chapters: main story, mandatory short tasks,
     and optional or missable jobs. Case, punctuation and spacing don't count, so "Photo Shoot"

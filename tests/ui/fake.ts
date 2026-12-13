@@ -39,7 +39,7 @@ export function fakeState() {
     lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, options: {}, mods: "",
   };
   const state: AppView = {
-    version: "0.10.1", root: "C:\\L", exeDir: "C:\\L", portable: true,
+    version: "0.10.2", root: "C:\\L", exeDir: "C:\\L", portable: true,
     config: {
       installs: [{ id: "vodka-070", name: "VODKA 0.7.0", kind: "vodka", exe: "D:\\vodka\\vodka.exe", cacheDir: "D:\\cache", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [], options: { resolution: "2560x1440" } }],
       defaultInstall: "vodka-070", gameDir: "D:\\game", gameExeName: "game_scarlett_master.exe", playersRoot: "players", backupKeep: 10, currentPlayer: "zac",
@@ -128,6 +128,7 @@ export function fakeState() {
         case "dlss5_add_files": for (const f of a.files as string[]) dlss5Files.add(f.split("\\").pop()!); return `${(a.files as string[]).length} files put in D:\\vodka\\dlss5.`;
         case "dlss5_copy_dlss": dlss5Files.add("nvngx_dlss.dll"); dlss5Files.add("nvngx_dlssd.dll"); return "Copied nvngx_dlss.dll, nvngx_dlssd.dll from D:\\vodka\\dlss.";
         case "dlss5_remove": dlss5Files.clear(); return "The DLSS 5 folder was moved to _to_delete.";
+        case "archive_view": return { player: { ...player }, items: [], slots: [{ name: "slot0", version: 3, info: null }], backups: [["backup-1.zip", 1000, false]], chapters: [], unmatched: [], libraryDir: "C:\\L\\lib", backupsDir: "C:\\L\\bk", savesDir: "C:\\L\\saves" };
         case "stop": return null;
         case "error_db": return { entries: [] };
         case "open_path": return null;
