@@ -30,6 +30,7 @@ const check = (id: string, status: Check["status"], detail: string, fix: string 
 });
 
 export type Fake = ReturnType<typeof fakeState>;
+const emitLater = (e: string, p: unknown) => new Promise<void>((r) => setTimeout(async () => { await (window as unknown as { __emit: (e: string, p: unknown) => Promise<void> }).__emit(e, p); r(); }, 30));
 
 export function fakeState() {
   const player: Player = {
@@ -41,7 +42,7 @@ export function fakeState() {
     config: {
       installs: [{ id: "vodka-070", name: "VODKA 0.7.0", kind: "vodka", exe: "D:\\vodka\\vodka.exe", cacheDir: "D:\\cache", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [], options: { resolution: "2560x1440" } }],
       defaultInstall: "vodka-070", gameDir: "D:\\game", gameExeName: "game_scarlett_master.exe", playersRoot: "players", backupKeep: 10, currentPlayer: "zac",
-      defaultProfile: "", saveManagerDir: "", theme: "dark", syncFolder: "", machineName: "PC", showFps: true, minimizeWhilePlaying: false, checksBeforePlay: {},
+      defaultProfile: "", saveManagerDir: "", theme: "dark", syncFolder: "", machineName: "PC", showFps: true, minimizeWhilePlaying: false, checksBeforePlay: {}, findInstallsWider: false,
     },
     players: [{ player, percent: 35.6, mission: "Afternoon Delight", chapter: "Chapter 2", saves: 2, dataDir: "C:\\L\\players\\zac\\data", sync: null }],
     profiles: [], installs: [], kinds: ["vodka"], kindDefs: { vodka }, running: null, runningLayers: [], gameExeFound: true,
@@ -101,6 +102,19 @@ export function fakeState() {
         case "mods_remove": return "C:\\L\\_to_delete\\x";
         case "play": state.running = run("play"); return state.running;
         case "tool": state.running = run(String(a.tool).startsWith("translate") ? "translate" : String(a.tool)); return state.running;
+        case "find_installs": {
+          if (a.wider !== undefined) state.config.findInstallsWider = a.wider as boolean;
+          const wider = state.config.findInstallsWider;
+          const found = (exe: string, name: string, known: boolean) => ({ install: { ...state.config.installs[0], id: "", name, exe }, found: [], check: [], gameDir: null, layout: "release", known });
+          const list = [found("D:\\vodka\\vodka.exe", "VODKA 0.7.0", true), found("C:\\L\\larp-1.3\\larp.exe", "larp 1.3", false)];
+          if (wider) list.push(found("C:\\vodka-old\\vodka.exe", "VODKA old", false));
+          const folders = wider ? 3 : 2;
+          // Progress arrives as events while the search runs.
+          return (async () => {
+            for (let i = 0; i <= folders; i++) await emitLater("find-progress", { done: i, total: folders, folder: i < folders ? `C:\\dir${i}` : "" });
+            return list;
+          })();
+        }
         case "stop": return null;
         case "error_db": return { entries: [] };
         case "open_path": return null;

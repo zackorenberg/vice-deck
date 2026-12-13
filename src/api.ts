@@ -6,12 +6,12 @@ export type Install = {
   /** Launch option key → choice value; missing or "" = the layer's default. */
   options: Record<string, string>;
 };
-export type Detected = { install: Install; found: string[]; check: string[]; gameDir: string | null; layout: string };
+export type Detected = { install: Install; found: string[]; check: string[]; gameDir: string | null; layout: string; known: boolean };
 export type Config = {
   installs: Install[]; defaultInstall: string; gameDir: string; gameExeName: string; playersRoot: string;
   backupKeep: number; currentPlayer: string; defaultProfile: string; saveManagerDir: string; theme: string;
   syncFolder: string; machineName: string;
-  showFps: boolean; minimizeWhilePlaying: boolean; checksBeforePlay: Record<string, boolean>;
+  showFps: boolean; minimizeWhilePlaying: boolean; checksBeforePlay: Record<string, boolean>; findInstallsWider: boolean;
 };
 export type OptionChoice = { value: string; label: string; env: string | null; gameArgs: string[] };
 export type LaunchOption = { key: string; label: string; about: string; env: string | null; choices: OptionChoice[] };
@@ -64,7 +64,7 @@ export const api = {
   saveInstall: (install: Install, makeDefault: boolean) => invoke<Install>("save_install", { install, makeDefault }),
   removeInstall: (id: string) => invoke<void>("remove_install", { id }),
   setDefaultInstall: (id: string) => invoke<void>("set_default_install", { id }),
-  findInstalls: (folder?: string) => invoke<Detected[]>("find_installs", { folder }),
+  findInstalls: (folder?: string, wider?: boolean) => invoke<Detected[]>("find_installs", { folder, wider }),
   createPlayer: (name: string) => invoke<Player>("create_player", { name }),
   updatePlayer: (player: Player) => invoke<string>("update_player", { player }),
   selectPlayer: (id: string) => invoke<void>("select_player", { id }),

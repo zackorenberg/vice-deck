@@ -29,6 +29,8 @@ pub struct Detected {
     pub game_dir: Option<String>,
     /// build, portable or release
     pub layout: String,
+    /// Already in the launcher's list of installs.
+    pub known: bool,
 }
 
 const KINDS: [(&str, &str); 2] = [("vodka", "vodka.exe"), ("larp", "larp.exe")];
@@ -368,6 +370,7 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         check,
         game_dir,
         layout: layout.into(),
+        known: false,
     }
 }
 
@@ -381,9 +384,77 @@ pub fn detect(folder: &Path) -> Vec<Detected> {
         .collect()
 }
 
+/// The folders "Find installs next to the launcher" looks in: every `larp*` / `vodka*` folder
+/// inside the launcher's own folder and beside it, and with `wider` also one level further up.
+pub fn candidate_dirs(exe_dir: &Path, wider: bool) -> Vec<PathBuf> {
+    let mut bases = vec![exe_dir.to_path_buf()];
+    bases.extend(
+        exe_dir
+            .ancestors()
+            .skip(1)
+            .take(if wider { 2 } else { 1 })
+            .map(Path::to_path_buf),
+    );
+    let mut out: Vec<PathBuf> = vec![];
+    for base in bases {
+        let Ok(rd) = fs::read_dir(&base) else {
+            continue;
+        };
+        let mut dirs: Vec<PathBuf> = rd
+            .flatten()
+            .map(|d| d.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        dirs.sort();
+        for d in dirs {
+            let n = d
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_lowercase();
+            if (n.starts_with("larp") || n.starts_with("vodka")) && !out.contains(&d) {
+                out.push(d);
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn candidates_beside_the_launcher_and_one_level_up() {
+        let t = tempfile::tempdir().unwrap();
+        // t\GTAVI\{vodka-0.7.0, project\launcher, project\larp-1.3}, todka-old
+        let top = t.path();
+        let gtavi = top.join("GTAVI");
+        let launcher = gtavi.join("project").join("launcher");
+        for d in [
+            gtavi.join("vodka-0.7.0"),
+            launcher.clone(),
+            gtavi.join("project").join("larp-1.3"),
+            launcher.join("vodka-inside"),
+            top.join("vodka-old"),
+            gtavi.join("project").join("other"),
+        ] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let names = |v: Vec<PathBuf>| {
+            v.iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(candidate_dirs(&launcher, false)),
+            ["vodka-inside", "larp-1.3"]
+        );
+        assert_eq!(
+            names(candidate_dirs(&launcher, true)),
+            ["vodka-inside", "larp-1.3", "vodka-0.7.0"]
+        );
+    }
 
     #[test]
     fn layouts() {

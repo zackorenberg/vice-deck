@@ -180,6 +180,8 @@ pub struct Config {
     /// PC check id → run before Play. A check missing here uses its default (on, except the
     /// ones that need administrator rights).
     pub checks_before_play: std::collections::BTreeMap<String, bool>,
+    /// "Find installs next to the launcher" also looks one folder further up.
+    pub find_installs_wider: bool,
 }
 
 impl Default for Config {
@@ -203,6 +205,7 @@ impl Default for Config {
             show_fps: true,
             minimize_while_playing: false,
             checks_before_play: Default::default(),
+            find_installs_wider: false,
         }
     }
 }

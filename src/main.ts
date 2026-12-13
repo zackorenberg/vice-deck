@@ -669,9 +669,9 @@ function viewInstalls(m: HTMLElement) {
     btn("Detect from a folder…", async () => {
       const f = await pickFolder();
       if (!f) return;
-      showFound(await api.findInstalls(f), `Nothing new found in ${f}. Pick the layer's folder, its portable folder or target\\release.`);
+      showFound((await api.findInstalls(f)).filter((d) => !d.known), `Nothing new found in ${f}. Pick the layer's folder, its portable folder or target\\release.`);
     }, "b primary"),
-    btn("Find installs next to the launcher", async () => showFound(await api.findInstalls(), "Nothing new found beside the launcher's folder.")),
+    btn("Find installs next to the launcher", () => findDialog(), "b", { id: "find-installs" }),
     btn("Add", () => { editingInstall = blankInstall(); render(); })));
   const t = h("table", {}, h("tr", {}, ...["Name", "Kind", "Cache", "Status", ""].map((x) => h("th", {}, x))));
   for (const v of S.installs) {
@@ -690,6 +690,39 @@ function viewInstalls(m: HTMLElement) {
   m.append(t);
   if (editingInstall) m.append(installForm(editingInstall));
 }
+
+/** "Find installs next to the launcher": every install found, with progress, and a switch to
+ *  also look one folder further up (remembered). */
+async function findDialog(wider = S.config.findInstallsWider ?? false) {
+  const up = (p: string, n: number) => { let x = p.replace(/[\\/]+$/, ""); for (let i = 0; i < n; i++) x = x.replace(/[\\/][^\\/]*$/, ""); return x; };
+  const near = up(S.exeDir, 1);
+  const further = up(S.exeDir, 2);
+  const list = h("div", { id: "find-results" });
+  const bar = h("div", { style: "width:0%" });
+  const status = h("div", { class: "muted small", id: "find-status" }, "Looking…");
+  const box = h("input", { type: "checkbox", id: "find-wider", checked: wider, onchange: () => void run(() => findDialog((box as HTMLInputElement).checked)) });
+  modal(h("h2", {}, "Installs next to the launcher"),
+    h("p", { class: "muted small" }, `Looks in larp* and vodka* folders inside ${S.exeDir} and beside it in ${near}.`),
+    h("label", { class: "check", style: "display:flex;gap:8px" }, box, h("span", {}, `Also look one folder further up (${further})`)),
+    h("div", { class: "bar", id: "find-bar", style: "margin:10px 0 4px" }, bar), status, list,
+    h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Close", closeModal)));
+  findProgress = (done, total, folder) => {
+    bar.style.width = `${total ? (done / total) * 100 : 100}%`;
+    status.textContent = folder ? `${done + 1} of ${total}: ${folder}` : `${total} folder${total === 1 ? "" : "s"} searched`;
+  };
+  const found = await api.findInstalls(undefined, wider);
+  findProgress = null;
+  bar.style.width = "100%";
+  if (!document.body.contains(list)) return;
+  const use = (f: Detected) => { editingInstall = f.install; detectedNotes = f; closeModal(); view = "installs"; render(); };
+  list.replaceChildren(...(found.length ? found.map((f) => h("div", { class: "row", "data-found": f.install.name },
+    h("span", {}, h("b", {}, f.install.name), ` · ${f.install.kind} · ${f.layout}`, f.known ? h("span", { class: "badge" }, "already added") : null, h("div", { class: "muted small" }, f.install.exe)),
+    h("span", { class: "spacer" }), f.known ? null : btn("Use", () => use(f), "b primary")))
+    : [h("p", { class: "muted" }, wider ? "No installs found." : "No installs found. Tick the box above to look one folder further up.")]));
+  status.textContent = `${found.length} install${found.length === 1 ? "" : "s"} found, ${found.filter((f) => !f.known).length} not added yet.`;
+}
+let findProgress: ((done: number, total: number, folder: string) => void) | null = null;
+void listen<{ done: number; total: number; folder: string }>("find-progress", (ev) => findProgress?.(ev.payload.done, ev.payload.total, ev.payload.folder));
 
 let detectedNotes: Detected | null = null;
 function showFound(found: Detected[], none: string) {

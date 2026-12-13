@@ -10,7 +10,8 @@ const nav = (page: Page, label: string) => page.locator("nav button", { hasText:
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/tests/ui/harness.html");
-  await expect(page.locator("nav h1")).toHaveText("Playthrough Launcher");
+  // The first page load waits for Vite to prepare its dependencies.
+  await expect(page.locator("nav h1")).toHaveText("Playthrough Launcher", { timeout: 30_000 });
 });
 
 test.describe("Tools: PC checks", () => {
@@ -237,5 +238,34 @@ test.describe("Play", () => {
     await page.locator("nav button.run").click();
     await expect(page.locator("#shader-summary")).toContainText("8 newly translated");
     await expect(page.locator("main")).toContainText("retired by this version");
+  });
+});
+
+test.describe("Find installs next to the launcher", () => {
+  test("shows every install with progress; one level by default, further up when ticked", async ({ page }) => {
+    await nav(page, "Installs");
+    await page.locator("#find-installs").click();
+    const m = page.locator(".modal");
+    await expect(m.locator("#find-wider")).not.toBeChecked();
+    await expect(m.locator("#find-status")).toContainText("2 installs found, 1 not added yet");
+    await expect(m.locator("#find-bar > div")).toHaveAttribute("style", /width: 100%/);
+    await expect(m.locator('[data-found="VODKA 0.7.0"]')).toContainText("already added");
+    await expect(m.locator('[data-found="VODKA 0.7.0"] button')).toHaveCount(0);
+    expect((await calls(page, "find_installs"))[0].args.wider).toBe(false);
+    await m.locator("#find-wider").check();
+    await expect(page.locator(".modal #find-status")).toContainText("3 installs found");
+    await expect(page.locator(".modal")).toContainText("VODKA old");
+    expect((await calls(page, "find_installs")).at(-1)!.args.wider).toBe(true);
+    // Use fills the form.
+    await page.locator('.modal [data-found="larp 1.3"] button', { hasText: "Use" }).click();
+    await expect(page.locator(".panel h3", { hasText: "New install" })).toBeVisible();
+    await expect(page.locator(".panel label", { hasText: "Name" }).locator("input")).toHaveValue("larp 1.3");
+  });
+
+  test("the progress bar moves while searching", async ({ page }) => {
+    await nav(page, "Installs");
+    await page.locator("#find-installs").click();
+    await expect(page.locator(".modal #find-status")).toContainText(/of 2: C:\\dir/);
+    await expect(page.locator(".modal #find-status")).toContainText("found");
   });
 });

@@ -694,53 +694,89 @@ fn set_default_install(st: S, id: String) -> R<()> {
 
 /// Installs inside `folder`, or (with no folder) in the folders next to the launcher, up to three
 /// levels up. Exes already in the list are left out.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FindProgress {
+    done: usize,
+    total: usize,
+    folder: String,
+}
+
+/// Installs in a folder, or (no folder) beside the launcher: one level, or two with `wider`
+/// (remembered). Sends `find-progress` per folder. Installs already listed come back `known`.
 #[tauri::command]
-fn find_installs(st: S, folder: Option<String>) -> R<Vec<detect::Detected>> {
-    let known: Vec<String> = st
-        .cfg
-        .lock()
-        .unwrap()
-        .installs
-        .iter()
-        .map(|i| st.root.resolve(&i.exe).display().to_string().to_lowercase())
-        .collect();
-    let mut out: Vec<detect::Detected> = vec![];
-    let mut push = |d: detect::Detected| {
-        let k = d.install.exe.to_lowercase();
-        if !known.contains(&k) && !out.iter().any(|o| o.install.exe.to_lowercase() == k) {
-            out.push(d);
-        }
-    };
-    match folder.filter(|f| !f.trim().is_empty()) {
-        Some(f) => {
-            let f = PathBuf::from(f.trim());
-            if !f.is_dir() {
-                return Err(format!("{} isn't a folder.", f.display()));
-            }
-            detect::detect(&f).into_iter().for_each(&mut push);
-        }
-        None => {
-            // The launcher may sit in a subfolder (project_launcher\release).
-            for base in st.root.exe_dir.ancestors().skip(1).take(3) {
-                let Ok(rd) = std::fs::read_dir(base) else {
-                    continue;
-                };
-                let mut dirs: Vec<PathBuf> = rd
-                    .flatten()
-                    .map(|d| d.path())
-                    .filter(|p| p.is_dir())
-                    .collect();
-                dirs.sort();
-                for d in dirs {
-                    let n = d.file_name().unwrap().to_string_lossy().to_lowercase();
-                    if n.starts_with("larp") || n.starts_with("vodka") {
-                        detect::detect(&d).into_iter().for_each(&mut push);
-                    }
+async fn find_installs(
+    app: tauri::AppHandle,
+    st: State<'_, Arc<AppState>>,
+    folder: Option<String>,
+    wider: Option<bool>,
+) -> R<Vec<detect::Detected>> {
+    use tauri::Emitter;
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let known: Vec<String> = st
+            .cfg
+            .lock()
+            .unwrap()
+            .installs
+            .iter()
+            .map(|i| st.root.resolve(&i.exe).display().to_string().to_lowercase())
+            .collect();
+        let dirs = match folder.filter(|f| !f.trim().is_empty()) {
+            Some(f) => {
+                let f = PathBuf::from(f.trim());
+                if !f.is_dir() {
+                    return Err(format!("{} isn't a folder.", f.display()));
                 }
+                vec![f]
+            }
+            None => {
+                let wider = match wider {
+                    Some(w) => {
+                        let mut cfg = st.cfg.lock().unwrap();
+                        if cfg.find_installs_wider != w {
+                            cfg.find_installs_wider = w;
+                            let _ = cfg.save(&st.root);
+                        }
+                        w
+                    }
+                    None => st.cfg.lock().unwrap().find_installs_wider,
+                };
+                detect::candidate_dirs(&st.root.exe_dir, wider)
+            }
+        };
+        let total = dirs.len();
+        let mut out: Vec<detect::Detected> = vec![];
+        for (n, d) in dirs.iter().enumerate() {
+            let _ = app.emit(
+                "find-progress",
+                FindProgress {
+                    done: n,
+                    total,
+                    folder: d.display().to_string(),
+                },
+            );
+            for mut found in detect::detect(d) {
+                let k = found.install.exe.to_lowercase();
+                if out.iter().any(|o| o.install.exe.to_lowercase() == k) {
+                    continue;
+                }
+                found.known = known.contains(&k);
+                out.push(found);
             }
         }
-    }
-    Ok(out)
+        let _ = app.emit(
+            "find-progress",
+            FindProgress {
+                done: total,
+                total,
+                folder: String::new(),
+            },
+        );
+        Ok(out)
+    })
+    .await
+    .map_err(|x| x.to_string())?
 }
 
 // ---------- players ----------
