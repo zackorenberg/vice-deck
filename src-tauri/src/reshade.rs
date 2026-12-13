@@ -36,6 +36,8 @@ pub struct View {
     /// The DLSS 5 add-on's Strength (NRIntensity) and Style (NRStyle) as written, if set.
     pub strength: String,
     pub style: String,
+    /// ReShade compiles only the effects the preset turns on (SkipLoadingDisabledEffects=1).
+    pub fast_start: bool,
 }
 
 pub fn root_dir(root: &Path) -> PathBuf {
@@ -111,6 +113,7 @@ pub fn view(root: &Path, id: &str) -> Result<View> {
         textures: count_files(&d.join("Textures")),
         strength: ini_get(&ini, "RenoDX.DLSS5", "NRIntensity").unwrap_or_default(),
         style: ini_get(&ini, "RenoDX.DLSS5", "NRStyle").unwrap_or_default(),
+        fast_start: ini_get(&ini, "GENERAL", "SkipLoadingDisabledEffects").as_deref() == Some("1"),
         meta,
     })
 }
@@ -201,6 +204,10 @@ pub fn create(root: &Path, name: &str, about: &str, from: Option<&Path>) -> Resu
     if !d.join("ReShade.ini").is_file() {
         fs::write(d.join("ReShade.ini"), "")?;
     }
+    // A shader pack can hold hundreds of effects; compiling them all at every start keeps the
+    // game from its first DLSS frame long enough for the DLSS 5 add-on to warn about
+    // Streamline. Only the preset's effects, unless the person turns this off.
+    set_fast_start_in(&d, true)?;
     // An exported profile carries its own profile.json; the new one keeps this name and id.
     if let Some(s) = staged {
         crate::util::move_to_delete(root, &s)?;
@@ -363,6 +370,21 @@ pub fn add(root: &Path, id: &str, what: &str, files: &[PathBuf], shared: bool) -
     Ok(n)
 }
 
+fn set_fast_start_in(d: &Path, on: bool) -> Result<()> {
+    let p = d.join("ReShade.ini");
+    let text = fs::read_to_string(&p).unwrap_or_default();
+    let v = if on { "1" } else { "0" };
+    let t = ini_set(&text, "GENERAL", "SkipLoadingDisabledEffects", Some(v));
+    if t != text {
+        fs::write(&p, t)?;
+    }
+    Ok(())
+}
+
+pub fn set_fast_start(root: &Path, id: &str, on: bool) -> Result<()> {
+    set_fast_start_in(&dir(root, id), on)
+}
+
 pub fn set_preset(root: &Path, id: &str, file: &str) -> Result<()> {
     let p = dir(root, id).join("ReShade.ini");
     let text = fs::read_to_string(&p).unwrap_or_default();
@@ -438,6 +460,9 @@ mod tests {
             (v.shaders, v.strength.as_str(), v.style.as_str()),
             (1, "1.4", "1")
         );
+        assert!(v.fast_start);
+        set_fast_start(&root, "dlss-5", false).unwrap();
+        assert!(!view(&root, "dlss-5").unwrap().fast_start);
         assert_eq!(v.presets, vec!["Look.ini".to_string()]);
         assert!(!dir(&root, "dlss-5").join("ReShade64.dll").exists());
         // A second one with the same name gets its own folder.

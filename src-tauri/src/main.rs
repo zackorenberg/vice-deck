@@ -1030,6 +1030,11 @@ fn reshade_add(st: S, id: String, what: String, files: Vec<String>, shared: bool
 }
 
 #[tauri::command]
+fn reshade_set_fast_start(st: S, id: String, on: bool) -> R<()> {
+    e(reshade::set_fast_start(&st.root.root, &id, on))
+}
+
+#[tauri::command]
 fn reshade_set_preset(st: S, id: String, file: String) -> R<()> {
     e(reshade::set_preset(&st.root.root, &id, &file))
 }
@@ -2119,6 +2124,7 @@ fn main() {
             reshade_remove,
             reshade_add,
             reshade_set_preset,
+            reshade_set_fast_start,
             reshade_export,
             reshade_folder,
             get_schema,

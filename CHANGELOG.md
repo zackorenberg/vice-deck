@@ -8,6 +8,7 @@ git tag (`v0.4.0` …) on its commit.
 
 | Version | Commit | Branch | What changed |
 |---|---|---|---|
+| 0.12.2 | (this tag) | main | ReShade profiles load only the preset's effects by default ("Load only the preset's effects", a switch on each profile): an imported shader pack compiled in full held the game from its first DLSS frame long enough for the DLSS 5 add-on to show "NR needs the Streamline setting". The DLSS 5 dialog explains that message |
 | 0.12.1 | (this tag) | main | Fix: a DLSS 5 run moves the ReShade.ini and ReShade.log that runs before 0.10.3 left beside the game's exe to _to_delete (no ReShade reads them now; the one in use is in dlss5\reshade or the ReShade profile), unless a ReShade of your own is installed there |
 | 0.12.0 | (this tag) | main | Settings profiles can carry DLSS 5, a ReShade profile and launch options (order: install, profile, player). Built-in presets (DLSS 5, VODKA's RTX and FSR setups, Steady 30, Light on the CPU). Import from other installs lists every settings.ini found and makes profiles from the ticked ones. ReShade profiles: a ReShade setup of its own per profile, with presets, shaders and textures (and shared folders), made from the current DLSS 5 setup, a folder, a zip or empty; shader pack zips, export, open folder. The Play panel shows what the profile brings and has a ReShade select |
 | 0.11.1 | (this tag) | main | Fix: choosing a launch option on the Play panel no longer folds the launch options shut. The while-playing switches (show FPS and frame time, minimize the launcher) are on the Play panel too |

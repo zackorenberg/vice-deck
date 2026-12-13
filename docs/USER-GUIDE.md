@@ -253,6 +253,12 @@ every profile uses.
   never copied into a profile. ReShade add-ons (`.addon64`) go there (DLSS 5 → **Files…**);
   texture mods that are game mods (`.dll`, `.asi`) go under **Mods**.
 - A player can pick a different ReShade profile, or the install's setup, on the Play panel.
+- **Load only the preset's effects (faster start)** is on for every new ReShade profile: ReShade
+  compiles just the effects the preset uses. A shader pack compiled in full can take a minute or
+  more at each start, and until the game draws its first DLSS frame the DLSS 5 add-on shows
+  "NR needs the Streamline setting". That message also shows on a normal start if you stay in
+  the menus; it turns to Active once you're in the game. Don't change the add-on's EnableHooks
+  for it.
 
 ## The archive
 

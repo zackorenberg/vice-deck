@@ -271,7 +271,7 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.12.1");
+  await expect(page.locator("#version")).toHaveText("v0.12.2");
   await nav(page, "Installs");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");
@@ -430,6 +430,10 @@ test("ReShade profiles: made, linked to a settings profile, shaders added, folde
   await page.locator("#new-reshade").click();
   await page.locator("#rs-empty").click();
   await expect(page.locator("#rs-summary")).toContainText("Strength 1, Style Model A");
+  await expect(page.locator("#rs-fast")).toBeChecked();
+  await page.locator("#rs-fast").uncheck();
+  expect((await calls(page, "reshade_set_fast_start")).at(-1)!.args).toEqual({ id: "dlss-5", on: false });
+  await expect(page.locator("#rs-fast")).not.toBeChecked();
   await page.locator("#rs-open").click();
   expect((await calls(page, "open_path")).at(-1)!.args.path).toBe("C:\\L\\reshade-profiles\\dlss-5");
   // A settings profile points at it, and the Play panel shows it.

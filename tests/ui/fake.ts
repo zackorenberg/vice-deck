@@ -39,7 +39,7 @@ export function fakeState() {
     lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, syncLarpFolder: false, options: {}, mods: "",
   };
   const state: AppView = {
-    version: "0.12.1", root: "C:\\L", exeDir: "C:\\L", portable: true,
+    version: "0.12.2", root: "C:\\L", exeDir: "C:\\L", portable: true,
     config: {
       installs: [{ id: "vodka-070", name: "VODKA 0.7.0", kind: "vodka", exe: "D:\\vodka\\vodka.exe", cacheDir: "D:\\cache", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [], options: { resolution: "2560x1440" } }],
       defaultInstall: "vodka-070", gameDir: "D:\\game", gameExeName: "game_scarlett_master.exe", playersRoot: "players", backupKeep: 10, currentPlayer: "zac",
@@ -165,11 +165,12 @@ export function fakeState() {
         }
         case "reshade_create": case "reshade_from_dlss5": {
           const id = String(a.name).toLowerCase().replace(/[^a-z0-9]+/g, "-");
-          const r: ReshadeProfile = { version: 1, id, name: String(a.name), about: "", dir: `C:\\L\\reshade-profiles\\${id}`, presets: ["ReShadePreset.ini"], preset: "ReShadePreset.ini", shaders: 0, textures: 0, strength: "1", style: "0" };
+          const r: ReshadeProfile = { version: 1, id, name: String(a.name), about: "", dir: `C:\\L\\reshade-profiles\\${id}`, presets: ["ReShadePreset.ini"], preset: "ReShadePreset.ini", shaders: 0, textures: 0, strength: "1", style: "0", fastStart: true };
           state.reshadeProfiles.push(r);
           return r;
         }
         case "reshade_add": { const r = state.reshadeProfiles.find((x) => x.id === a.id)!; if (a.what === "shaders") r.shaders += (a.files as string[]).length; return `${(a.files as string[]).length} files added`; }
+        case "reshade_set_fast_start": state.reshadeProfiles.find((x) => x.id === a.id)!.fastStart = a.on as boolean; return null;
         case "reshade_remove": state.reshadeProfiles = state.reshadeProfiles.filter((x) => x.id !== a.id); return null;
         case "reshade_folder": return `C:\\L\\reshade-profiles\\${a.id}${a.sub ? `\\${a.sub}` : ""}`;
         case "plugin:dialog|open": return (a.options as { multiple?: boolean } | undefined)?.multiple ? ["D:\\dl\\nvngx_dlssnr.dll", "D:\\dl\\ReShade64.dll", "D:\\dl\\renodx-dlss5.addon64"] : null;

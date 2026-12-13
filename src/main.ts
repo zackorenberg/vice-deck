@@ -1132,6 +1132,7 @@ async function dlss5Dialog(playerId: string) {
     h("ul", { class: "small" },
       h("li", {}, "In the game, choose DLSS as the upscaler. ReShade's overlay opens with Home."),
       h("li", {}, "With the player's Mods set to None, DLSS 5 can't load: Play says so."),
+      h("li", {}, "\"NR needs the Streamline setting\" in the first minute or two, before you're in the game, is the add-on not having seen a DLSS frame yet; it turns to Active once the game draws one. Leave EnableHooks as it is. A ReShade profile with a big shader pack starts slower: tick \"Load only the preset's effects\" on it."),
       h("li", {}, "Untested with this layer. If the game doesn't start or DLSS 5 doesn't show, turn it off.")),
     h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Close", closeModal, "b primary")));
 }
@@ -1288,6 +1289,10 @@ function reshadeEditor(el: HTMLElement, id: string) {
           ...r.presets.map((p) => h("option", { value: p, selected: p === r.preset }, p)))
         : h("span", { class: "muted small" }, "None yet: ReShade makes ReShadePreset.ini when you turn an effect on in the game."),
       btn("Import a preset…", add("preset", false, ["ini"]))),
+    h("label", { class: "check", style: "margin-top:8px" },
+      h("input", { type: "checkbox", id: "rs-fast", checked: r.fastStart, onchange: (e: Event) => run(async () => { await api.reshadeSetFastStart(id, (e.target as HTMLInputElement).checked); await refresh(); }) }),
+      h("span", {}, "Load only the preset's effects (faster start)")),
+    h("p", { class: "muted small" }, "With a big shader pack, ReShade compiling every effect at each start can take a minute or more. Until the game draws its first DLSS frame, the DLSS 5 add-on shows \"NR needs the Streamline setting\"; that goes away by itself once you're in the game. Off: every effect is loaded, so any can be turned on in the overlay without a reload."),
     h("h3", {}, "Shaders and textures"),
     h("p", { class: "small" }, "Third-party shaders (.fx, .fxh) and the textures they load. Add files, a folder, or a shader pack's zip: its Shaders and Textures folders go where they belong. The shared folders are searched after this profile's own, for packs every profile uses. A file already there goes to _to_delete first."),
     h("div", { class: "row" },
