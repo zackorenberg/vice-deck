@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   Creates dist-release\playthrough-launcher-<version>-<branch>-<commit>\ with:
-    playthrough-launcher.exe, portable.flag, README.md, VERSION.txt, scripts\ (download scripts)
+    playthrough-launcher.exe, portable.flag, README.md, CHANGELOG.md, docs\, VERSION.txt, scripts\ (download scripts)
   and zips it next to the folder. No config, players, saves or logs are included.
 
 .PARAMETER SkipTests   Don't run cargo test first.
@@ -94,6 +94,8 @@ New-Item -ItemType Directory -Force $dir | Out-Null
 Step "Packaging $name"
 Copy-Item $exe $dir
 Copy-Item (Join-Path $repo 'README.md') $dir
+Copy-Item (Join-Path $repo 'CHANGELOG.md') $dir
+Copy-Item (Join-Path $repo 'docs') (Join-Path $dir 'docs') -Recurse
 # The download scripts (the launcher itself downloads nothing).
 $scripts = Join-Path $dir 'scripts'
 New-Item -ItemType Directory -Force $scripts | Out-Null
@@ -113,7 +115,7 @@ SHA-256 of playthrough-launcher.exe:
 $sha
 
 Unzip anywhere and run playthrough-launcher.exe. Needs the WebView2 runtime (part of
-Windows 10 and 11). See README.md, "Testing sync on a second PC".
+Windows 10 and 11). See docs\USER-GUIDE.md, "Testing sync on a second PC".
 "@ | Set-Content -Path (Join-Path $dir 'VERSION.txt') -Encoding utf8
 
 Compress-Archive -Path $dir -DestinationPath $zip -CompressionLevel Optimal
