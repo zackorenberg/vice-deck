@@ -438,6 +438,8 @@ for one player in their ⋯ dialog (or in Tools → DLSS 5). Off changes nothing
   layer has none (larp), ReShade and the add-on are copied into the mods folder the layer reads,
   recorded in `dlss5-reshade.json` there, and turned off (`.disabled`) again on runs with DLSS 5
   off. A different ReShade already there is moved to `_to_delete`, not overwritten.
+- `RESHADE_DISABLE_LOADING_CHECK=1` is set: loaded under its own name by anything but its
+  injector, ReShade refuses to start (the layer logs Windows error 1114).
 - `dlss5\reshade\ReShade.ini` gets `[ADDON] LoadFromDllMain=1` and `AddonPath=.\`, keeping
   any other settings.
 - Play refuses to start while files are missing, or when the player's Mods is None, and says why.

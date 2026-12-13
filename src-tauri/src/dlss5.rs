@@ -370,10 +370,15 @@ pub fn plan(
         );
     }
     ensure_ini(&reshade_dir(exe).join("ReShade.ini"))?;
-    let mut env = vec![(
-        "LARP_DLSS_PATH".to_string(),
-        folder(exe).display().to_string(),
-    )];
+    let mut env = vec![
+        (
+            "LARP_DLSS_PATH".to_string(),
+            folder(exe).display().to_string(),
+        ),
+        // ReShade refuses to start (DllMain fails, Windows error 1114) when it is loaded under its
+        // own name by anything but its injector; this tells it the load is intended.
+        ("RESHADE_DISABLE_LOADING_CHECK".to_string(), "1".to_string()),
+    ];
     let copy_to = match (&mods.dir_env, player_mods) {
         (Some(var), m) if m != "player" => {
             env.push((var.clone(), reshade_dir(exe).display().to_string()));
@@ -553,6 +558,7 @@ mod tests {
             p.env,
             vec![
                 ("LARP_DLSS_PATH".into(), folder(&exe).display().to_string()),
+                ("RESHADE_DISABLE_LOADING_CHECK".into(), "1".into()),
                 (
                     "LARP_MODS_DIR".into(),
                     reshade_dir(&exe).display().to_string()
