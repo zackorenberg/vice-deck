@@ -271,7 +271,7 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.11.0");
+  await expect(page.locator("#version")).toHaveText("v0.11.1");
   await nav(page, "Installs");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");
@@ -375,4 +375,21 @@ test("getting started shows only until the game folder, an install and a player 
   await expect(g).toContainText("Choose the game folder");
   await g.getByRole("button", { name: "Options & paths" }).first().click();
   await expect(page.locator("main")).toHaveAttribute("data-view", "paths");
+});
+
+test("the folded launch options stay open while choosing, and the while-playing switches are on Play", async ({ page }) => {
+  const play = page.locator(".panel.play");
+  await play.locator("#q-more summary").click();
+  const sel = play.locator("#q-more select").first();
+  const value = await sel.locator("option").nth(1).getAttribute("value");
+  await sel.selectOption(value!);
+  await expect.poll(async () => (await calls(page, "update_player")).length).toBeGreaterThan(0);
+  await expect(page.locator("#q-more")).toHaveAttribute("open", "");
+  await expect(page.locator("#q-more select").first()).toBeVisible();
+  // FPS starts on, minimize off; both saved for the launcher.
+  await expect(play.locator("#q-fps")).toBeChecked();
+  await play.locator("#q-minimize").check();
+  const saved = (await calls(page, "save_launcher_options")).at(-1)!.args;
+  expect(JSON.stringify(saved)).toContain('"minimizeWhilePlaying":true');
+  await expect(page.locator("#q-minimize")).toBeChecked();
 });

@@ -118,3 +118,4 @@ h4 { margin: 12px 0 4px; }
 .getting-started .step .n { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(127,127,127,.25); font-size: 12px; }
 .getting-started .step.done { opacity: .6; }
 .getting-started .step.done .n { background: rgba(80,180,120,.35); }
+.panel.play .qcol { display: flex; flex-direction: column; gap: 2px; }

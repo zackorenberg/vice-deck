@@ -103,7 +103,10 @@ choices that matter before a run, each saved for that player as soon as it chang
   **Manage…** for the mod list;
 - **DLSS 5 (experimental)**: on, off or the install's choice, with **Set up…** for its files.
   It says when the files aren't set up;
-- **Launch options**, folded underneath: resolution, DLSS preset and the rest.
+- **While playing:** show FPS and frame time, and minimize the launcher. These are for every
+  player, and are also under Options & paths;
+- **Launch options**, folded underneath: resolution, DLSS preset and the rest. The fold stays
+  open while you change them.
 
 Then **Back up now**, **Preload** and **▶ Play**. The same choices are also in the player's ⋯
 dialog.

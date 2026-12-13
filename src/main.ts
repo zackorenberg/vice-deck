@@ -203,6 +203,9 @@ function viewPlayers(m: HTMLElement) {
 
 const LARP_FOLDER_ABOUT = "After each session, copy this player's saves into larp's own folder (%LOCALAPPDATA%\\larp\\data), so larp started on its own continues this playthrough. What was there moves to %LOCALAPPDATA%\\larp\\_to_delete first, and saves made there outside the launcher are archived into this player before the next Play.";
 
+/** The Play panel's folded launch options stay open across the re-render a change causes. */
+let launchOptsOpen = false;
+
 /** The current player's Play panel: the choices that matter before a run, each saved as it's
  *  changed, then the buttons. Everything here is also in the player's ⋯ dialog. */
 function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overrides: number): HTMLElement {
@@ -255,7 +258,15 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
   }
   const rest = opts.filter((o) => o.key !== "dlss5");
   const changed = rest.filter((o) => p.options[o.key]).length;
-  const more = rest.length ? h("details", { class: "more-opts", id: "q-more" },
+  const launcherOpt = (key: "showFps" | "minimizeWhilePlaying", on: boolean) => run(async () => {
+    await api.saveLauncherOptions({ showFps: S.config.showFps ?? true, minimizeWhilePlaying: S.config.minimizeWhilePlaying ?? false, checksBeforePlay: { ...(S.config.checksBeforePlay ?? {}) }, [key]: on });
+    await refresh();
+  });
+  items.push(quick("While playing", h("span", { class: "qcol" },
+    h("label", { class: "check" }, h("input", { type: "checkbox", id: "q-fps", checked: S.config.showFps ?? true, onchange: (e: Event) => launcherOpt("showFps", (e.target as HTMLInputElement).checked) }), h("span", {}, "Show FPS and frame time")),
+    h("label", { class: "check" }, h("input", { type: "checkbox", id: "q-minimize", checked: S.config.minimizeWhilePlaying ?? false, onchange: (e: Event) => launcherOpt("minimizeWhilePlaying", (e.target as HTMLInputElement).checked) }), h("span", {}, "Minimize the launcher"))),
+    h("span", {}, "for every player; also under Options & paths")));
+  const more = rest.length ? h("details", { class: "more-opts", id: "q-more", open: launchOptsOpen, ontoggle: (e: Event) => (launchOptsOpen = (e.target as HTMLDetailsElement).open) },
     h("summary", {}, `Launch options${changed ? ` (${changed} set for ${p.name})` : ""}`),
     h("div", { class: "quick" }, ...rest.map((o) => quick(o.label,
       sel(`q-opt-${o.key}`, p.options[o.key] ?? "", [["", `Install's (${choiceLabel(o, inst?.options?.[o.key]) ?? "layer default"})`], ...o.choices.map((c) => [c.value, c.label] as [string, string])], (v) => setOpt(o.key, v), o.about))))) : null;
