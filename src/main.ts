@@ -212,9 +212,12 @@ function editPlayer(p: Player) {
   const consoleSel = h("select", { onchange: (e: Event) => (d.console = (e.target as HTMLSelectElement).value) },
     ...[["", "The install's"], ["series-x", "Series X"], ["series-s", "Series S"]].map(([v, l]) => h("option", { value: v, selected: v === d.console }, l)));
   const locked = h("input", { type: "checkbox", checked: d.locked, onchange: (e: Event) => (d.locked = (e.target as HTMLInputElement).checked) });
+  const toSm = h("input", { type: "checkbox", checked: d.copyToSaveManager, onchange: (e: Event) => (d.copyToSaveManager = (e.target as HTMLInputElement).checked) });
   const confirmBox = h("input", { placeholder: "Type the name to delete", style: "flex:1;min-width:220px" }) as HTMLInputElement;
   modal(h("h2", {}, `Player: ${p.name}`), field("Name", name), field("Colour", color), field("Install", install), field("Console", consoleSel), field("Locked", h("span", { class: "check" }, locked, h("span", { class: "muted small" }, "restores need the player's name typed"))),
-    h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Cancel", closeModal), btn("Save", async () => { await api.updatePlayer(d); closeModal(); await refresh(); }, "b primary")),
+    field("Save manager", h("span", { class: "check" }, toSm, h("span", { class: "muted small" },
+      S.config.saveManagerDir ? `also copy this player's saves into ${S.config.saveManagerDir}\\library` : "set the save-manager folder under Paths first"))),
+    h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Cancel", closeModal), btn("Save", async () => { const r = await api.updatePlayer(d); closeModal(); await refresh(); return r || undefined; }, "b primary")),
     ...syncSection(p),
     h("h3", {}, "Delete"), h("p", { class: "muted small" }, "Moves the player's folder (saves, library, backups) to _to_delete. Nothing is erased."),
     h("div", { class: "row" }, confirmBox, btn("Delete player", async () => { const r = await api.deletePlayer(p.id, confirmBox.value); closeModal(); await refresh(); return `Moved to ${r}`; }, "b danger")));
@@ -670,7 +673,7 @@ function viewPaths(m: HTMLElement) {
     h("div", { class: "panel" },
       field("Game folder", ...pathInput(c.gameDir, (v) => (c.gameDir = v))), field("Game exe name", exeName),
       field("Players folder", ...pathInput(c.playersRoot, (v) => (c.playersRoot = v))), field("Backups kept per player", keep),
-      field("Save-manager folder (import)", ...pathInput(c.saveManagerDir, (v) => (c.saveManagerDir = v))), field("Theme", theme),
+      field("Save-manager folder (import; players can copy saves to its library)", ...pathInput(c.saveManagerDir, (v) => (c.saveManagerDir = v))), field("Theme", theme),
       h("p", { class: "muted small" }, `Launcher data: ${S.root} ${S.portable ? "(portable: paths inside the launcher folder are kept relative)" : "(not portable: put portable.flag beside the exe to keep everything there)"}`),
       h("div", { class: "row" }, h("span", { class: "spacer" }), btn("Save", async () => { await api.savePaths(c); await refresh(); return "Saved."; }, "b primary"))));
   viewSync(m);

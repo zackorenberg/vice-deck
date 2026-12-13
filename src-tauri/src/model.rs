@@ -32,6 +32,8 @@ pub struct Player {
     pub pinned_saves: Vec<String>,
     /// Shared-player id in the sync folder; empty = not synced.
     pub sync_id: String,
+    /// Also copy this player's archived saves into the save manager's library folder.
+    pub copy_to_save_manager: bool,
 }
 
 impl Default for Player {
@@ -53,6 +55,7 @@ impl Default for Player {
             notes: BTreeMap::new(),
             pinned_saves: vec![],
             sync_id: String::new(),
+            copy_to_save_manager: false,
         }
     }
 }

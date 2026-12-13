@@ -101,7 +101,39 @@ pub fn post_run_saves(
         &p.pinned_backups,
     )?;
     let added = saves::archive(&pp.saves(), &pp.library(), install)?;
+    copy_to_save_manager(st, cfg, &p, &pp);
     Ok((zip, added.len()))
+}
+
+/// For a player with the option on, copy archived saves the save manager's library lacks.
+/// A failure is logged and never stops the session's own archiving.
+fn copy_to_save_manager(st: &AppState, cfg: &Config, p: &Player, pp: &PlayerPaths) -> usize {
+    if !p.copy_to_save_manager || cfg.save_manager_dir.trim().is_empty() {
+        return 0;
+    }
+    let dest = st.root.resolve(&cfg.save_manager_dir).join("library");
+    match saves::mirror(&pp.library(), &dest) {
+        Ok(n) => {
+            if n > 0 {
+                log(
+                    &st.root,
+                    &format!("{n} saves of {} copied to {}", p.name, dest.display()),
+                );
+            }
+            n
+        }
+        Err(x) => {
+            log(
+                &st.root,
+                &format!(
+                    "copying {}'s saves to {} failed: {x:#}",
+                    p.name,
+                    dest.display()
+                ),
+            );
+            0
+        }
+    }
 }
 
 // ---------- sync ----------
@@ -472,9 +504,18 @@ fn get_state(st: S) -> R<AppView> {
                 .iter()
                 .find(|e| e.info.autosave != Some(true))
                 .or(lib.first());
+            // Placed among all the player's saves, so an unlisted mission is judged by its %
+            // against saves whose chapter is known.
             let mission = last.and_then(|e| e.info.mission.clone());
             let percent = last.and_then(|e| e.info.percent);
-            let chapter = mission.as_ref().map(|m| ch.place(m, percent).group);
+            let chapter = last.map(|l| {
+                let items: Vec<(String, Option<f64>)> = lib
+                    .iter()
+                    .map(|e| (e.info.mission.clone().unwrap_or_default(), e.info.percent))
+                    .collect();
+                let at = lib.iter().position(|e| e.id == l.id).unwrap();
+                ch.place_all(&items).swap_remove(at).group
+            });
             let sync = match (&ctx, p.sync_id.is_empty()) {
                 (Some(c), false) => Some(sync::status(
                     c,
@@ -657,9 +698,14 @@ fn find_installs(st: S, folder: Option<String>) -> R<Vec<detect::Detected>> {
         None => {
             // The launcher may sit in a subfolder (project_launcher\release).
             for base in st.root.exe_dir.ancestors().skip(1).take(3) {
-                let Ok(rd) = std::fs::read_dir(base) else { continue };
-                let mut dirs: Vec<PathBuf> =
-                    rd.flatten().map(|d| d.path()).filter(|p| p.is_dir()).collect();
+                let Ok(rd) = std::fs::read_dir(base) else {
+                    continue;
+                };
+                let mut dirs: Vec<PathBuf> = rd
+                    .flatten()
+                    .map(|d| d.path())
+                    .filter(|p| p.is_dir())
+                    .collect();
                 dirs.sort();
                 for d in dirs {
                     let n = d.file_name().unwrap().to_string_lossy().to_lowercase();
@@ -688,7 +734,7 @@ fn create_player(st: S, name: String) -> R<Player> {
 }
 
 #[tauri::command]
-fn update_player(st: S, player: Player) -> R<()> {
+fn update_player(st: S, player: Player) -> R<String> {
     let pr = players_root(&st);
     let mut cur = e(model::load_player(&pr, &player.id))?;
     cur.name = player.name;
@@ -698,7 +744,17 @@ fn update_player(st: S, player: Player) -> R<()> {
     cur.console = player.console;
     cur.locked = player.locked;
     cur.overrides = player.overrides;
-    e(model::save_player(&pr, &cur))
+    let turned_on = player.copy_to_save_manager && !cur.copy_to_save_manager;
+    cur.copy_to_save_manager = player.copy_to_save_manager;
+    e(model::save_player(&pr, &cur))?;
+    if turned_on {
+        // Bring the save manager's library up to date now, not only after the next session.
+        let cfg = st.cfg.lock().unwrap().clone();
+        let _g = st.busy.lock().unwrap();
+        let n = copy_to_save_manager(&st, &cfg, &cur, &PlayerPaths::new(&pr, &cur.id));
+        return Ok(format!("{n} saves copied to the save manager's library."));
+    }
+    Ok(String::new())
 }
 
 #[tauri::command]
@@ -1036,12 +1092,27 @@ fn archive_view(st: S, player_id: String) -> R<ArchiveView> {
     let ch = load_chapters(&st);
     let slots = e(saves::slots(&pp.saves()))?;
     let mut unmatched = vec![];
-    let items = saves::library_entries(&pp.library())
+    let entries = saves::library_entries(&pp.library());
+    let mission_of = |en: &saves::Entry| {
+        en.info
+            .mission
+            .clone()
+            .unwrap_or_else(|| en.info.title.clone().unwrap_or_default())
+    };
+    let mut places = ch
+        .place_all(
+            &entries
+                .iter()
+                .map(|en| (mission_of(en), en.info.percent))
+                .collect::<Vec<_>>(),
+        )
+        .into_iter();
+    let items = entries
         .into_iter()
         .map(|en| {
             let title = en.info.title.clone().unwrap_or_default();
-            let mission = en.info.mission.clone().unwrap_or_else(|| title.clone());
-            let pl = ch.place(&mission, en.info.percent);
+            let mission = mission_of(&en);
+            let pl = places.next().unwrap();
             if !pl.matched && !mission.is_empty() && !unmatched.contains(&mission) {
                 unmatched.push(mission.clone());
             }
@@ -1236,8 +1307,8 @@ fn import_saves(st: S, player_id: String, source: String) -> R<String> {
 /// The saves folder for an import: the folder itself, or `saves` under a `7952987A`, data,
 /// portable or layer folder picked instead.
 fn find_saves_folder(picked: &Path) -> Result<PathBuf> {
-    let src = std::fs::canonicalize(picked)
-        .map_err(|x| anyhow::anyhow!("{}: {x}", picked.display()))?;
+    let src =
+        std::fs::canonicalize(picked).map_err(|x| anyhow::anyhow!("{}: {x}", picked.display()))?;
     let t = store::TITLE_ID;
     for cand in [
         src.clone(),

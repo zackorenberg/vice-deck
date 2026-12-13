@@ -117,6 +117,10 @@ Click a card to select that player. Its buttons:
     the Players screen.
   - **Console:** Series X or Series S, or the install's own setting.
   - **Locked:** restores then need the player's name typed.
+  - **Save manager:** also copy this player's archived saves into the save manager's `library`
+    folder (the Save-manager folder under Paths). Saves it already has (same hash) are skipped,
+    and nothing already there is changed. Ticking it copies everything missing straight away;
+    after that, new saves are copied at the end of each session.
   - **Sync**, when a sync folder is set.
   - **Delete:** moves the whole player folder to `_to_delete`. You type the name to confirm.
 
@@ -183,8 +187,18 @@ For a Play session, the launcher does the following:
 **Archive** on a card opens three tabs.
 
 - **Saves:** every archived save, grouped by chapter.
-  - **Grouping:** chapters come from the mission title in `chapters.json`. A mission that isn't
-    in the list falls into a completion-% band.
+  - **Grouping:** chapters come from the save's mission name, looked up in `chapters.json`.
+    The list has every named mission of the five chapters: main story, mandatory short tasks,
+    and optional or missable jobs. Case, punctuation and spacing don't count, so "Photo Shoot"
+    matches "Photo/Shoot".
+  - **A mission not in the list** is placed by its completion % against the player's saves
+    whose chapter is known. Between two saves of the same chapter, it's shown as
+    "≈ Chapter 2: …". Between chapters, it's "≈ Chapter 2 to 3". After the last known save,
+    it's "≈ Chapter 3 or later". The fixed % bands are used only when the player has no
+    placed save to compare with.
+  - **Older lists:** a `chapters.json` from an earlier version is replaced by the new list
+    on start. Missions you assigned yourself are kept, and the old file is kept as
+    `chapters.v1.json.bak`.
   - **Unlisted missions:** they're shown under "Not in the chapter list", with a dropdown to
     assign each one to a chapter. The choice is saved to `chapters.json`.
   - **Autosaves:** hidden unless you tick the box.
@@ -249,7 +263,9 @@ Nothing is saved until you press **Save**.
 - **Game folder:** where `game_scarlett_master.exe` is.
 - **Players folder:** `.\players` by default.
 - **Backups kept per player:** 60 by default.
-- **Save-manager folder** and **Theme**.
+- **Save-manager folder:** used to import its library, and as the destination for players with
+  **Save manager** ticked.
+- **Theme**.
 - **Import into <selected player>:**
   - **larp's default folder** or **Choose a saves folder…** copies a saves folder in. You can
     pick the `saves` folder itself, or the `7952987A`, data or portable folder that holds it. It never moves it, and follows a junction. The player's current saves are
@@ -471,7 +487,7 @@ Requirements: Rust (stable), Node 22, and the WebView2 runtime.
 ```powershell
 npx --yes pnpm@10 install --frozen-lockfile
 npx --yes pnpm@10 tauri build     # exe: src-tauri\target\release\playthrough-launcher.exe
-cd src-tauri; cargo test          # 13 tests, including two-PC sync and install detection
+cd src-tauri; cargo test          # 16 tests, including two-PC sync and install detection
 ```
 
 For development, `npx pnpm@10 tauri dev` runs the launcher with hot reload. The environment

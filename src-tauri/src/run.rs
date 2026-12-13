@@ -397,7 +397,11 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             // close after the completion line. Otherwise wait for the next line.
             let busy = (!prog.complete && (prog.left.is_some() || prog.done.is_some()))
                 || (watch_stop && done_at.is_some() && !stop_sent);
-            let wait = if busy { Duration::from_secs(1) } else { Duration::from_secs(30) };
+            let wait = if busy {
+                Duration::from_secs(1)
+            } else {
+                Duration::from_secs(30)
+            };
             let line = match rx.recv_timeout(wait) {
                 Ok(l) => Some(l),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
@@ -482,8 +486,23 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             }
             // Send progress when it changed; the elapsed time alone only every 30 s.
             let changed = last_sent.as_ref().is_none_or(|l| {
-                (l.left, l.done, l.total, l.queued, l.complete, l.rate.map(|r| r as u64), l.eta_secs)
-                    != (prog.left, prog.done, prog.total, prog.queued, prog.complete, prog.rate.map(|r| r as u64), prog.eta_secs)
+                (
+                    l.left,
+                    l.done,
+                    l.total,
+                    l.queued,
+                    l.complete,
+                    l.rate.map(|r| r as u64),
+                    l.eta_secs,
+                ) != (
+                    prog.left,
+                    prog.done,
+                    prog.total,
+                    prog.queued,
+                    prog.complete,
+                    prog.rate.map(|r| r as u64),
+                    prog.eta_secs,
+                )
             });
             if (changed && now.duration_since(last_emit) >= Duration::from_secs(1))
                 || now.duration_since(last_emit) >= Duration::from_secs(30)

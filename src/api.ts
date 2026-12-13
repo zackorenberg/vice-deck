@@ -13,7 +13,7 @@ export type Config = {
 export type Player = {
   id: string; name: string; color: string; profile: string; overrides: Record<string, string>; install: string;
   console: string; locked: boolean; created: string; lastPlayed: string; lastSummary: string;
-  pinnedBackups: string[]; notes: Record<string, string>; pinnedSaves: string[]; syncId: string;
+  pinnedBackups: string[]; notes: Record<string, string>; pinnedSaves: string[]; syncId: string; copyToSaveManager: boolean;
 };
 export type PlayerCard = { player: Player; percent: number | null; mission: string | null; chapter: string | null; saves: number; dataDir: string; sync: SyncStatus | null };
 export type SlotSum = { name: string; hash: string; title: string | null; percent: number | null; saved: string | null };
@@ -49,7 +49,7 @@ export const api = {
   setDefaultInstall: (id: string) => invoke<void>("set_default_install", { id }),
   findInstalls: (folder?: string) => invoke<Detected[]>("find_installs", { folder }),
   createPlayer: (name: string) => invoke<Player>("create_player", { name }),
-  updatePlayer: (player: Player) => invoke<void>("update_player", { player }),
+  updatePlayer: (player: Player) => invoke<string>("update_player", { player }),
   selectPlayer: (id: string) => invoke<void>("select_player", { id }),
   deletePlayer: (id: string, confirmName: string) => invoke<string>("delete_player", { id, confirmName }),
   saveProfile: (profile: Profile, makeDefault: boolean) => invoke<Profile>("save_profile", { profile, makeDefault }),

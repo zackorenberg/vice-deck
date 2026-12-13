@@ -350,6 +350,31 @@ pub fn library_entries(library: &Path) -> Vec<Entry> {
 }
 
 /// Copy every slot's current save into the library when its blob-0 hash is new. Returns the new entries.
+/// Copy every entry of `library` whose save isn't in `dest` yet (by hash) into `dest`, under the
+/// same folder name, so the save manager (saves.ps1) lists it. Nothing in `dest` is changed.
+pub fn mirror(library: &Path, dest: &Path) -> Result<usize> {
+    fs::create_dir_all(dest)?;
+    let known: std::collections::HashSet<String> = library_entries(dest)
+        .into_iter()
+        .map(|e| e.info.hash.to_lowercase())
+        .collect();
+    let mut n = 0;
+    for e in library_entries(library) {
+        let to = dest.join(&e.id);
+        if known.contains(&e.info.hash.to_lowercase()) || to.exists() {
+            continue;
+        }
+        let tmp = dest.join(format!(".{}.copying", e.id));
+        if tmp.exists() {
+            fs::remove_dir_all(&tmp)?; // our own half-copy from an interrupted run
+        }
+        crate::util::copy_tree(Path::new(&e.dir), &tmp)?;
+        fs::rename(&tmp, &to)?;
+        n += 1;
+    }
+    Ok(n)
+}
+
 pub fn archive(saves: &Path, library: &Path, install: Option<&str>) -> Result<Vec<Entry>> {
     fs::create_dir_all(library)?;
     let mut known: std::collections::HashSet<String> = library_entries(library)
@@ -666,6 +691,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn mirror_copies_new_saves_once() {
+        let t = tempfile::tempdir().unwrap();
+        let a = t.path().join("a");
+        make_slot(&a, "SARC0001", 1, "One", 1.0);
+        make_slot(&a, "SARC0002", 1, "Two", 2.0);
+        let lib = t.path().join("lib");
+        archive(&a, &lib, None).unwrap();
+        let sm = t.path().join("sm");
+        // The save manager already has one of them, under another folder name.
+        let first = library_entries(&lib).remove(0);
+        crate::util::copy_tree(Path::new(&first.dir), &sm.join("older-name")).unwrap();
+        assert_eq!(mirror(&lib, &sm).unwrap(), 1);
+        assert_eq!(library_entries(&sm).len(), 2);
+        assert_eq!(mirror(&lib, &sm).unwrap(), 0);
+    }
+
+    #[test]
     fn archive_backup_restore() {
         let t = tempfile::tempdir().unwrap();
         let saves = t.path().join("saves");
@@ -720,7 +762,13 @@ pub(crate) mod tests {
         assert!(!entries.is_empty());
         let ch: crate::chapters::Chapters =
             serde_json::from_str(include_str!("../defaults/chapters.json")).unwrap();
-        for e in &entries {
+        let places = ch.place_all(
+            &entries
+                .iter()
+                .map(|e| (e.info.mission.clone().unwrap_or_default(), e.info.percent))
+                .collect::<Vec<_>>(),
+        );
+        for (e, p) in entries.iter().zip(places) {
             let blob0 = Path::new(&e.dir).join("0");
             let info = read_save_info(&blob0).expect("header");
             assert_eq!(Some(info.title.clone()), e.info.title, "{}", e.id);
@@ -729,7 +777,6 @@ pub(crate) mod tests {
             if let (Some(a), Some(b)) = (info.percent, e.info.percent) {
                 assert!((a - b).abs() < 1e-3);
             }
-            let p = ch.place(&info.mission, info.percent);
             eprintln!(
                 "{:<10} {:>6.2}% {:<28} {}",
                 e.info.slot,
@@ -759,4 +806,3 @@ pub(crate) mod tests {
         );
     }
 }
-

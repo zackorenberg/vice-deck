@@ -97,6 +97,19 @@ impl Root {
             let p = self.root.join(name);
             if !p.exists() {
                 crate::util::atomic_write(&p, text.as_bytes(), false)?;
+            } else if name == "chapters.json" {
+                // A newer shipped list replaces an older one, keeping what the user assigned.
+                let shipped: crate::chapters::Chapters = serde_json::from_str(text)?;
+                if let Ok(old) = crate::chapters::Chapters::load(&p) {
+                    if old.version < shipped.version {
+                        let _ = std::fs::copy(
+                            &p,
+                            self.root
+                                .join(format!("chapters.v{}.json.bak", old.version)),
+                        );
+                        crate::chapters::Chapters::upgrade(&old, &shipped).save(&p)?;
+                    }
+                }
             }
         }
         for d in ["profiles", "schemas", "logs", "_to_delete"] {
