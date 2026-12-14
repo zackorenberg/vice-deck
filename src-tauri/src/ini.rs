@@ -88,6 +88,14 @@ fn parse_comment(lines: &[String], info: &mut KeyInfo) {
     }
 }
 
+/// The key takes `default` (its listed values or its values text name it).
+pub fn allows_default(info: &KeyInfo) -> bool {
+    info.values.iter().any(|v| v == "default")
+        || info.values_text.split(',').any(|v| v.trim() == "default")
+}
+
+/// Every key of the file, whatever it is: a key before the first `[section]` is in section "",
+/// listed first.
 pub fn parse_schema(text: &str) -> (Vec<String>, Vec<KeyInfo>) {
     let mut sections = vec![];
     let mut keys = vec![];
@@ -118,11 +126,14 @@ pub fn parse_schema(text: &str) -> (Vec<String>, Vec<KeyInfo>) {
             comment.clear();
         }
     }
+    if keys.iter().any(|k| k.section.is_empty()) {
+        sections.insert(0, String::new());
+    }
     (sections, keys)
 }
 
 /// The template with each key's value set to `values[key]`, or `default` when the key is absent and
-/// `default` is allowed (else the template's own value). Keys not in the template are not written.
+/// takes `default`; else the file's own value stays. Keys not in the template are not written.
 pub fn render(schema: &Schema, values: &BTreeMap<String, String>) -> String {
     let allowed: BTreeMap<&str, &KeyInfo> =
         schema.keys.iter().map(|k| (k.key.as_str(), k)).collect();
@@ -132,11 +143,7 @@ pub fn render(schema: &Schema, values: &BTreeMap<String, String>) -> String {
             if let Some(info) = allowed.get(k.as_str()) {
                 let v = match values.get(&k) {
                     Some(v) => v.clone(),
-                    None if info.values.is_empty()
-                        || info.values.iter().any(|v| v == "default") =>
-                    {
-                        "default".into()
-                    }
+                    None if allows_default(info) => "default".into(),
                     None => info.template_value.clone(),
                 };
                 out.push_str(&format!("{k} = {v}\r\n"));
@@ -180,6 +187,38 @@ pub fn diff(before: &str, after: &str) -> Vec<Change> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_key_is_read_and_one_without_a_default_keeps_the_files_value() {
+        let text = "; A layer's file.\r\nfree_text = a,b,c\r\n\r\n[picture]\r\n; Cap. Frame cap.\r\n; Values: default, 30, 60.\r\nframe_rate = 30\r\n; Scale.\r\n; Values: default, 50 to 100.\r\nscale = 80\r\n; Range only.\r\n; Values: 0 to 9.\r\nlevel = 4\r\n";
+        let (sections, keys) = parse_schema(text);
+        assert_eq!(sections, ["", "picture"]);
+        assert_eq!(
+            keys.iter()
+                .map(|k| (k.section.as_str(), k.key.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("", "free_text"),
+                ("picture", "frame_rate"),
+                ("picture", "scale"),
+                ("picture", "level")
+            ]
+        );
+        let schema = Schema {
+            sections,
+            keys,
+            template: text.into(),
+            ..Default::default()
+        };
+        let out = render(&schema, &BTreeMap::new());
+        let v = read_values(&out);
+        assert_eq!(v["free_text"], "a,b,c");
+        assert_eq!(v["frame_rate"], "default");
+        assert_eq!(v["scale"], "default");
+        assert_eq!(v["level"], "4");
+        let set: BTreeMap<String, String> = [("free_text".to_string(), "x".to_string())].into();
+        assert_eq!(read_values(&render(&schema, &set))["free_text"], "x");
+    }
     const SAMPLE: &str = "; header\r\n\r\n; Settings whose effect was read.\r\n[picture]\r\n\r\n; Frame-rate cap. Frames a second the title aims for.\r\n; Values: default, 20, 30, 40, 60. Takes effect at once. LARP_FRAME_RATE wins over it.\r\nframe_rate = 60\r\n\r\n; Upscaler mode. Render size, 0.5 etc.\r\n; Values: default, native, quality, balanced. Takes effect at once: the title makes its renderer's resources again. LARP_UPSCALER_SCALE wins over it.\r\nupscaler_mode = balanced\r\n\r\n[untested]\r\n; Gamma. Something.\r\n; Values: default, 0 to 30. Takes effect at once.\r\ngamma = default\r\n";
 
     #[test]

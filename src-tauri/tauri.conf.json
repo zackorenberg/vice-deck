@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Vice Deck",
   "mainBinaryName": "vice-deck",
-  "version": "0.15.1",
+  "version": "0.15.2",
   "identifier": "local.playthrough-launcher",
   "build": {
     "beforeDevCommand": "npx --yes pnpm@10 dev",

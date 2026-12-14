@@ -791,6 +791,7 @@
   "ui.renderEditor.rename": "Rename",
   "ui.renderEditor.search": "Search",
   "ui.renderEditor.set_by_the_install_environment_wins": "set by the layer's extra environment (it wins)",
+  "ui.renderEditor.top_of_file": "Top of the file (no section)",
   "ui.renderEditor.wins": " · {env} wins",
   "ui.reshadeEditor.add_a_shader_folder": "Add a shader folder…",
   "ui.reshadeEditor.add_add_ons": "Add add-ons…",

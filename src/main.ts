@@ -845,15 +845,17 @@ async function renderEditor(el: HTMLElement) {
     target.kind === "profile" && profile ? btn(tr("ui.renderEditor.delete"), async () => { if (await ask(tr("ui.renderEditor.delete_profile_moved_to_to_delete", { name: profile.name }))) { await api.deleteProfile(profile.id); settingsTarget = null; await refresh(); } }, "b danger") : null));
   if (target.kind === "profile" && profile) el.append(profileLinks(profile, inst));
   for (const section of schema.sections) {
-    el.append(h("h3", {}, `[${section}]`));
+    el.append(h("h3", {}, section ? `[${section}]` : tr("ui.renderEditor.top_of_file")));
     for (const k of schema.keys.filter((x) => x.section === section)) {
       const own = values[k.key];
       const fromProfile = profile?.values[k.key];
-      const shown = own ?? (target.kind === "player" ? fromProfile : undefined) ?? "default";
+      // Unset: "default" where the key takes it, else the value in the layer's own file.
+      const takesDefault = k.values.includes("default") || k.valuesText.split(",").some((v) => v.trim() === "default");
+      const shown = own ?? (target.kind === "player" ? fromProfile : undefined) ?? (takesDefault ? "default" : k.templateValue);
       const source = own !== undefined ? (target.kind === "player" ? "override" : "profile") : target.kind === "player" && fromProfile !== undefined ? "profile" : "default";
       const envWins = !!k.env && envSet.has(k.env);
       const set = (v: string) => {
-        if (v === "default" && target.kind === "profile") delete values[k.key];
+        if ((takesDefault ? v === "default" : v === k.templateValue) && target.kind === "profile") delete values[k.key];
         else values[k.key] = v;
         void run(save);
       };

@@ -340,7 +340,7 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.15.1");
+  await expect(page.locator("#version")).toHaveText("v0.15.2");
   await nav(page, "Layers");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");
@@ -584,4 +584,12 @@ test("the schema is read from the layer's own settings.ini, and a file is asked 
   const opened = (await calls(page, "plugin:dialog|open"))[0].args.options as { defaultPath: string };
   expect(opened.defaultPath).toBe("D:\\vodka\\data\\7952987A");
   expect((await calls(page, "set_schema_source")).at(-1)!.args.path).toBe("D:\\picked\\settings.ini");
+});
+
+test("every key in the layer's settings.ini has a field, and one without a default shows the file's value", async ({ page }) => {
+  await nav(page, "Settings");
+  await page.locator("main button.b", { hasText: "Zac" }).first().click();
+  const main = page.locator("main");
+  await expect(main).toContainText("Top of the file (no section)");
+  await expect(main.locator(".key", { hasText: "free_text" }).locator("input")).toHaveValue("a,b,c");
 });

@@ -39,7 +39,7 @@ export function fakeState() {
     lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, syncLarpFolder: false, options: {}, mods: "",
   };
   const state: AppView = {
-    version: "0.15.1", root: "C:\\L", exeDir: "C:\\L", portable: true,
+    version: "0.15.2", root: "C:\\L", exeDir: "C:\\L", portable: true,
     config: {
       installs: [{ id: "vodka-070", name: "VODKA 0.7.0", kind: "vodka", exe: "D:\\vodka\\vodka.exe", cacheDir: "D:\\cache", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [], options: { resolution: "2560x1440" } }],
       defaultInstall: "vodka-070", gameDir: "D:\\game", gameExeName: "game_scarlett_master.exe", playersRoot: "players", backupKeep: 10, currentPlayer: "zac",
@@ -147,7 +147,7 @@ export function fakeState() {
           return { file: a.file, script: `C:\\L\\scripts\\${a.file}`, program: "C:\\Windows\\system32\\cmd.exe", command: `"C:\\Windows\\system32\\cmd.exe" /c "${inner}"`, dir: "C:\\L\\scripts" };
         }
         case "run_script": return `${a.file} is running in its own window (process 99).`;
-        case "get_schema": return { installId: "vodka-070", exeSha256: "", source: "", sections: ["picture"], keys: [{ key: "frame_rate", section: "picture", label: "Frame-rate cap", description: "Cap.", values: ["default", "30", "60"], valuesText: "", takesEffect: "At once.", env: null, templateValue: "default" }] };
+        case "get_schema": return { installId: "vodka-070", exeSha256: "", source: "", sections: ["", "picture"], keys: [{ key: "free_text", section: "", label: "free_text", description: "", values: [], valuesText: "", takesEffect: "", env: null, templateValue: "a,b,c" }, { key: "frame_rate", section: "picture", label: "Frame-rate cap", description: "Cap.", values: ["default", "30", "60"], valuesText: "", takesEffect: "At once.", env: null, templateValue: "default" }] };
         case "save_profile": {
           const pr = a.profile as Profile;
           if (!pr.id) pr.id = pr.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
