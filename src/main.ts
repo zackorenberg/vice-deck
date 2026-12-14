@@ -1615,7 +1615,7 @@ setInterval(() => {
 function perfPanel(p: Perf) {
   const stat = (label: string, v: number) => h("div", { class: "stat" }, h("div", { class: "stat-v" }, v.toFixed(0)), h("div", { class: "muted small" }, label));
   const pct = (v: number) => ({ pct: v.toFixed(0) });
-  const shares = [p.gpuShare >= 1 && tr("ui.perf.share_gpu", pct(p.gpuShare)), p.cpuShare >= 1 && tr("ui.perf.share_cpu", pct(p.cpuShare)), p.cappedShare >= 1 && tr("ui.perf.share_capped", pct(p.cappedShare))].filter(Boolean).join(" · ");
+  const shares = p.bound === "unknown" ? "" : [p.gpuShare >= 1 && tr("ui.perf.share_gpu", pct(p.gpuShare)), p.cpuShare >= 1 && tr("ui.perf.share_cpu", pct(p.cpuShare)), p.cappedShare >= 1 && tr("ui.perf.share_capped", pct(p.cappedShare))].filter(Boolean).join(" · ");
   return h("div", { class: "panel", id: "perf" },
     h("h3", { style: "margin-top:0" }, tr("ui.perf.title")),
     h("div", { class: "stats" }, stat(tr("ui.perf.avg"), p.avgFps), stat(tr("ui.perf.median"), p.medianFps), stat(tr("ui.perf.low1"), p.low1Fps)),

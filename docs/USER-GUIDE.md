@@ -204,10 +204,12 @@ For a Play session, the launcher does the following:
    layer's own frame-time reports (every five seconds, with each report's median, 95th and 99th
    percentile; the run's figures pool them). 1% low means 99 % of frames were at least this
    fast. It also says what held the frame rate back most of the time: **GPU-bound** when the
-   GPU's 3D engine was 90 % or more busy for the layer (Windows' GPU counters, read every two
-   seconds), **CPU-bound** below that (the game, the layer or the CPU set the pace), or **at the
-   game's frame limit** when the frame time sat at the interval the game asked for. The same
-   line ends the run's summary.
+   GPU's busiest engine was 90 % or more busy (Windows' GPU counters, every program on that
+   engine counted as Task Manager does, read every two seconds), **CPU-bound** below that (the
+   game, the layer or the CPU set the pace), or **at the game's frame limit** when the frame
+   time sat at the interval the game asked for at that point (it can change during a run, for
+   example 30 fps in play and 60 in menus). When the GPU load couldn't be read for most of the
+   run, it says so and shows no split. The same line ends the run's summary.
 7. **Records the session.** A line goes into `history.jsonl`, and the card shows a summary.
 
 ## Settings profiles and overrides

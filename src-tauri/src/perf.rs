@@ -81,8 +81,8 @@ pub struct Perf {
 #[derive(Clone, Debug, Default)]
 pub struct Frames {
     windows: Vec<Window>,
-    /// The frame interval the game asked for (its frame limit), ms.
-    cap_ms: Option<f64>,
+    /// The frame interval the game asked for (its frame limit), ms, from the given time on.
+    caps: Vec<(f64, f64)>,
 }
 
 fn stamp(line: &str) -> Option<f64> {
@@ -143,7 +143,9 @@ impl Frames {
         } else if line.contains("frame interval: asked by the title") {
             let r = CAP.get_or_init(|| Regex::new(r"interval=([\d.]+)ms").unwrap());
             if let Some(c) = r.captures(line) {
-                self.cap_ms = c[1].parse().ok().filter(|v: &f64| *v > 0.0);
+                if let Some(v) = c[1].parse().ok().filter(|v: &f64| *v > 0.0) {
+                    self.caps.push((stamp(line).unwrap_or(0.0), v));
+                }
             }
         }
     }
@@ -175,6 +177,17 @@ impl Frames {
         (a + b) / 2.0
     }
 
+    /// The frame limit in effect at time `t`: the last one asked for by then (the first one
+    /// before any).
+    fn cap_at(&self, t: f64) -> Option<f64> {
+        self.caps
+            .iter()
+            .rev()
+            .find(|(at, _)| *at <= t)
+            .or(self.caps.first())
+            .map(|(_, v)| *v)
+    }
+
     /// The summary, given the GPU load samples (time in seconds since 1970, load %).
     pub fn summary(&self, gpu: &[(f64, f64)]) -> Option<Perf> {
         if self.windows.is_empty() {
@@ -188,7 +201,7 @@ impl Frames {
         let (mut g, mut c, mut k, mut known, mut load, mut loads) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
         for w in &self.windows {
             let capped = self
-                .cap_ms
+                .cap_at(w.end)
                 .is_some_and(|cap| (w.median() - cap).abs() <= cap * 0.03);
             if capped {
                 k += w.secs;
@@ -287,16 +300,31 @@ pub fn sample_gpu(pid: u32, stop: Arc<AtomicBool>) -> Arc<Mutex<Vec<(f64, f64)>>
 struct Query {
     q: windows::Win32::System::Performance::PDH_HQUERY,
     c: windows::Win32::System::Performance::PDH_HCOUNTER,
-    reads: u32,
-    pid: u32,
+}
+
+/// The busiest GPU engine's load, %, from `(instance name, load)` pairs of the GPU Engine
+/// counter: each engine (`luid_.._phys_.._eng_..`) summed over every process, as Task Manager
+/// shows it. Whatever process draws (the layer, ReShade, frame generation), it counts.
+fn busiest_engine(items: &[(String, f64)]) -> Option<f64> {
+    let mut engines: std::collections::HashMap<&str, f64> = std::collections::HashMap::new();
+    for (name, v) in items {
+        let engine = name.find("_luid_").map(|i| &name[i..]).unwrap_or(name);
+        *engines.entry(engine).or_default() += v;
+    }
+    engines
+        .into_values()
+        .fold(None, |m, v| Some(m.map_or(v, |m: f64| m.max(v))))
+        .map(|v| v.min(100.0))
 }
 
 #[cfg(windows)]
 impl Query {
-    fn open(pid: u32) -> Option<Query> {
+    /// Every GPU engine of every process; the instances are listed again at each read, so
+    /// engines made later (the game's device) are counted too.
+    fn open(_pid: u32) -> Option<Query> {
         use windows::Win32::System::Performance::*;
         use windows::core::PCWSTR;
-        let path: Vec<u16> = format!(r"\GPU Engine(pid_{pid}_*engtype_3D)\Utilization Percentage")
+        let path: Vec<u16> = r"\GPU Engine(*)\Utilization Percentage"
             .encode_utf16()
             .chain([0])
             .collect();
@@ -312,28 +340,12 @@ impl Query {
             }
             PdhCollectQueryData(q);
         }
-        Some(Query {
-            q,
-            c,
-            reads: 0,
-            pid,
-        })
+        Some(Query { q, c })
     }
 
-    /// The summed load of the process's 3D engines, %, or None before it has any.
+    /// The busiest engine's load since the last read, %.
     fn read(&mut self) -> Option<f64> {
         use windows::Win32::System::Performance::*;
-        self.reads += 1;
-        // Engines appear once the game makes its device: look for them again now and then.
-        if self.reads % 15 == 0 {
-            if let Some(n) = Query::open(self.pid) {
-                *self = Query {
-                    reads: self.reads,
-                    ..n
-                };
-                std::thread::sleep(Duration::from_millis(500));
-            }
-        }
         unsafe {
             if PdhCollectQueryData(self.q) != 0 {
                 return None;
@@ -344,6 +356,7 @@ impl Query {
             if r != PDH_MORE_DATA || size == 0 {
                 return None;
             }
+            // The buffer holds the items and then their names: allocate it in items' alignment.
             let n = size as usize / std::mem::size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>() + 1;
             let mut buf = vec![PDH_FMT_COUNTERVALUE_ITEM_W::default(); n];
             if PdhGetFormattedCounterArrayW(
@@ -353,18 +366,21 @@ impl Query {
                 &mut count,
                 Some(buf.as_mut_ptr()),
             ) != 0
+                || count == 0
             {
                 return None;
             }
-            if count == 0 {
-                return None;
-            }
-            let sum: f64 = buf[..count as usize]
+            let items: Vec<(String, f64)> = buf[..count as usize]
                 .iter()
                 .filter(|i| i.FmtValue.CStatus == 0)
-                .map(|i| i.FmtValue.Anonymous.doubleValue)
-                .sum();
-            Some(sum.min(100.0))
+                .map(|i| {
+                    (
+                        i.szName.to_string().unwrap_or_default(),
+                        i.FmtValue.Anonymous.doubleValue,
+                    )
+                })
+                .collect();
+            busiest_engine(&items)
         }
     }
 }
@@ -448,6 +464,48 @@ mod tests {
         f.ingest(&win("2026-12-13T23:31:20Z", 150, 33.0, 50.0, 5_000_000));
         assert_eq!(f.summary(&[]).unwrap().bound, Bound::Capped);
         assert!(f.summary(&[]).unwrap().capped_share > 70.0);
+    }
+
+    #[test]
+    fn the_frame_limit_in_effect_at_each_report_counts() {
+        let mut f = Frames::default();
+        f.ingest("2026-12-13T23:31:00Z  INFO larp_gpu::frame: frame interval: asked by the title interval=33.333ms asked_us=33333");
+        for s in ["05", "10", "15"] {
+            f.ingest(&win(
+                &format!("2026-12-13T23:31:{s}Z"),
+                150,
+                33.4,
+                40.0,
+                5_000_000,
+            ));
+        }
+        // The title asks for 60 at the end: the earlier reports were still at its 30 limit.
+        f.ingest("2026-12-13T23:31:16Z  INFO larp_gpu::frame: frame interval: asked by the title interval=16.667ms asked_us=33333");
+        f.ingest(&win("2026-12-13T23:31:21Z", 150, 33.4, 40.0, 5_000_000));
+        let t0 = stamp("2026-12-13T23:31:00Z").unwrap();
+        let gpu: Vec<(f64, f64)> = (0..11).map(|i| (t0 + 2.0 * i as f64 + 1.0, 50.0)).collect();
+        let p = f.summary(&gpu).unwrap();
+        assert!((p.capped_share - 75.0).abs() < 1.0, "{p:?}");
+        assert!((p.cpu_share - 25.0).abs() < 1.0, "{p:?}");
+        assert_eq!(p.bound, Bound::Capped);
+    }
+
+    #[test]
+    fn the_busiest_engine_counts_every_process_on_it() {
+        let e = |pid: u32, eng: u32, ty: &str, v: f64| {
+            (
+                format!("pid_{pid}_luid_0x0_0xD1_phys_0_eng_{eng}_engtype_{ty}"),
+                v,
+            )
+        };
+        let items = [
+            e(10, 0, "3D", 60.0),
+            e(20, 0, "3D", 35.0),
+            e(10, 5, "Compute_0", 20.0),
+            e(30, 7, "VideoDecode", 5.0),
+        ];
+        assert_eq!(busiest_engine(&items), Some(95.0));
+        assert_eq!(busiest_engine(&[]), None);
     }
 
     #[test]

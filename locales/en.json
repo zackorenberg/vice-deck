@@ -651,7 +651,7 @@
   "ui.paths.saved": "Saved.",
   "ui.paths.saves_folder_copies_never_moves_a": "Saves folder: copies (never moves) a saves folder into this player. Pick the saves folder itself, or the 7952987A, data or portable folder that holds it. A junction is followed. The player's current saves are zipped, archived and moved to _to_delete first.",
   "ui.paths.theme": "Theme",
-  "ui.perf.about": "From the layer's own frame times ({frames} frames over {mins}). 1% low: 99% of frames were at least this fast. GPU-bound means the GPU's 3D engine was 90% or more busy for the layer, read from Windows every 2 s; below that the game, the layer or the CPU set the pace.",
+  "ui.perf.about": "From the layer's own frame times ({frames} frames over {mins}). 1% low: 99% of frames were at least this fast. GPU-bound means the GPU's busiest engine was 90% or more busy (all programs on it, as Task Manager counts it), read from Windows every 2 s; below that the game, the layer or the CPU set the pace. At the frame limit: the frame time sat at the interval the game asked for then.",
   "ui.perf.avg": "average FPS",
   "ui.perf.bound.capped": "Mostly at the game's frame limit",
   "ui.perf.bound.cpu": "Mostly CPU-bound",

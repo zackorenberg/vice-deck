@@ -45,7 +45,7 @@ connects to the internet.
   will go online; the scripts download, Vice Deck itself has no network code (checked at build).
 - **Frame rate report after every run.** Average, median and 1% low FPS from the layer's own
   frame times, and whether the run was mostly GPU-bound, CPU-bound or at the game's frame
-  limit, from Windows' GPU counters for the layer.
+  limit, from Windows' GPU counters.
 - **Shader warm-up.** Preload after a driver update, or prepare shaders in full, balanced or
   fast mode, with progress, ETA and a live FPS readout while playing.
 - **Mods.** Per-layer and per-player mods folders, on and off by renaming, ReShade and VISE.
