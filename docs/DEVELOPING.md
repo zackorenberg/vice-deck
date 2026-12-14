@@ -10,9 +10,13 @@ Requirements: Rust (stable), Node 22, and the WebView2 runtime.
 ```powershell
 npx --yes pnpm@10 install --frozen-lockfile
 npx --yes pnpm@10 tauri build     # exe: src-tauri\target\release\vice-deck.exe
-cd src-tauri; cargo test          # 73 tests: saves, sync, updates, detection, checks, crashes, options, mods, DLSS 5, ReShade profiles
+cd src-tauri; cargo test          # 74 tests: saves, sync, updates, detection, checks, crashes, options, mods, DLSS 5, ReShade profiles
 npx --yes pnpm@10 test:ui         # 40 UI tests in Edge over a fake back end
 ```
+
+Four Rust tests read real layer folders, a real save library and the real PC (layer detection,
+parity with `saves.ps1`, a real `settings.ini`, the PC checks). They are skipped unless
+`VD_REAL_DIR` names the folder that holds those folders, e.g. `$env:VD_REAL_DIR = "D:\Games"`.
 
 The UI tests (`tests/ui`, `playwright.config.ts`) start the Vite dev server and open
 `tests/ui/harness.html`, which loads the real UI with Tauri's IPC mocked by `tests/ui/fake.ts`.

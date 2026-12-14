@@ -535,10 +535,13 @@ mod tests {
         assert!(!p.check.is_empty());
     }
 
-    /// The real folders on this PC (skipped elsewhere).
+    /// The real folders under VD_REAL_DIR (skipped when it isn't set).
     #[test]
     fn real_folders() {
-        let base = Path::new(r"D:\Games");
+        let Some(base) = std::env::var_os("VD_REAL_DIR") else {
+            return;
+        };
+        let base = Path::new(&base);
         if !base.exists() {
             return;
         }

@@ -1,3 +1,5 @@
+![Vice Deck: launcher and save manager for Xbox compatibility layers](docs/social-preview.png)
+
 # Vice Deck
 
 **Launcher and save manager for the GTA VI PC translation layers.**

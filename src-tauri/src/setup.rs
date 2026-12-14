@@ -1600,20 +1600,21 @@ mod tests {
         assert!(run_powershell_as("exit 3", false).is_err());
     }
 
-    /// The real PC (reads only). Prints what the checks say.
+    /// The real PC, with its folders under VD_REAL_DIR (reads only). Prints what the checks say.
     #[test]
     fn this_pc() {
-        if !Path::new(r"D:\Games").exists() {
+        let Some(base) = std::env::var_os("VD_REAL_DIR") else {
             return;
-        }
+        };
+        let at = |p: &str| Path::new(&base).join(p).display().to_string();
         let t = tempfile::tempdir().unwrap();
         let r = root(t.path());
         let inst = Install {
             kind: "vodka".into(),
-            exe: r"D:\Games\vodka-v0.7.0\target\release\vodka.exe".into(),
-            cache_dir: r"D:\Games\vodka-v0.5.5-cache".into(),
-            shader_replace: r"D:\Games\vodka-v0.7.0\target\shader-replace".into(),
-            dlss_path: r"D:\Games\dlss-310.9.16\bin\x64".into(),
+            exe: at(r"vodka-v0.7.0\target\release\vodka.exe"),
+            cache_dir: at("vodka-v0.5.5-cache"),
+            shader_replace: at(r"vodka-v0.7.0\target\shader-replace"),
+            dlss_path: at(r"dlss-310.9.16\bin\x64"),
             ..Default::default()
         };
         let ids: Vec<String> = checks()
@@ -1625,7 +1626,7 @@ mod tests {
             root: &r,
             install: Some(&inst),
             kind: None,
-            game_dir: r"D:\Games\Game".into(),
+            game_dir: at("Game").into(),
             game_exe_name: "game_scarlett_master.exe".into(),
         };
         for c in run(&ids, &ctx) {

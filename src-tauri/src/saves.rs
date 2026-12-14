@@ -765,10 +765,13 @@ pub(crate) mod tests {
         assert_eq!(slots(&out).unwrap().len(), 2);
     }
 
-    /// Parity with saves.ps1 on the real library on this PC (skipped elsewhere).
+    /// Parity with saves.ps1 on the real library under VD_REAL_DIR (skipped when it isn't set).
     #[test]
     fn real_library_parity() {
-        let lib = Path::new(r"D:\Games\save-manager\library");
+        let Some(base) = std::env::var_os("VD_REAL_DIR") else {
+            return;
+        };
+        let lib = &Path::new(&base).join("save-manager").join("library");
         if !lib.exists() {
             return;
         }
@@ -803,7 +806,10 @@ pub(crate) mod tests {
 
     #[test]
     fn real_settings_schema() {
-        let p = Path::new(r"D:\Games\vodka-v0.6.0-data\7952987A\settings.ini");
+        let Some(base) = std::env::var_os("VD_REAL_DIR") else {
+            return;
+        };
+        let p = &Path::new(&base).join(r"vodka-v0.6.0-data\7952987A\settings.ini");
         if !p.exists() {
             return;
         }
