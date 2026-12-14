@@ -340,7 +340,7 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.15.0");
+  await expect(page.locator("#version")).toHaveText("v0.15.1");
   await nav(page, "Layers");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");
@@ -570,4 +570,18 @@ test("every page's text comes from the locale file: no key shows in its place", 
   await page.locator(".panel.play #q-more summary").click();
   await page.locator("button", { hasText: "Saves" }).first().click();
   expect(await page.locator("body").innerText()).not.toMatch(key);
+});
+
+test("the schema is read from the layer's own settings.ini, and a file is asked for only when it has none yet", async ({ page }) => {
+  await nav(page, "Settings");
+  await page.locator("#read-schema").click();
+  await expect(page.locator(".toast")).toContainText("12 keys read from D:\\vodka\\data\\7952987A\\settings.ini");
+  expect((await calls(page, "set_schema_source"))[0].args.path).toBe("D:\\vodka\\data\\7952987A\\settings.ini");
+  expect(await calls(page, "plugin:dialog|open")).toHaveLength(0);
+  await page.evaluate(() => (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke("fake_set", { iniExists: false }));
+  await page.locator("#read-schema").click();
+  await expect(page.locator(".toast")).toContainText("12 keys read from D:\\picked\\settings.ini");
+  const opened = (await calls(page, "plugin:dialog|open"))[0].args.options as { defaultPath: string };
+  expect(opened.defaultPath).toBe("D:\\vodka\\data\\7952987A");
+  expect((await calls(page, "set_schema_source")).at(-1)!.args.path).toBe("D:\\picked\\settings.ini");
 });

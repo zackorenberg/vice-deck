@@ -39,7 +39,7 @@ export function fakeState() {
     lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, syncLarpFolder: false, options: {}, mods: "",
   };
   const state: AppView = {
-    version: "0.15.0", root: "C:\\L", exeDir: "C:\\L", portable: true,
+    version: "0.15.1", root: "C:\\L", exeDir: "C:\\L", portable: true,
     config: {
       installs: [{ id: "vodka-070", name: "VODKA 0.7.0", kind: "vodka", exe: "D:\\vodka\\vodka.exe", cacheDir: "D:\\cache", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [], options: { resolution: "2560x1440" } }],
       defaultInstall: "vodka-070", gameDir: "D:\\game", gameExeName: "game_scarlett_master.exe", playersRoot: "players", backupKeep: 10, currentPlayer: "zac",
@@ -191,7 +191,9 @@ export function fakeState() {
         case "reshade_set_fast_start": state.reshadeProfiles.find((x) => x.id === a.id)!.fastStart = a.on as boolean; return null;
         case "reshade_remove": state.reshadeProfiles = state.reshadeProfiles.filter((x) => x.id !== a.id); return null;
         case "reshade_folder": return `C:\\L\\reshade-profiles\\${a.id}${a.sub ? `\\${a.sub}` : ""}`;
-        case "plugin:dialog|open": return (a.options as { multiple?: boolean } | undefined)?.multiple ? ["D:\\dl\\nvngx_dlssnr.dll", "D:\\dl\\ReShade64.dll", "D:\\dl\\renodx-dlss5.addon64"] : null;
+        case "plugin:dialog|open": { const o = a.options as { multiple?: boolean; filters?: { extensions: string[] }[] } | undefined; return o?.multiple ? ["D:\\dl\\nvngx_dlssnr.dll", "D:\\dl\\ReShade64.dll", "D:\\dl\\renodx-dlss5.addon64"] : o?.filters?.[0]?.extensions.includes("ini") ? "D:\\picked\\settings.ini" : null; }
+        case "default_settings_ini": return { path: "D:\\vodka\\data\\7952987A\\settings.ini", exists: (state as unknown as { iniExists?: boolean }).iniExists ?? true };
+        case "set_schema_source": return 12;
         default: return null;
       }
     },

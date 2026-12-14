@@ -107,6 +107,7 @@ export const api = {
   reshadeExport: (id: string, to: string) => invoke<void>("reshade_export", { id, to }),
   reshadeFolder: (id: string, sub: string) => invoke<string>("reshade_folder", { id, sub }),
   schema: (installId: string) => invoke<Schema | null>("get_schema", { installId }),
+  defaultSettingsIni: (installId: string) => invoke<{ path: string; exists: boolean } | null>("default_settings_ini", { installId }),
   setSchemaSource: (installId: string, path: string) => invoke<number>("set_schema_source", { installId, path }),
   resolveSetting: (playerId: string, key: string, value: string | null, action: "keep" | "profile" | "discard") => invoke<void>("resolve_setting", { playerId, key, value, action }),
   setLiveLog: (on: boolean) => invoke<void>("set_live_log", { on }),

@@ -787,12 +787,18 @@ async function renderEditor(el: HTMLElement) {
   }
   el.append(h("div", { class: "row" }, h("span", { class: "muted" }, tr("ui.renderEditor.keys_and_descriptions_from")), instSel,
     btn(tr("ui.renderEditor.read_schema_from_a_settings_ini"), async () => {
-      const f = await pickFile(undefined, ["ini"]);
+      // The layer's own settings.ini first; the file picker only when there is none yet.
+      const d = await api.defaultSettingsIni(settingsInstall);
+      let f = d?.exists ? d.path : null;
+      if (!f) {
+        if (d) toast(tr("ui.renderEditor.no_default_settings_ini", { path: d.path }));
+        f = await pickFile(d?.path.replace(/[\\/][^\\/]*$/, ""), ["ini"]);
+      }
       if (!f) return;
       const n = await api.setSchemaSource(settingsInstall, f);
       render();
-      return tr("ui.renderEditor.keys_read", { n: n });
-    })));
+      return tr("ui.renderEditor.keys_read_from", { n: n, path: f });
+    }, "b", { id: "read-schema" })));
   if (!settingsTarget) {
     el.append(h("p", { class: "muted" }, tr("ui.renderEditor.pick_a_profile_or_a_player")));
     return;

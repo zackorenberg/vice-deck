@@ -1104,6 +1104,44 @@ fn get_schema(st: S, install_id: String) -> R<Option<ini::Schema>> {
     }))
 }
 
+/// Where a layer started on its own keeps its data: `data\` beside its exe when that folder
+/// exists (a portable layer), else `%LOCALAPPDATA%\larp\data`, as the layers decide it.
+fn layer_default_data(exe: &Path, local_app_data: Option<PathBuf>) -> Option<PathBuf> {
+    let beside = exe.parent()?.join("data");
+    if beside.is_dir() {
+        return Some(beside);
+    }
+    local_app_data.map(|l| l.join("larp").join("data"))
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DefaultIni {
+    path: String,
+    exists: bool,
+}
+
+/// The settings.ini in the layer's own default data folder (the layer writes it on first run).
+#[tauri::command]
+fn default_settings_ini(st: S, install_id: String) -> R<Option<DefaultIni>> {
+    let cfg = st.cfg.lock().unwrap().clone();
+    let inst = cfg
+        .install(&install_id)
+        .ok_or(tr!("main.no_such_install"))?;
+    let lad = std::env::var_os("LOCALAPPDATA")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    Ok(
+        layer_default_data(&st.root.resolve(&inst.exe), lad).map(|d| {
+            let p = d.join(store::TITLE_ID).join("settings.ini");
+            DefaultIni {
+                exists: p.is_file(),
+                path: p.display().to_string(),
+            }
+        }),
+    )
+}
+
 #[tauri::command]
 fn set_schema_source(st: S, install_id: String, path: String) -> R<usize> {
     let cfg = st.cfg.lock().unwrap().clone();
@@ -1795,6 +1833,32 @@ struct InstallFiles {
     dlss5_dir: Option<String>,
 }
 
+#[cfg(test)]
+mod default_data_tests {
+    use super::*;
+
+    #[test]
+    fn a_layers_default_data_is_its_own_data_folder_else_local_app_data() {
+        let t = tempfile::tempdir().unwrap();
+        let exe = t.path().join("vodka").join("vodka.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        let lad = Some(t.path().join("lad"));
+        assert_eq!(
+            layer_default_data(&exe, lad.clone()),
+            Some(t.path().join("lad").join("larp").join("data"))
+        );
+        std::fs::create_dir_all(exe.parent().unwrap().join("data")).unwrap();
+        assert_eq!(
+            layer_default_data(&exe, lad),
+            Some(exe.parent().unwrap().join("data"))
+        );
+        assert_eq!(
+            layer_default_data(&t.path().join("x").join("larp.exe"), None),
+            None
+        );
+    }
+}
+
 /// The `scripts` folder shipped beside the launcher (the repository's in development).
 fn scripts_dir(st: &AppState) -> PathBuf {
     scripts::dir(&st.root.exe_dir)
@@ -2209,6 +2273,7 @@ fn main() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             list_scripts,
+            default_settings_ini,
             script_plan,
             run_script,
             get_state,

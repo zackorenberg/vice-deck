@@ -103,7 +103,10 @@ A player's folder `players\<id>\`:
    - **Import library** copies `save-manager\library` into the player's archive.
 4. **Settings → + From a settings.ini…** turns an existing `settings.ini` into a profile.
    **Read schema from a settings.ini…** gives each layer its key names, descriptions and
-   allowed values.
+   allowed values. It reads the layer's own `settings.ini` first: in `data\7952987A\` beside
+   the layer's exe when that `data` folder exists (a portable layer), else in
+   `%LOCALAPPDATA%\larp\data\7952987A\`. The layer writes that file the first time it runs;
+   until then, you pick one.
 5. **Perform PC and layer checks.** Tools → **Run all** under PC checks, then **Check layer
    files**. Adding a layer already checks its files and offers the checks that need
    administrator rights; the **Getting started** panel on Play keeps this step open until both
