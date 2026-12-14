@@ -299,3 +299,23 @@ mod tests {
         assert!(inspect(&t.path().join("y.zip"), "0.15.2").is_err());
     }
 }
+
+#[cfg(test)]
+mod real_zip {
+    /// `VD_UPDATE_ZIP=<release zip> cargo test a_real_release` checks one and applies it to a
+    /// copy of its own folder.
+    #[test]
+    fn a_real_release() {
+        let Some(z) = std::env::var_os("VD_UPDATE_ZIP") else {
+            return;
+        };
+        let z = std::path::PathBuf::from(z);
+        let i = super::inspect(&z, "0.15.2").unwrap();
+        eprintln!("{i:?}");
+        assert!(i.verified);
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(t.path().join(super::EXE), b"old").unwrap();
+        super::apply(&z, t.path(), "0.15.2", "real").unwrap();
+        assert!(std::fs::metadata(t.path().join(super::EXE)).unwrap().len() > 1_000_000);
+    }
+}
