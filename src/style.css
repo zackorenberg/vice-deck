@@ -123,3 +123,9 @@ details.more-opts summary { cursor: pointer; opacity: .85; }
 .stats { display: flex; gap: 12px; flex-wrap: wrap; margin: 4px 0 10px; }
 .stat { min-width: 110px; padding: 8px 12px; border-radius: 8px; background: var(--panel2); }
 .stat-v { font-size: 26px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+/* Run above Copy command where a script is named */
+.stack { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
+.stack > button { white-space: nowrap; }
+.cmd-row { align-items: flex-start; flex-wrap: nowrap; }
+.cmd-row > pre { flex: 1; margin: 0; white-space: pre-wrap; word-break: break-all; }
+table.files .stack { width: max-content; margin-left: auto; }

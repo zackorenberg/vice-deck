@@ -19,6 +19,7 @@ mod procs;
 mod reshade;
 mod run;
 mod saves;
+mod scripts;
 mod settings;
 mod setup;
 mod store;
@@ -666,6 +667,7 @@ fn save_install(st: S, mut install: Install, make_default: bool) -> R<Install> {
         &mut install.dlss_path,
         &mut install.streamline_dir,
         &mut install.sdl_path,
+        &mut install.dlss5_dir,
     ] {
         *f = st.root.store(f);
     }
@@ -1789,20 +1791,65 @@ struct InstallFiles {
     game: setup::Check,
     shaders: Option<setup::Check>,
     scripts_dir: String,
+    /// The layer's own DLSS 5 folder, when its form sets one.
+    dlss5_dir: Option<String>,
 }
 
 /// The `scripts` folder shipped beside the launcher (the repository's in development).
 fn scripts_dir(st: &AppState) -> PathBuf {
-    let shipped = st.root.exe_dir.join("scripts");
-    if shipped.join("get-runtimes.ps1").is_file() {
-        return shipped;
+    scripts::dir(&st.root.exe_dir)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScriptsView {
+    dir: String,
+    scripts: Vec<scripts::Script>,
+}
+
+/// The download scripts in the scripts folder, read now.
+#[tauri::command]
+fn list_scripts(st: State<'_, Arc<AppState>>) -> ScriptsView {
+    let dir = scripts_dir(&st);
+    ScriptsView {
+        scripts: scripts::list(&dir),
+        dir: dir.display().to_string(),
     }
-    st.root
-        .exe_dir
-        .ancestors()
-        .map(|a| a.join("release-scripts"))
-        .find(|d| d.join("get-runtimes.ps1").is_file())
-        .unwrap_or(shipped)
+}
+
+/// What running a script will do, to show before it runs.
+#[tauri::command]
+fn script_plan(st: State<'_, Arc<AppState>>, file: String, args: Vec<String>) -> R<scripts::Plan> {
+    e(scripts::plan(&scripts_dir(&st), &file, &args))
+}
+
+/// Runs a script in its own console window. Sends `script-ended` when its window closes.
+#[tauri::command]
+fn run_script(
+    app: tauri::AppHandle,
+    st: State<'_, Arc<AppState>>,
+    file: String,
+    args: Vec<String>,
+) -> R<String> {
+    let st = st.inner().clone();
+    let r = (|| {
+        let p = scripts::plan(&scripts_dir(&st), &file, &args)?;
+        log(&st.root, &format!("Running {}", p.command));
+        let (root, name) = (st.root.clone(), p.file.clone());
+        let pid = scripts::run(&p, move |code| {
+            log(&root, &format!("{name} ended, exit code {code:?}"));
+            let _ = tauri::Emitter::emit(
+                &app,
+                "script-ended",
+                serde_json::json!({ "file": name, "code": code }),
+            );
+        })?;
+        Ok(tr!("main.script_started", file = p.file, pid = pid))
+    })();
+    if let Err(x) = &r {
+        log(&st.root, &format!("Running {file} FAILED: {x:#}"));
+    }
+    e(r)
 }
 
 #[tauri::command]
@@ -1820,6 +1867,8 @@ async fn install_files(
                 game: setup::check_game_files(&ctx.game_dir, &ctx.game_exe_name),
                 shaders: Some(setup::check_shader_replace(inst, ctx.root)),
                 scripts_dir: scripts_dir(&st).display().to_string(),
+                dlss5_dir: dlss5::own_folder(&ctx.root.resolve(&inst.exe))
+                    .map(|d| d.display().to_string()),
             })
         })
     })
@@ -1994,6 +2043,8 @@ struct Dlss5View {
     on_for_player: String,
     install_choice: String,
     gpu_tier: String,
+    /// The layer's own DLSS 5 folder, when its form sets one.
+    own_dir: Option<String>,
 }
 
 fn dlss5_parts(
@@ -2032,6 +2083,7 @@ async fn dlss5_view(st: S<'_>, player_id: String) -> R<Dlss5View> {
         },
         install_choice: inst.options.get("dlss5").cloned().unwrap_or_default(),
         gpu_tier: dlss5::gpu_tier(&gpu).unwrap_or("").to_string(),
+        own_dir: dlss5::own_folder(&exe).map(|d| d.display().to_string()),
     })
 }
 
@@ -2156,6 +2208,9 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .invoke_handler(tauri::generate_handler![
+            list_scripts,
+            script_plan,
+            run_script,
             get_state,
             set_live_log,
             save_paths,

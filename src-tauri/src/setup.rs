@@ -560,7 +560,7 @@ pub fn check_files(inst: &Install, root: &Root, rt: &Runtimes) -> Vec<FileResult
         .components
         .iter()
         .filter(|c| c.kinds.is_empty() || c.kinds.contains(&inst.kind))
-        .filter(|c| !c.opt_in || exe_dir.join(crate::dlss5::DIR).is_dir())
+        .filter(|c| !c.opt_in || crate::dlss5::folder(&exe).is_dir())
     {
         let set = c
             .install_field

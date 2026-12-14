@@ -21,6 +21,10 @@ dlss5\ beside the exe: NVIDIA's DLSS 310.9.16, ReShade with add-on support and R
 add-on (in dlss5\reshade\), and the neural-rendering model for this PC's card. The normal
 dlss\ and streamline\ folders are not touched.
 
+.PARAMETER Dlss5Dir
+Where the DLSS 5 files go, when the layer keeps them somewhere other than dlss5\ beside its exe
+(the DLSS 5 / ReShade folder on Vice Deck's layer form). ReShade goes in its reshade\ folder.
+
 .PARAMETER Gpu
 Which DLSS 5 model to get: Auto (default: from this PC's NVIDIA card), RTX50 (NVIDIA's signed
 310.9.16 build) or RTX20-40 (ShortFuse's patched 310.8.SF-v2 build).
@@ -45,6 +49,7 @@ param(
     [ValidateSet('Auto', 'RTX50', 'RTX20-40')]
     [string]$Gpu = 'Auto',
     [string]$From,
+    [string]$Dlss5Dir,
     [switch]$List
 )
 
@@ -175,7 +180,9 @@ $failed = 0
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 foreach ($c in $wanted) {
-    $folder = if ($c.folder) { Join-Path $Destination $c.folder } else { $Destination }
+    $sub = if ($c.folder) { $c.folder -replace '^dlss5\\?', '' } else { '' }
+    $folder = if ($Dlss5Dir -and $c.folder -match '^dlss5(\\|$)') { if ($sub) { Join-Path $Dlss5Dir $sub } else { $Dlss5Dir } }
+              elseif ($c.folder) { Join-Path $Destination $c.folder } else { $Destination }
     $todo = @($c.files | Where-Object { Get-Problem (Join-Path $folder $_.name) $_.sha256 $c.signer $_.size })
     if ($todo.Count -eq 0) {
         Write-Host "OK       $($c.label) in $folder"

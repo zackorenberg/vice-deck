@@ -146,6 +146,8 @@ pub struct Install {
     pub dlss_path: String,
     pub streamline_dir: String,
     pub sdl_path: String,
+    /// The DLSS 5 / ReShade folder; empty = `dlss5\` beside the exe.
+    pub dlss5_dir: String,
     pub console: String,
     /// `NAME=value` lines.
     pub extra_env: Vec<String>,
@@ -217,11 +219,25 @@ impl Config {
         if !p.exists() {
             return Ok(Config::default());
         }
-        read_json(&p)
+        let c: Config = read_json(&p)?;
+        c.note_dlss5_dirs(root);
+        Ok(c)
     }
 
     pub fn save(&self, root: &Root) -> Result<()> {
+        self.note_dlss5_dirs(root);
         write_json(&root.config_path(), self, true)
+    }
+
+    /// Tells `dlss5` which layers keep their DLSS 5 files somewhere of their own.
+    pub fn note_dlss5_dirs(&self, root: &Root) {
+        crate::dlss5::set_dirs(
+            self.installs
+                .iter()
+                .filter(|i| !i.dlss5_dir.trim().is_empty() && !i.exe.trim().is_empty())
+                .map(|i| (root.resolve(&i.exe), root.resolve(&i.dlss5_dir)))
+                .collect(),
+        );
     }
 
     pub fn players_root(&self, root: &Root) -> PathBuf {

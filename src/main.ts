@@ -67,6 +67,36 @@ async function run(f: () => unknown) {
   }
 }
 
+/** What to do when a script started from here ends, by its file name. */
+const scriptDone: Record<string, (() => unknown)[]> = {};
+
+/**
+ * The one way Vice Deck runs a download script: shows the exact script, command and folder, says
+ * it will reach the internet, and runs it only on Run. `after` runs when the script's window closes.
+ */
+async function runScript(file: string, args: string[] = [], after?: () => unknown) {
+  const p = await api.scriptPlan(file, args);
+  const ok = await new Promise<boolean>((resolve) => {
+    const done = (v: boolean) => { bg.remove(); resolve(v); };
+    const go = btn(tr("ui.script.run"), () => done(true), "b primary", { id: "script-run" });
+    const bg = h("div", { class: "modal-bg ask", id: "script-dialog", onclick: (e: Event) => { if (e.target === bg) done(false); } },
+      h("div", { class: "modal", onkeydown: (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); done(false); } } },
+        h("h2", {}, tr("ui.script.title", { file: p.file })),
+        h("p", { class: "warn", id: "script-internet" }, tr("ui.script.internet")),
+        h("div", { class: "muted small" }, tr("ui.script.script")), h("pre", { class: "small", id: "script-path" }, p.script),
+        h("div", { class: "muted small" }, tr("ui.script.command")), h("pre", { class: "small", id: "script-command" }, p.command),
+        h("div", { class: "muted small" }, tr("ui.script.folder")), h("pre", { class: "small" }, p.dir),
+        h("p", { class: "muted small" }, tr("ui.script.window")),
+        h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.ask.cancel"), () => done(false), "b", { id: "script-cancel" }), go)));
+    document.body.append(bg);
+    go.focus();
+  });
+  if (!ok) return;
+  const r = await api.runScript(p.file, args);
+  if (after) (scriptDone[p.file] ??= []).push(after);
+  return r;
+}
+
 /** Yes/no in the launcher's own style; stacks above an open dialog without closing it. */
 function ask(text: string, yes = "OK"): Promise<boolean> {
   return new Promise((resolve) => {
@@ -845,7 +875,7 @@ async function renderEditor(el: HTMLElement) {
 }
 
 // ---------- installs ----------
-const blankInstall = (): Install => ({ id: "", name: "", kind: S.kinds.includes("vodka") ? "vodka" : S.kinds[0] ?? "", exe: "", cacheDir: "", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [], options: {} });
+const blankInstall = (): Install => ({ id: "", name: "", kind: S.kinds.includes("vodka") ? "vodka" : S.kinds[0] ?? "", exe: "", cacheDir: "", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", dlss5Dir: "", console: "", extraEnv: [], options: {} });
 
 function viewInstalls(m: HTMLElement) {
   m.append(h("div", { class: "row" }, h("h2", {}, tr("ui.installs.installs")), h("span", { class: "spacer" }),
@@ -919,8 +949,11 @@ function showFound(found: Detected[], none: string) {
 }
 
 function installForm(d: Install) {
-  const path = (k: "exe" | "cacheDir" | "shaderReplace" | "dlssPath" | "streamlineDir" | "sdlPath", file = false) =>
-    pathInput(d[k], (v) => (d[k] = v), file, file ? ["exe"] : undefined);
+  const path = (k: "exe" | "cacheDir" | "shaderReplace" | "dlssPath" | "streamlineDir" | "sdlPath" | "dlss5Dir", file = false) =>
+    pathInput(d[k] ?? "", (v) => (d[k] = v), file, file ? ["exe"] : undefined);
+  const dlss5Path = path("dlss5Dir");
+  (dlss5Path[0] as HTMLInputElement).placeholder = tr("ui.installForm.dlss5_default");
+  (dlss5Path[0] as HTMLInputElement).id = "install-dlss5-dir";
   const name = h("input", { value: d.name, oninput: (e: Event) => (d.name = (e.target as HTMLInputElement).value) });
   d.options ??= {};
   const kind = h("select", { onchange: (e: Event) => { d.kind = (e.target as HTMLSelectElement).value; render(); } }, ...S.kinds.map((k) => h("option", { value: k, selected: k === d.kind }, k)));
@@ -932,6 +965,7 @@ function installForm(d: Install) {
   return h("div", { class: "panel" }, h("h3", { style: "margin-top:0" }, d.id ? tr("ui.installForm.edit", { name: d.name }) : tr("ui.installForm.new_install")),
     field(tr("ui.installForm.name"), name), field(tr("ui.installForm.kind"), kind), field(tr("ui.installForm.executable"), ...path("exe", true)), field(tr("ui.installForm.cache_folder"), ...path("cacheDir")),
     field(tr("ui.installForm.shader_replace"), ...path("shaderReplace")), field(tr("ui.installForm.dlss_folder"), ...path("dlssPath")), field(tr("ui.installForm.streamline_folder"), ...path("streamlineDir")), field(tr("ui.installForm.sdl_folder"), ...path("sdlPath")),
+    field(tr("ui.installForm.dlss5_folder"), ...dlss5Path),
     field(tr("ui.installForm.console"), consoleSel),
     opts.length ? h("h3", {}, tr("ui.installForm.launch_options")) : null,
     opts.length ? h("p", { class: "muted small" }, tr("ui.installForm.layer_default_leaves_the_variable_unset")) : null,
@@ -974,13 +1008,21 @@ function checkRow(c: Check, installId?: string, after?: () => void): HTMLElement
     h("div", { class: "muted small" }, c.detail));
 }
 
-function fileRows(f: InstallFiles, exeDir: string): HTMLElement {
+/** A script's arguments for a layer: its exe folder, and for DLSS 5 the layer's own folder if set. */
+function scriptArgs(script: string, exeDir: string, dlss5Dir?: string | null, gpu = "Auto") {
+  return script.toLowerCase() === "get-dlss5.cmd" && dlss5Dir ? [exeDir, gpu || "Auto", dlss5Dir] : script.toLowerCase() === "get-dlss5.cmd" && gpu !== "Auto" ? [exeDir, gpu] : [exeDir];
+}
+
+function fileRows(f: InstallFiles, exeDir: string, again?: () => unknown): HTMLElement {
   const t = h("table", { class: "files" }, h("tr", {}, ...["", tr("ui.fileRows.component"), tr("ui.fileRows.result"), ""].map((x) => h("th", {}, x))));
   for (const r of f.files) {
-    const cmd = `"${f.scriptsDir}\\${r.script}" "${exeDir}"`;
+    const args = scriptArgs(r.script, exeDir, f.dlss5Dir);
+    const cmd = [`"${f.scriptsDir}\\${r.script}"`, ...args.map((a) => `"${a}"`)].join(" ");
     t.append(h("tr", { "data-component": r.component }, h("td", { class: CLS[r.status] }, ICON[r.status]), h("td", {}, h("b", {}, r.label), r.required ? h("span", { class: "badge" }, tr("ui.badge.required")) : null, h("div", { class: "muted small" }, r.purpose)),
       h("td", { class: "small" }, r.detail),
-      h("td", {}, r.status === "ok" ? null : btn(tr("ui.fileRows.copy_command"), async () => { await navigator.clipboard.writeText(cmd); return tr("ui.fileRows.copied", { cmd: cmd }); }, "b", { title: cmd }))));
+      h("td", {}, r.status === "ok" ? null : h("div", { class: "stack" },
+        btn(tr("ui.fileRows.run"), () => runScript(r.script, args, again), "b primary", { "data-run-script": r.script, title: r.script }),
+        btn(tr("ui.fileRows.copy_command"), async () => { await navigator.clipboard.writeText(cmd); return tr("ui.fileRows.copied", { cmd: cmd }); }, "b", { title: cmd })))));
   }
   return h("div", {}, checkRow(f.game), f.shaders ? checkRow(f.shaders) : null, t,
     h("p", { class: "muted small" }, tr("ui.fileRows.the_launcher_downloads_nothing_the_scripts")),
@@ -1004,7 +1046,7 @@ async function afterAddInstall(inst: Install, added: boolean) {
       for (const c of res) checkResults[c.id] = c;
       adminBox.replaceChildren(...(res.length ? res.map((c) => checkRow(c, inst.id)) : [h("p", { class: "muted" }, tr("ui.afterAddInstall.nothing_to_check_on_this_pc"))]));
     }, "b primary")));
-  modal(h("h2", {}, added ? `${inst.name} added` : `${inst.name}`), h("h3", {}, tr("ui.afterAddInstall.install_files")), fileRows(f, exeFolder(inst)),
+  modal(h("h2", {}, added ? `${inst.name} added` : `${inst.name}`), h("h3", {}, tr("ui.afterAddInstall.install_files")), fileRows(f, exeFolder(inst), async () => { const f2 = await api.installFiles(inst.id); document.querySelector(".modal table.files")?.parentElement?.replaceWith(fileRows(f2, exeFolder(inst))); }),
     h("h3", {}, tr("ui.afterAddInstall.pc_checks_that_need_administrator_rights")), adminBox,
     h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.afterAddInstall.close"), closeModal, "b primary")));
 }
@@ -1152,7 +1194,8 @@ async function dlss5Dialog(playerId: string) {
     modal(h("h2", {}, tr("ui.dlss5Dialog.dlss_5")), h("p", {}, tr("ui.dlss5Dialog.s_layer_doesn_t_load_mods", { installName: v.installName })), h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.dlss5Dialog.close"), closeModal)));
     return;
   }
-  const cmd = tr("ui.dlss5Dialog.scripts_get_dlss5_cmd", { exeDir: v.exeDir });
+  const dlArgs = (gpu = "Auto") => scriptArgs("Get-DLSS5.cmd", v.exeDir, v.ownDir, gpu);
+  const cmd = `scripts\\Get-DLSS5.cmd ${dlArgs().map((a) => `"${a}"`).join(" ")}`;
   modal(h("h2", {}, tr("ui.dlss5Dialog.dlss_5_experimental")),
     h("p", { class: "small" }, tr("ui.dlss5Dialog.dlss_5_neural_rendering_through_reshade")),
     h("div", { class: "panel", id: "dlss5-files" },
@@ -1161,10 +1204,14 @@ async function dlss5Dialog(playerId: string) {
         `${f.present ? "✓" : f.required ? "✗" : "–"} ${f.name}: ${f.about}`)),
       st.model ? h("div", { class: "small", id: "dlss5-model" }, tr("ui.dlss5Dialog.model", { modelLabel: st.modelLabel })) : null,
       st.model && v.gpuTier && st.model !== "other" && st.model !== v.gpuTier
-        ? h("div", { class: "bad small" }, tr("ui.dlss5Dialog.this_pc_s_card_is_run", { v0: tier[v.gpuTier], cmd: cmd, gpuTier: v.gpuTier })) : null),
+        ? h("div", { class: "bad small" }, tr("ui.dlss5Dialog.this_pc_s_card_is_run", { v0: tier[v.gpuTier], cmd: cmd, gpuTier: v.gpuTier }), " ",
+          btn(tr("ui.dlss5Dialog.run_for_card", { tier: tier[v.gpuTier] }), () => runScript("Get-DLSS5.cmd", dlArgs(v.gpuTier), again), "b", { id: "dlss5-run-tier" })) : null),
     h("h3", {}, tr("ui.dlss5Dialog.get_the_files")),
     h("p", { class: "small" }, tr("ui.dlss5Dialog.run_this_from_the_launcher_s")),
-    h("pre", { class: "small", id: "dlss5-cmd" }, cmd),
+    h("div", { class: "row cmd-row" }, h("pre", { class: "small", id: "dlss5-cmd" }, cmd),
+      h("div", { class: "stack" },
+        btn(tr("ui.fileRows.run"), () => runScript("Get-DLSS5.cmd", dlArgs(), again), "b primary", { id: "dlss5-run" }),
+        btn(tr("ui.fileRows.copy_command"), async () => { await navigator.clipboard.writeText(cmd); return tr("ui.fileRows.copied", { cmd }); }, "b", { id: "dlss5-copy" }))),
     h("div", { class: "row" },
       btn(tr("ui.dlss5Dialog.add_files_i_downloaded"), async () => {
         const files = await pickFiles(["dll", "addon64"]);
@@ -1445,8 +1492,26 @@ function viewTools(m: HTMLElement) {
       btn(tr("ui.tools.check_install_files"), async () => {
         files.replaceChildren(h("div", { class: "spinner" }));
         filesResult = await api.installFiles(inst?.id);
-        files.replaceChildren(fileRows(filesResult, exeFolder(inst!)));
+        files.replaceChildren(fileRows(filesResult, exeFolder(inst!), recheck));
       }, "b primary", { disabled: !inst, id: "check-files" })), files));
+  const recheck = () => (document.getElementById("check-files") as HTMLButtonElement | null)?.click();
+  if (files.firstChild && filesResult) files.replaceChildren(fileRows(filesResult, exeFolder(inst!), recheck));
+
+  // Downloads: the scripts in the scripts folder, read each time.
+  const dl = h("div", { id: "downloads" }, h("div", { class: "spinner" }));
+  m.append(h("h3", {}, tr("ui.downloads.title")), h("div", { class: "panel" },
+    h("p", { class: "muted small" }, tr("ui.downloads.about")), dl));
+  void api.listScripts().then((v) => {
+    const folder = inst ? exeFolder(inst) : null;
+    dl.replaceChildren(
+      ...(v.scripts.length ? v.scripts.map((s) => h("div", { class: "checkline", "data-script": s.file },
+        h("div", { class: "row" }, h("b", {}, s.file), h("span", { class: "spacer" }),
+          btn(tr("ui.downloads.run"), () => runScript(s.file, s.takesFolder && folder ? [folder] : [], recheck), "b", { "data-run-script": s.file })),
+        s.about ? h("div", { class: "small" }, s.about) : null,
+        s.takesFolder ? h("div", { class: "muted small" }, folder ? tr("ui.downloads.for_layer", { layer: inst!.name, folder }) : tr("ui.downloads.asks_for_folder")) : null))
+        : [h("p", { class: "muted" }, tr("ui.downloads.none", { dir: v.dir }))]),
+      h("div", { class: "row", style: "margin-top:8px" }, btn(tr("ui.fileRows.open_scripts_folder"), () => api.open(v.dir))));
+  }).catch((x) => dl.replaceChildren(h("p", { class: "bad" }, String(x))));
 }
 
 // ---------- troubleshooting ----------
@@ -1577,6 +1642,11 @@ function endedPanel(e: RunEnded) {
 }
 
 // ---------- events ----------
+void listen<{ file: string; code: number | null }>("script-ended", (ev) => {
+  const { file, code } = ev.payload;
+  toast(code === 0 ? tr("ui.script.ended_ok", { file }) : tr("ui.script.ended", { file, code: code ?? "?" }), code !== 0);
+  for (const f of scriptDone[file]?.splice(0) ?? []) void run(f);
+});
 void listen<string>("run-line", (ev) => {
   logLines.push(ev.payload);
   if (logLines.length > 4000) logLines.splice(0, 1000);

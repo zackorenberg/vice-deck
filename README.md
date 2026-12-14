@@ -40,6 +40,9 @@ connects to the internet.
 - **PC checks with fix buttons.** GPU and driver, page file, the NVIDIA shader cache, the GPU
   the layer runs on, GPU scheduling, controller remappers, overlays, memory and disk, each with
   a fix where one exists.
+- **Downloads in one place.** Tools → Downloads lists the scripts in the `scripts` folder, and
+  every missing file has **Run** beside it. Each run first shows the exact command and says it
+  will go online; the scripts download, Vice Deck itself has no network code (checked at build).
 - **Frame rate report after every run.** Average, median and 1% low FPS from the layer's own
   frame times, and whether the run was mostly GPU-bound, CPU-bound or at the game's frame
   limit, from Windows' GPU counters for the layer.

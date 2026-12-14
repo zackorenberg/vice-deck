@@ -39,7 +39,7 @@ export function fakeState() {
     lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, syncLarpFolder: false, options: {}, mods: "",
   };
   const state: AppView = {
-    version: "0.14.1", root: "C:\\L", exeDir: "C:\\L", portable: true,
+    version: "0.14.2", root: "C:\\L", exeDir: "C:\\L", portable: true,
     config: {
       installs: [{ id: "vodka-070", name: "VODKA 0.7.0", kind: "vodka", exe: "D:\\vodka\\vodka.exe", cacheDir: "D:\\cache", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [], options: { resolution: "2560x1440" } }],
       defaultInstall: "vodka-070", gameDir: "D:\\game", gameExeName: "game_scarlett_master.exe", playersRoot: "players", backupKeep: 10, currentPlayer: "zac",
@@ -138,6 +138,15 @@ export function fakeState() {
         case "set_live_log": if (state.running) state.running.live = a.on as boolean; return null;
         case "error_db": return { entries: [] };
         case "open_path": return null;
+        case "list_scripts": return { dir: "C:\\L\\scripts", scripts: [
+          { file: "Check-Runtimes.cmd", about: "Shows which runtime files an install has. Downloads nothing.", usage: null, takesFolder: false },
+          { file: "Get-DLSS5.cmd", about: "DLSS 5 (experimental): downloads DLSS 5's files.", usage: "Get-DLSS5.cmd [\"folder of vodka.exe\"]", takesFolder: true },
+        ] };
+        case "script_plan": {
+          const inner = [`"C:\\L\\scripts\\${a.file}"`, ...(a.args as string[]).map((x) => `"${x}"`)].join(" ");
+          return { file: a.file, script: `C:\\L\\scripts\\${a.file}`, program: "C:\\Windows\\system32\\cmd.exe", command: `"C:\\Windows\\system32\\cmd.exe" /c "${inner}"`, dir: "C:\\L\\scripts" };
+        }
+        case "run_script": return `${a.file} is running in its own window (process 99).`;
         case "get_schema": return { installId: "vodka-070", exeSha256: "", source: "", sections: ["picture"], keys: [{ key: "frame_rate", section: "picture", label: "Frame-rate cap", description: "Cap.", values: ["default", "30", "60"], valuesText: "", takesEffect: "At once.", env: null, templateValue: "default" }] };
         case "save_profile": {
           const pr = a.profile as Profile;

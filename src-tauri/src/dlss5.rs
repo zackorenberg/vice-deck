@@ -31,8 +31,35 @@ pub const RESHADE: &str = "ReShade64.dll";
 /// Record of ReShade files copied into a mods folder for DLSS 5.
 pub const COPIES: &str = "dlss5-reshade.json";
 
+/// Layers whose DLSS 5 folder was set on the layer form, by exe (lower case).
+static DIRS: std::sync::Mutex<Vec<(String, PathBuf)>> = std::sync::Mutex::new(Vec::new());
+
+fn key(exe: &Path) -> String {
+    exe.display().to_string().replace('/', "\\").to_lowercase()
+}
+
+/// Sets the layers' own DLSS 5 folders (exe, folder), replacing the ones set before.
+pub fn set_dirs(dirs: Vec<(PathBuf, PathBuf)>) {
+    *DIRS.lock().unwrap() = dirs.into_iter().map(|(e, d)| (key(&e), d)).collect();
+}
+
+/// The layer's DLSS 5 folder: the one set on its form, else `dlss5\` beside its exe.
 pub fn folder(exe: &Path) -> PathBuf {
+    let k = key(exe);
+    if let Some((_, d)) = DIRS.lock().unwrap().iter().find(|(e, _)| *e == k) {
+        return d.clone();
+    }
     exe.parent().unwrap_or(Path::new(".")).join(DIR)
+}
+
+/// The folder set on the layer's form, if any.
+pub fn own_folder(exe: &Path) -> Option<PathBuf> {
+    let k = key(exe);
+    DIRS.lock()
+        .unwrap()
+        .iter()
+        .find(|(e, _)| *e == k)
+        .map(|(_, d)| d.clone())
 }
 
 pub fn reshade_dir(exe: &Path) -> PathBuf {

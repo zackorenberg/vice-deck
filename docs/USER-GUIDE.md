@@ -361,6 +361,9 @@ A layer here is one build of a translation layer (VODKA, larp or a fork of eithe
 - the exe;
 - the cache folder, which can be shared by layers of the same kind;
 - optional shader-replace, DLSS, Streamline and SDL paths;
+- an optional **DLSS 5 / ReShade folder**: where the layer keeps its DLSS 5 files and ReShade
+  (`reshade\` inside it). Left empty, it is `dlss5\` beside the exe. The DLSS 5 dialog, the
+  checks, runs and `Get-DLSS5.cmd` (started from Vice Deck) all use it;
 - the default console;
 - extra environment lines.
 
@@ -452,6 +455,9 @@ These run for the selected player with its layer:
 - **Mods…:** see [Mods](#mods).
 - **Open data / cache folder**, **Open launcher logs**.
 - **PC checks** and **Layer files**: below.
+- **Downloads:** every `.cmd` script in the launcher's `scripts` folder, read each time the
+  page opens, with what each one says it does and a **Run** button. See
+  [Running a download script](#running-a-download-script).
 
 ## PC checks
 
@@ -493,8 +499,22 @@ Streamline / SDL folder when set, and compares each file's SHA-256 with the publ
 The launcher downloads nothing. The release has a `scripts` folder; each `.cmd` takes the
 layer's folder (or asks for it), downloads from the publisher, checks the archive's and each
 file's SHA-256 (and the signer for MFG-Unlocker), and never deletes: a different existing file
-is renamed `<name>.old-<time>`. **Copy command** copies the exact command line for a missing
-component.
+is renamed `<name>.old-<time>`. For a missing component, **Run** starts its script and
+**Copy command** copies the exact command line.
+
+### Running a download script
+
+Everywhere a script can be run from (Tools → Downloads, the layer files list, the DLSS 5
+dialog), the same dialog opens first. It shows the script's full path, the exact command Vice
+Deck will run (`cmd.exe /c "<script>" "<layer folder>"`) and the folder it runs in, and says
+that the script will access the internet. Nothing runs until you press **Run script**. The
+script opens in a console window of its own, so you can watch it and close it at the end;
+when that window closes, Vice Deck says whether the script succeeded and checks the files again.
+
+Only a `.cmd` file that is in the `scripts` folder can be run, and an argument can't hold
+quotes, `%`, `!`, `^` or line breaks. Vice Deck's own code has no network access at all:
+`scripts\check-no-network.cjs` fails the build if any network call or network library appears
+in its source or dependencies.
 
 | Script | Gets | Into |
 |---|---|---|
@@ -504,7 +524,7 @@ component.
 | `Get-DLSS.cmd` | NVIDIA DLSS 310.9.16 and Ray Reconstruction | `dlss\` |
 | `Get-Streamline.cmd` | NVIDIA Streamline 2.14.16 (Frame Generation, Reflex) | `streamline\` |
 | `Get-MFG-Unlocker.cmd` | Universal MFG-Unlocker 1.7.3 | `mfg\` |
-| `Get-DLSS5.cmd` | DLSS 5 (experimental, never part of Get-All): DLSS 310.9.16, ReShade add-on build, RenoDX DLSS 5 add-on, the model for your card. See [DLSS 5](#dlss-5) | `dlss5\` |
+| `Get-DLSS5.cmd` | DLSS 5 (experimental, never part of Get-All): DLSS 310.9.16, ReShade add-on build, RenoDX DLSS 5 add-on, the model for your card. See [DLSS 5](#dlss-5) | `dlss5\`, or the layer's **DLSS 5 / ReShade folder** |
 | `Get-FSR.cmd` | AMD FidelityFX SDK 2.4.0 | `fsr\` |
 | `Get-XeSS.cmd` | Intel XeSS SDK 3.0.2 (VODKA) | `xess\` |
 | `Get-SDL3.cmd` | SDL3 3.4.20 (controllers) | beside the exe |

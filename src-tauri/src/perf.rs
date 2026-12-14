@@ -474,7 +474,10 @@ mod tests {
             eprintln!("{} windows: {:?}", f.windows.len(), f.summary(&[]));
         }
         // VD_GPU_PID=<pid of a process drawing with the GPU> prints its readings.
-        if let Some(pid) = std::env::var("VD_GPU_PID").ok().and_then(|p| p.parse().ok()) {
+        if let Some(pid) = std::env::var("VD_GPU_PID")
+            .ok()
+            .and_then(|p| p.parse().ok())
+        {
             let mut q = Query::open(pid).expect("query");
             for _ in 0..3 {
                 std::thread::sleep(Duration::from_secs(1));

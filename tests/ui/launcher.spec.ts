@@ -64,6 +64,33 @@ test.describe("Tools: install files and shader preparation", () => {
     await dlss.locator("button", { hasText: "Copy command" }).click();
     await expect(page.locator(".toast")).toContainText("Get-DLSS.cmd");
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('"C:\\L\\scripts\\Get-DLSS.cmd" "D:\\vodka"');
+    // Run sits above Copy command, and asks first.
+    const stack = dlss.locator(".stack button");
+    await expect(stack).toHaveText(["Run", "Copy command"]);
+    await stack.first().click();
+    await expect(page.locator("#script-command")).toHaveText('"C:\\Windows\\system32\\cmd.exe" /c ""C:\\L\\scripts\\Get-DLSS.cmd" "D:\\vodka""');
+    await page.locator("#script-cancel").click();
+    expect(await calls(page, "run_script")).toHaveLength(0);
+  });
+
+  test("Downloads lists the scripts folder; each runs only after showing its command and the internet warning", async ({ page }) => {
+    await nav(page, "Tools");
+    const d = page.locator("#downloads");
+    await expect(d.locator("[data-script]")).toHaveCount(2);
+    await expect(d.locator('[data-script="Get-DLSS5.cmd"]')).toContainText("Into VODKA");
+    await d.locator('[data-run-script="Get-DLSS5.cmd"]').click();
+    const dlg = page.locator("#script-dialog");
+    await expect(dlg).toContainText("Run Get-DLSS5.cmd?");
+    await expect(dlg.locator("#script-internet")).toContainText("will access the internet");
+    await expect(dlg.locator("#script-path")).toHaveText("C:\\L\\scripts\\Get-DLSS5.cmd");
+    await expect(dlg.locator("#script-command")).toHaveText('"C:\\Windows\\system32\\cmd.exe" /c ""C:\\L\\scripts\\Get-DLSS5.cmd" "D:\\vodka""');
+    await dlg.locator("#script-run").click();
+    await expect(page.locator(".toast")).toContainText("running in its own window");
+    const run = await calls(page, "run_script");
+    expect(run[0].args).toEqual({ file: "Get-DLSS5.cmd", args: ["D:\\vodka"] });
+    expect((await calls(page, "script_plan"))[0].args).toEqual(run[0].args);
+    await emit(page, "script-ended", { file: "Get-DLSS5.cmd", code: 0 });
+    await expect(page.locator(".toast")).toContainText("Get-DLSS5.cmd finished");
   });
 
   test("the three preparation modes start translate with the mode", async ({ page }) => {
@@ -111,9 +138,15 @@ test.describe("Launch options", () => {
     await expect(page.locator('select[data-option="dlss_preset"] option').first()).toHaveText("Layer default");
     await page.locator('select[data-option="dlss_preset"]').selectOption("J");
     await res.selectOption("");
+    const d5 = page.locator("#install-dlss5-dir");
+    await expect(page.locator("label.f", { has: d5 })).toContainText("DLSS 5 / ReShade folder");
+    await expect(d5).toHaveAttribute("placeholder", "dlss5\\ beside the executable");
+    await d5.fill("E:\\DLSS5");
+    await d5.dispatchEvent("change");
     await page.locator(".panel button", { hasText: "Save" }).click();
-    const inst = (await calls(page, "save_install"))[0].args.install as { options: Record<string, string> };
+    const inst = (await calls(page, "save_install"))[0].args.install as { options: Record<string, string>; dlss5Dir: string };
     expect(inst.options).toEqual({ dlss_preset: "J" });
+    expect(inst.dlss5Dir).toBe("E:\\DLSS5");
   });
 
   test("a player's options start at the install's", async ({ page }) => {
@@ -307,7 +340,7 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.14.1");
+  await expect(page.locator("#version")).toHaveText("v0.14.2");
   await nav(page, "Layers");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");
@@ -321,6 +354,7 @@ test.describe("DLSS 5", () => {
     const m = page.locator(".modal").first();
     await expect(m.locator("#dlss5-files")).toContainText("Not set up");
     await expect(m.locator("#dlss5-cmd")).toHaveText('scripts\\Get-DLSS5.cmd "D:\\vodka"');
+    await expect(m.locator(".cmd-row .stack button")).toHaveText(["Run", "Copy command"]);
     await m.locator("#dlss5-add").click();
     expect((await calls(page, "dlss5_add_files"))[0].args.files).toEqual(["D:\\dl\\nvngx_dlssnr.dll", "D:\\dl\\ReShade64.dll", "D:\\dl\\renodx-dlss5.addon64"]);
     await expect(page.locator(".modal #dlss5-files")).toContainText("Incomplete");

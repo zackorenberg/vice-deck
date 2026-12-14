@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type Install = {
   id: string; name: string; kind: string; exe: string; cacheDir: string; shaderReplace: string;
-  dlssPath: string; streamlineDir: string; sdlPath: string; console: string; extraEnv: string[];
+  dlssPath: string; streamlineDir: string; sdlPath: string; dlss5Dir?: string; console: string; extraEnv: string[];
   /** Launch option key → choice value; missing or "" = the layer's default. */
   options: Record<string, string>;
 };
@@ -20,7 +20,7 @@ export type Status = "ok" | "warn" | "bad" | "info";
 export type Check = { id: string; title: string; status: Status; detail: string; fix: string | null; admin: boolean; reboot: boolean };
 export type CheckInfo = { id: string; title: string; about: string; admin: boolean };
 export type FileResult = { component: string; label: string; purpose: string; folder: string; required: boolean; status: Status; detail: string; missing: string[]; different: string[]; script: string };
-export type InstallFiles = { installName: string; files: FileResult[]; game: Check; shaders: Check | null; scriptsDir: string };
+export type InstallFiles = { installName: string; files: FileResult[]; game: Check; shaders: Check | null; scriptsDir: string; dlss5Dir?: string | null };
 export type ModFile = { name: string; enabled: boolean; bytes: number; kind: string; loadedByLayer: boolean };
 export type ModsView = { supported: boolean; playerFolders: boolean; installName: string; installDir: string; installFiles: ModFile[]; playerDir: string; playerFiles: ModFile[]; mode: string; alsoLoaded: string[]; notes: string[]; vise: string };
 export type Player = {
@@ -37,7 +37,7 @@ export type Player = {
 export type Dlss5File = { name: string; path: string; present: boolean; required: boolean; about: string };
 export type Dlss5Status = { folder: string; exists: boolean; ready: boolean; files: Dlss5File[]; missing: string[]; model: string; modelLabel: string };
 /** onForPlayer: the dlss5 launch option in effect for the player ("on", "off", or "" = off). */
-export type Dlss5View = { supported: boolean; installName: string; exeDir: string; dlssDir: string; status: Dlss5Status; onForPlayer: string; installChoice: string; gpuTier: string };
+export type Dlss5View = { supported: boolean; installName: string; exeDir: string; dlssDir: string; status: Dlss5Status; onForPlayer: string; installChoice: string; gpuTier: string; ownDir?: string | null };
 export type PlayerCard = { player: Player; percent: number | null; mission: string | null; chapter: string | null; saves: number; dataDir: string; sync: SyncStatus | null };
 export type SlotSum = { name: string; hash: string; title: string | null; percent: number | null; saved: string | null };
 export type Side = { id: string; machine: string; thisPc: boolean; created: string; slots: SlotSum[]; furthest: number | null; suggested: boolean };
@@ -68,7 +68,13 @@ export type ArchiveItem = { entry: { id: string; dir: string; info: SaveInfo }; 
 export type Slot = { name: string; slot: number; containerDir: string; version: number; info: { title: string; percent: number | null; saved: string | null } | null; hash: string };
 export type ArchiveView = { player: Player; items: ArchiveItem[]; slots: Slot[]; backups: [string, number, boolean][]; chapters: string[]; unmatched: string[]; libraryDir: string; backupsDir: string; savesDir: string };
 
+export type Script = { file: string; about: string; usage: string | null; takesFolder: boolean };
+export type ScriptPlan = { file: string; script: string; program: string; command: string; dir: string };
+
 export const api = {
+  listScripts: () => invoke<{ dir: string; scripts: Script[] }>("list_scripts"),
+  scriptPlan: (file: string, args: string[]) => invoke<ScriptPlan>("script_plan", { file, args }),
+  runScript: (file: string, args: string[]) => invoke<string>("run_script", { file, args }),
   state: () => invoke<AppView>("get_state"),
   savePaths: (a: { gameDir: string; gameExeName: string; playersRoot: string; backupKeep: number; saveManagerDir: string; theme: string }) => invoke<void>("save_paths", a),
   saveInstall: (install: Install, makeDefault: boolean) => invoke<Install>("save_install", { install, makeDefault }),
