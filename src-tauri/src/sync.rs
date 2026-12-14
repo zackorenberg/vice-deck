@@ -9,7 +9,12 @@
 //! players\<sync-id>\lock.json                       a PC is playing this player
 //! players\<sync-id>\snapshots\<id>\saves.zip
 //! players\<sync-id>\snapshots\<id>\manifest.json    written last
+//! players\<sync-id>\library\<entry>\                 the player's whole save library
 //! ```
+//!
+//! The library is shared as a union: each PC adds the entries (by save hash) the other side
+//! hasn't got, at the same points as the live saves and under the same lock; nothing in it is
+//! ever changed or removed. An entry still arriving through the cloud folder waits.
 //!
 //! Snapshots are written once and never changed. Each names its parent(s); a PC remembers its
 //! base (the snapshot its saves came from) in `players\<id>\sync.json`. Tips are snapshots no
@@ -813,6 +818,39 @@ fn bring_in(
     }
 }
 
+fn library_dir(ctx: &Ctx, sync_id: &str) -> PathBuf {
+    ctx.player_dir(sync_id).join("library")
+}
+
+/// The player's whole save library both ways (only in, when `send` is false): returns how
+/// many entries came in and went out.
+fn sync_library(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, send: bool) -> Result<(usize, usize)> {
+    let remote = library_dir(ctx, sync_id);
+    fs::create_dir_all(&remote)?;
+    let got = saves::mirror_where(&remote, &pp.library(), saves::entry_complete)?;
+    let sent = if send {
+        saves::mirror(&pp.library(), &remote)?
+    } else {
+        0
+    };
+    if got + sent > 0 {
+        ctx.log(&format!("{sync_id}: library: {got} in, {sent} out"));
+    }
+    Ok((got, sent))
+}
+
+/// The library exchange as a note; a failure is told, never fatal.
+fn library_note(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, send: bool) -> Option<String> {
+    match sync_library(ctx, pp, sync_id, send) {
+        Ok((0, 0)) => None,
+        Ok((got, sent)) => Some(tr!("sync.library_exchanged", got = got, sent = sent)),
+        Err(e) => {
+            ctx.log(&format!("{sync_id}: library FAILED: {e:#}"));
+            Some(tr!("sync.library_failed", e = format!("{:#}", e)))
+        }
+    }
+}
+
 /// Push the local saves if they changed since the base; returns the new snapshot id.
 fn push_if_changed(
     ctx: &Ctx,
@@ -969,6 +1007,7 @@ pub fn prepare(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, keep: &Keep) -> Resul
         if let Some(n) = bring_in(ctx, pp, sync_id, &scan, &mut local, &plan, keep)? {
             notes.push(n);
         }
+        notes.extend(library_note(ctx, pp, sync_id, true));
         Ok(Ok(()))
     })();
     match result {
@@ -1031,13 +1070,18 @@ pub fn after_session(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, summary: &str) 
         .and_then(|_| upload_pending(ctx, pp, sync_id, &mut local));
     match sent {
         Ok(()) => {
+            let lib = library_note(ctx, pp, sync_id, true);
             release_lock(ctx, sync_id);
             prune(ctx, sync_id, &local);
             ctx.log(&format!("{sync_id}: session ended, lock released"));
-            match made {
-                Some(_) if unchanged => "Sync: session recorded, no save changes.".into(),
-                Some(_) => "Sync: saves sent.".into(),
-                None => "Sync: no save changes to send.".into(),
+            let said = match made {
+                Some(_) if unchanged => tr!("sync.session_recorded_no_changes"),
+                Some(_) => tr!("sync.saves_sent_after_session"),
+                None => tr!("sync.no_save_changes_to_send"),
+            };
+            match lib {
+                Some(l) => format!("{said} {l}"),
+                None => said.to_string(),
             }
         }
         Err(e) => {
@@ -1087,6 +1131,8 @@ pub fn sync_now(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, keep: &Keep) -> Resu
             }
         }
     }
+    // Into the library always; out of it only while no other PC is playing this player.
+    said.extend(library_note(ctx, pp, sync_id, other.is_none()));
     if own_lock(ctx, sync_id) {
         release_lock(ctx, sync_id);
         said.push(tr!("sync.cleared_this_pc_s_leftover_lock").to_string());
@@ -1215,6 +1261,7 @@ pub fn share(ctx: &Ctx, pp: &PlayerPaths, name: &str) -> Result<String> {
         tr!("sync.shared_from_this_pc"),
     )?;
     upload_pending(ctx, pp, &sync_id, &mut local)?;
+    sync_library(ctx, pp, &sync_id, true)?;
     ctx.log(&format!("{sync_id}: shared by {}", ctx.machine.name));
     Ok(sync_id)
 }
@@ -1233,6 +1280,8 @@ pub fn join(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str) -> Result<()> {
             ..Default::default()
         },
     )?;
+    // The shared library comes in now; this PC's own goes out with its first session.
+    sync_library(ctx, pp, sync_id, false)?;
     ctx.log(&format!("{sync_id}: joined on {}", ctx.machine.name));
     Ok(())
 }
@@ -1388,7 +1437,7 @@ mod tests {
         check_prepared(&p.ctx, &p.pp, sync_id).unwrap();
         make_slot(&p.pp.saves(), slot, v, title, pct);
         let s = after_session(&p.ctx, &p.pp, sync_id, "test");
-        assert_eq!(s, "Sync: saves sent.");
+        assert!(s.starts_with("Sync: saves sent."), "{s}");
     }
 
     fn titles(p: &Pc) -> Vec<String> {
@@ -1397,6 +1446,83 @@ mod tests {
             .into_iter()
             .map(|s| format!("{} {}", s.name, s.title.unwrap_or_default()))
             .collect()
+    }
+
+    fn library_titles(p: &Pc) -> Vec<String> {
+        let mut v: Vec<String> = saves::library_entries(&p.pp.library())
+            .into_iter()
+            .map(|e| e.info.title.unwrap_or_default())
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn every_save_in_a_players_library_reaches_every_pc() {
+        let t = tempfile::tempdir().unwrap();
+        let folder = t.path().join("Dropbox");
+        fs::create_dir_all(&folder).unwrap();
+        let main = pc(t.path(), &folder, "Main");
+        let lap = pc(t.path(), &folder, "Laptop");
+
+        // Main's library holds two saves, one no longer in any slot.
+        make_slot(&main.pp.saves(), "SARC0001", 1, "Gear Up", 4.0);
+        saves::archive(&main.pp.saves(), &main.pp.library(), None).unwrap();
+        make_slot(&main.pp.saves(), "SARC0001", 2, "Old Friends", 6.0);
+        saves::archive(&main.pp.saves(), &main.pp.library(), None).unwrap();
+        let id = share(&main.ctx, &main.pp, "Zac").unwrap();
+        assert_eq!(
+            saves::library_entries(&library_dir(&main.ctx, &id)).len(),
+            2
+        );
+
+        // Joining brings the whole library, not only what is in the slots.
+        join(&lap.ctx, &lap.pp, &id).unwrap();
+        assert_eq!(library_titles(&lap), ["Gear Up", "Old Friends"]);
+
+        // A session on the laptop: its new save is archived, then goes out under the lock.
+        let r = prepare(&lap.ctx, &lap.pp, &id, &K).unwrap();
+        assert!(r.ready);
+        make_slot(&lap.pp.saves(), "SARC0002", 1, "Night Shift", 9.0);
+        saves::archive(&lap.pp.saves(), &lap.pp.library(), None).unwrap();
+        let said = after_session(&lap.ctx, &lap.pp, &id, "test");
+        assert!(said.contains("Library: 0 saves in, 1 out."), "{said}");
+        assert_eq!(
+            saves::library_entries(&library_dir(&main.ctx, &id)).len(),
+            3
+        );
+
+        // An entry still arriving (a blob missing) and a half copy wait; the rest comes in.
+        let remote = library_dir(&main.ctx, &id);
+        let src = saves::library_entries(&remote)
+            .into_iter()
+            .find(|e| e.info.title.as_deref() == Some("Night Shift"))
+            .unwrap();
+        let arriving = remote.join("20991231-000000_SARC0009_aaaaaaaaaa");
+        crate::util::copy_tree(Path::new(&src.dir), &arriving).unwrap();
+        let mut info: serde_json::Value = read_json(&arriving.join("info.json")).unwrap();
+        info["hash"] = "aa".repeat(32).into();
+        info["title"] = "Arriving".into();
+        write_json(&arriving.join("info.json"), &info, false).unwrap();
+        crate::util::copy_tree(Path::new(&src.dir), &remote.join(".x.copying")).unwrap();
+        // (Night Shift also comes in with the laptop's live saves, archived first.)
+        sync_now(&main.ctx, &main.pp, &id, &K).unwrap();
+        assert_eq!(
+            library_titles(&main),
+            ["Gear Up", "Night Shift", "Old Friends"]
+        );
+
+        // While another PC plays, nothing goes out, but saves still come in.
+        let r = prepare(&lap.ctx, &lap.pp, &id, &K).unwrap();
+        assert!(r.ready);
+        make_slot(&main.pp.saves(), "SARC0003", 1, "Side Job", 10.0);
+        saves::archive(&main.pp.saves(), &main.pp.library(), None).unwrap();
+        let _ = sync_now(&main.ctx, &main.pp, &id, &K);
+        assert!(
+            !saves::library_entries(&remote)
+                .iter()
+                .any(|e| e.info.title.as_deref() == Some("Side Job"))
+        );
     }
 
     #[test]

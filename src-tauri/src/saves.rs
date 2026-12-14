@@ -332,7 +332,9 @@ pub fn library_entries(library: &Path) -> Vec<Entry> {
         for e in rd.flatten() {
             let p = e.path();
             let j = p.join("info.json");
-            if !p.is_dir() || !j.exists() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            // `.x.copying` and `x.partial` are entries still being written.
+            if !p.is_dir() || !j.exists() || name.starts_with('.') || name.ends_with(".partial") {
                 continue;
             }
             // info.json has no version key; read_json only checks one when present.
@@ -353,6 +355,21 @@ pub fn library_entries(library: &Path) -> Vec<Entry> {
 /// Copy every entry of `library` whose save isn't in `dest` yet (by hash) into `dest`, under the
 /// same folder name, so the save manager (saves.ps1) lists it. Nothing in `dest` is changed.
 pub fn mirror(library: &Path, dest: &Path) -> Result<usize> {
+    mirror_where(library, dest, |_| true)
+}
+
+/// Every file an entry lists is there and its data matches its hash: a copy from another PC
+/// through a cloud folder can show up a file at a time.
+pub fn entry_complete(e: &Entry) -> bool {
+    let dir = Path::new(&e.dir);
+    let blobs = e.info.blobs.as_array().map_or(1, |a| a.len().max(1));
+    dir.join("manifest").is_file()
+        && (0..blobs).all(|i| dir.join(i.to_string()).is_file())
+        && sha256_file(&dir.join("0")).is_ok_and(|h| h.eq_ignore_ascii_case(&e.info.hash))
+}
+
+/// `mirror`, taking only the entries `take` accepts.
+pub fn mirror_where(library: &Path, dest: &Path, take: impl Fn(&Entry) -> bool) -> Result<usize> {
     fs::create_dir_all(dest)?;
     let known: std::collections::HashSet<String> = library_entries(dest)
         .into_iter()
@@ -361,7 +378,7 @@ pub fn mirror(library: &Path, dest: &Path) -> Result<usize> {
     let mut n = 0;
     for e in library_entries(library) {
         let to = dest.join(&e.id);
-        if known.contains(&e.info.hash.to_lowercase()) || to.exists() {
+        if known.contains(&e.info.hash.to_lowercase()) || to.exists() || !take(&e) {
             continue;
         }
         let tmp = dest.join(format!(".{}.copying", e.id));
