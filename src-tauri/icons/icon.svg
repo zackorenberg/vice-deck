@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Vice Deck app icon: an original design (sunset, palms, "VD" monogram). -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffb347"/>
+      <stop offset="0.38" stop-color="#ff5e7e"/>
+      <stop offset="0.72" stop-color="#b0359f"/>
+      <stop offset="1" stop-color="#4a1a8c"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff2a8"/>
+      <stop offset="1" stop-color="#ff7a59"/>
+    </linearGradient>
+    <clipPath id="tile"><rect x="32" y="32" width="960" height="960" rx="200"/></clipPath>
+    <clipPath id="sunCut">
+      <rect x="0" y="0" width="1024" height="560"/>
+      <rect x="0" y="575" width="1024" height="22"/>
+      <rect x="0" y="615" width="1024" height="16"/>
+      <rect x="0" y="650" width="1024" height="10"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#sky)"/>
+    <circle cx="512" cy="560" r="300" fill="url(#sun)" clip-path="url(#sunCut)" opacity="0.95"/>
+    <!-- sea -->
+    <rect x="0" y="690" width="1024" height="334" fill="#2a0f55"/>
+    <path d="M120 760 H420 M600 760 H900 M200 820 H520 M640 820 H860 M300 880 H700" stroke="#ff6fa3" stroke-width="10" stroke-linecap="round" opacity="0.55"/>
+    <!-- palms -->
+    <g fill="none" stroke="#1d0838" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M95 1024 C105 860 140 640 170 330" stroke-width="34"/>
+      <path d="M170 330 C120 290 50 300 0 370" stroke-width="30"/>
+      <path d="M170 330 C130 250 60 230 5 250" stroke-width="30"/>
+      <path d="M170 330 C180 250 220 215 275 210" stroke-width="30"/>
+      <path d="M170 330 C230 290 290 300 330 360" stroke-width="30"/>
+      <path d="M170 330 C150 270 140 220 160 180" stroke-width="26"/>
+      <path d="M170 330 C200 340 240 380 250 440" stroke-width="26"/>
+      <path d="M170 330 C130 340 90 380 75 440" stroke-width="26"/>
+    </g>
+    <g fill="none" stroke="#1d0838" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M940 1024 C930 860 890 640 860 400" stroke-width="34"/>
+      <path d="M860 400 C910 360 980 370 1030 440" stroke-width="30"/>
+      <path d="M860 400 C900 320 970 300 1025 320" stroke-width="30"/>
+      <path d="M860 400 C850 320 810 285 755 280" stroke-width="30"/>
+      <path d="M860 400 C800 360 740 370 700 430" stroke-width="30"/>
+      <path d="M860 400 C880 340 890 290 870 250" stroke-width="26"/>
+      <path d="M860 400 C830 410 790 450 780 510" stroke-width="26"/>
+      <path d="M860 400 C900 410 940 450 955 510" stroke-width="26"/>
+    </g>
+    <!-- VD monogram: dark outline under a white stroke -->
+    <g transform="translate(512 585) scale(0.7) translate(-552 -510)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <g stroke="#1d0838" stroke-width="160">
+        <path d="M262 330 L392 690 L522 330"/>
+        <path d="M612 330 V690 H662 A180 180 0 0 0 662 330 Z"/>
+      </g>
+      <g stroke="#ffffff" stroke-width="100">
+        <path d="M262 330 L392 690 L522 330"/>
+        <path d="M612 330 V690 H662 A180 180 0 0 0 662 330 Z"/>
+      </g>
+    </g>
+  </g>
+</svg>
