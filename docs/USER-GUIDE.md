@@ -215,12 +215,15 @@ Built-in presets:
 
 ### DLSS 5, ReShade and launch options in a profile
 
-Above its keys, a profile has two more fields:
+Above its keys, a profile has these fields:
 
 - **DLSS 5 / ReShade**: Off (the default), On with the install's ReShade setup, or On with a
   ReShade profile (next section). A player's own choice on the Play panel wins; with neither,
   DLSS 5 is off. The install's DLSS 5 launch option is no longer used.
-- **Launch options**: resolution, DLSS preset and the rest, folded underneath.
+- **Console**: Series X or Series S for every player on this profile (handy on a PC that needs
+  Series S). A player's own console wins; with neither, the install's is used.
+- **Launch options**: resolution, DLSS preset and the rest, folded underneath, laid out as on
+  the Play panel.
 
 At Play the order is: the layer's default, then the install, then the player's profile, then
 the player's own choices. So one profile can be "Steady 30" with DLSS 5 off and another

@@ -292,7 +292,7 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.12.6");
+  await expect(page.locator("#version")).toHaveText("v0.12.7");
   await nav(page, "Installs");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");
@@ -494,5 +494,9 @@ test("ReShade profiles: made, linked to a settings profile, shaders added, folde
   await first.selectOption({ index: 1 });
   await expect(page.locator("#pl-more")).toHaveAttribute("open", "");
   await expect(page.locator("#pl-more select").first()).toBeVisible();
+  // A profile's console: Series S here, and the Play panel shows it under the player's own choice.
+  await page.locator("#pl-console").selectOption("series-s");
+  expect(JSON.stringify((await calls(page, "save_profile")).at(-1)!.args)).toContain('"console":"series-s"');
+  await expect(page.locator("#profile-links")).toHaveClass(/quick-host/);
   await expect(page.locator("h3").filter({ hasText: "Profile: High 2" })).toBeVisible();
 });

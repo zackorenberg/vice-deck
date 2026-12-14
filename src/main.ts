@@ -265,7 +265,7 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
     quick("Install", sel("q-install", p.install, [["", `Default (${defInst?.name ?? "none"})`], ...S.config.installs.map((i) => [i.id, i.name] as [string, string])], (v) => save({ install: v }))),
     quick("Profile", sel("q-profile", p.profile, [["", `Default (${S.profiles.find((x) => x.id === S.config.defaultProfile)?.name ?? "none"})`], ...S.profiles.map((x) => [x.id, x.name] as [string, string])], (v) => save({ profile: v })),
       [brings, `${overrides} setting override${overrides === 1 ? "" : "s"}`].filter(Boolean).join(" · ")),
-    quick("Console", sel("q-console", p.console, [["", `The install's (${consoleName[inst?.console ?? ""] ?? "layer default"})`], ["series-x", "Series X"], ["series-s", "Series S"]], (v) => save({ console: v }))),
+    quick("Console", sel("q-console", p.console, [["", prof?.options?.console ? `Profile's (${consoleName[prof.options.console] ?? prof.options.console})` : `The install's (${consoleName[inst?.console ?? ""] ?? "layer default"})`], ["series-x", "Series X"], ["series-s", "Series S"]], (v) => save({ console: v }))),
   ];
   if (kind?.mods) {
     items.push(quick("Mods", h("span", { class: "qrow" },
@@ -1233,7 +1233,9 @@ function profileLinks(profile: Profile, inst: Install | undefined): HTMLElement 
   const sel = (id: string, value: string, choices: [string, string][], onchange: (v: string) => unknown, title = "") =>
     h("select", { id, title, onchange: (e: Event) => onchange((e.target as HTMLSelectElement).value) }, ...choices.map(([v, l]) => h("option", { value: v, selected: v === value }, l)));
   const others = opts.filter((o) => o.key !== "dlss5");
-  return h("div", { class: "panel", id: "profile-links" },
+  const consoleName: Record<string, string> = { "series-x": "Series X", "series-s": "Series S" };
+  const setCount = others.filter((o) => profile.options?.[o.key]).length;
+  return h("div", { class: "panel quick-host", id: "profile-links" },
     profile.about ? h("p", { class: "muted small", style: "margin-top:0" }, profile.about) : null,
     h("div", { class: "quick" },
       h("label", { class: "q" }, h("span", { class: "ql" }, "DLSS 5 / ReShade"),
@@ -1242,9 +1244,12 @@ function profileLinks(profile: Profile, inst: Install | undefined): HTMLElement 
           delete o.dlss5;
           return run(() => save({ reshade: v, options: o }));
         }),
-        h("span", { class: "muted small" }, "a player's own choice wins; the install's DLSS 5 setting isn't used"))),
+        h("span", { class: "muted small" }, "a player's own choice wins; the install's DLSS 5 setting isn't used")),
+      h("label", { class: "q" }, h("span", { class: "ql" }, "Console"),
+        sel("pl-console", profile.options?.console ?? "", [["", `Not set (the install's: ${consoleName[inst?.console ?? ""] ?? "layer default"})`], ["series-x", "Series X"], ["series-s", "Series S"]], (v) => setOpt("console", v)),
+        h("span", { class: "muted small" }, "a player's own console wins"))),
     others.length ? fold("profile-launch-options", { class: "more-opts", id: "pl-more" },
-      `Launch options${Object.keys(profile.options ?? {}).filter((k) => k !== "dlss5").length ? " (some set)" : ""}`,
+      `Launch options${setCount ? ` (${setCount} set)` : ""}`,
       h("div", { class: "quick" }, ...others.map((o) => h("label", { class: "q" }, h("span", { class: "ql" }, o.label),
         sel(`pl-opt-${o.key}`, profile.options?.[o.key] ?? "", [["", "Not set (the install's)"], ...o.choices.map((c) => [c.value, c.label] as [string, string])], (v) => setOpt(o.key, v), o.about))))) : null,
     h("p", { class: "muted small", style: "margin-bottom:0" }, "Order at Play: the layer's default, then the install, then this profile, then the player's own choices."));

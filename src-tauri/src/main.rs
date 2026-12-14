@@ -1190,6 +1190,12 @@ fn launch_parts(
             inst.options.insert(run::RESHADE_KEY.into(), p.reshade);
         }
     }
+    // A profile's console sits between the install's and the player's own.
+    if let Some(c) = inst.options.remove(model::CONSOLE_KEY) {
+        if !c.is_empty() {
+            inst.console = c;
+        }
+    }
     let Some(kind) = st.kinds.lock().unwrap().kinds.get(&inst.kind).cloned() else {
         bail!("Unknown kind {}", inst.kind)
     };

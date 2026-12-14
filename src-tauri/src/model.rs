@@ -223,6 +223,10 @@ pub fn list_profiles(root: &Root) -> Vec<Profile> {
     v
 }
 
+/// The profile option that picks the console ("series-x" or "series-s"); the player's own
+/// console wins over it, and it wins over the install's.
+pub const CONSOLE_KEY: &str = "console";
+
 pub fn save_profile(root: &Root, p: &mut Profile) -> Result<()> {
     if p.name.trim().is_empty() {
         bail!("A profile needs a name");

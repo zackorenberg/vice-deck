@@ -104,12 +104,12 @@ table.files td, table.mods td { vertical-align: top; }
 h4 { margin: 12px 0 4px; }
 
 /* Play panel: the choices before a run */
-.panel.play .quick { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 14px; margin: 12px 0 6px; }
-.panel.play .q { display: flex; flex-direction: column; gap: 4px; }
-.panel.play .ql { font-size: 12px; opacity: .75; }
-.panel.play .qrow { display: flex; gap: 6px; align-items: center; }
-.panel.play .qrow select { flex: 1; min-width: 0; }
-.panel.play .q .bad { font-size: 12px; }
+.panel.play .quick, .quick-host .quick { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 14px; margin: 12px 0 6px; }
+.panel.play .q, .quick-host .q { display: flex; flex-direction: column; gap: 4px; }
+.panel.play .ql, .quick-host .ql { font-size: 12px; opacity: .75; }
+.panel.play .qrow, .quick-host .qrow { display: flex; gap: 6px; align-items: center; }
+.panel.play .qrow select, .quick-host .qrow select { flex: 1; min-width: 0; }
+.panel.play .q .bad, .quick-host .q .bad { font-size: 12px; }
 details.more-opts { margin: 6px 0; }
 details.more-opts summary { cursor: pointer; opacity: .85; }
 .b.small { padding: 3px 8px; font-size: 12px; }
@@ -118,4 +118,4 @@ details.more-opts summary { cursor: pointer; opacity: .85; }
 .getting-started .step .n { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(127,127,127,.25); font-size: 12px; }
 .getting-started .step.done { opacity: .6; }
 .getting-started .step.done .n { background: rgba(80,180,120,.35); }
-.panel.play .qcol { display: flex; flex-direction: column; gap: 2px; }
+.panel.play .qcol, .quick-host .qcol { display: flex; flex-direction: column; gap: 2px; }
