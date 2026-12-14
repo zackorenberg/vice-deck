@@ -147,20 +147,22 @@ impl Chapters {
                         (Some(b), Some(a)) => {
                             let (lo, hi) = (b.1.min(a.1), b.1.max(a.1));
                             (
-                                format!(
-                                    "≈ {} to {}",
-                                    num(lo),
-                                    num(hi).trim_start_matches("Chapter ")
+                                tr!(
+                                    "chapters.to",
+                                    a0 = num(lo),
+                                    a1 = num(hi).trim_start_matches("Chapter ")
                                 ),
                                 lo * 10 + 5,
                             )
                         }
                         (Some(b), None) if b.1 < last => {
-                            (format!("≈ {} or later", num(b.1)), b.1 * 10 + 5)
+                            (tr!("chapters.or_later", a0 = num(b.1)), b.1 * 10 + 5)
                         }
                         (Some(b), None) => one(b.1),
                         (None, Some(a)) if a.1 == 0 => one(0),
-                        (None, Some(a)) => (format!("≈ {} or earlier", num(a.1)), a.1 * 10 - 5),
+                        (None, Some(a)) => {
+                            (tr!("chapters.or_earlier", a0 = num(a.1)), a.1 * 10 - 5)
+                        }
                         (None, None) => unreachable!("known isn't empty"),
                     };
                     return Placement {
@@ -239,7 +241,7 @@ fn rule_hits(t: &TitleRule, mission: &str, m: &str) -> bool {
 
 fn unknown() -> Placement {
     Placement {
-        group: "Unknown".into(),
+        group: tr!("chapters.unknown").to_string(),
         order: u32::MAX,
         matched: false,
     }

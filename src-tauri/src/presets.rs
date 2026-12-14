@@ -27,8 +27,8 @@ pub fn all() -> Vec<Preset> {
     vec![
         Preset {
             id: "dlss5",
-            name: "DLSS 5",
-            about: "DLSS 5 on, DLSS Quality with Ray Reconstruction, frame generation off (DLSS 5 needs the frame time). Needs DLSS 5 set up for the install.",
+            name: tr!("presets.dlss_5"),
+            about: tr!("presets.dlss_5_on_dlss_quality_with"),
             values: map(&[
                 ("upscaler", "dlss"),
                 ("upscaler_mode", "quality"),
@@ -40,8 +40,8 @@ pub fn all() -> Vec<Preset> {
         },
         Preset {
             id: "rtx",
-            name: "RTX: DLSS Quality + frame generation 2x",
-            about: "VODKA's RTX preset: DLSS Quality, DLSS frame generation 2x, Reflex on. RTX 40/50 cards (or VODKA's MFG-Unlocker).",
+            name: tr!("presets.rtx_dlss_quality_frame_generation_2x"),
+            about: tr!("presets.vodka_s_rtx_preset_dlss_quality"),
             values: map(&[
                 ("upscaler", "dlss"),
                 ("upscaler_mode", "quality"),
@@ -53,8 +53,8 @@ pub fn all() -> Vec<Preset> {
         },
         Preset {
             id: "fsr",
-            name: "FSR Quality + FSR frame generation 2x",
-            about: "VODKA's setup for cards without DLSS frame generation: FSR Quality and FSR's 2x frame generation, on any card.",
+            name: tr!("presets.fsr_quality_fsr_frame_generation_2x"),
+            about: tr!("presets.vodka_s_setup_for_cards_without"),
             values: map(&[
                 ("upscaler", "fsr"),
                 ("upscaler_mode", "quality"),
@@ -65,8 +65,8 @@ pub fn all() -> Vec<Preset> {
         },
         Preset {
             id: "steady30",
-            name: "Steady 30",
-            about: "A 30 fps cap with DLSS Balanced and Reflex, frame generation off: even frame pacing on a card that can't hold 60.",
+            name: tr!("presets.steady_30"),
+            about: tr!("presets.a_30_fps_cap_with_dlss"),
             values: map(&[
                 ("frame_rate", "30"),
                 ("upscaler", "dlss"),
@@ -78,8 +78,8 @@ pub fn all() -> Vec<Preset> {
         },
         Preset {
             id: "cpu-light",
-            name: "Light on the CPU",
-            about: "Fewer people and cars and a shorter draw distance (70-75%), for a CPU-bound game in the city.",
+            name: tr!("presets.light_on_the_cpu"),
+            about: tr!("presets.fewer_people_and_cars_and_a"),
             values: map(&[
                 ("draw_scale", "70%"),
                 ("crowd_density", "75%"),

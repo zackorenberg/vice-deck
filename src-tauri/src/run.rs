@@ -202,23 +202,20 @@ pub fn install_warnings(root: &Root, inst: &Install) -> Vec<String> {
         .iter()
         .any(|l| l.replace(' ', "").eq_ignore_ascii_case("LARP_NO_MODS=1"))
     {
-        v.push("Extra environment has LARP_NO_MODS=1: no native mods load (ReShade and DLSS 5 included), whatever a player's Mods choice says.".into());
+        v.push(tr!("run.extra_environment_has_larp_no_mods").to_string());
     }
     if !inst.dlss_path.trim().is_empty() {
         let d = root.resolve(&inst.dlss_path);
         if d.join("nvngx_dlss.dll").is_file() && !d.join("nvngx_dlssd.dll").is_file() {
-            v.push(format!(
-                "{} has nvngx_dlss.dll but no nvngx_dlssd.dll: Ray Reconstruction then uses whatever copy the NVIDIA driver downloaded (C:\\ProgramData\\NVIDIA\\NGX), which may be another version. Put nvngx_dlssd.dll from the same DLSS release beside it.",
-                d.display()
-            ));
+            v.push(tr!("run.has_nvngx_dlss_dll_but_no", a0 = d.display()));
         }
     }
     let exe = root.resolve(&inst.exe);
     if !inst.cache_dir.trim().is_empty() && !is_source_build(&exe) {
         if let Some(r) = under_larp_root(&root.resolve(&inst.cache_dir)) {
-            v.push(format!(
-                "Cache folder is inside {} (holds .larp-root). Fine for a release or portable layer; a source build would refuse it.",
-                r.display()
+            v.push(tr!(
+                "run.cache_folder_is_inside_holds_larp",
+                a0 = r.display()
             ));
         }
     }
@@ -229,37 +226,37 @@ pub fn install_warnings(root: &Root, inst: &Install) -> Vec<String> {
 pub fn validate_install(root: &Root, kinds: &Kinds, inst: &Install) -> Vec<String> {
     let mut v = vec![];
     if inst.name.trim().is_empty() {
-        v.push("Name is empty.".into());
+        v.push(tr!("run.name_is_empty").to_string());
     }
     if !kinds.kinds.contains_key(&inst.kind) {
-        v.push(format!("Kind '{}' is not in layer_kinds.json.", inst.kind));
+        v.push(tr!("run.kind_is_not_in_layer_kinds", kind = inst.kind));
     }
     let exe = root.resolve(&inst.exe);
     if !exe.is_file() {
-        v.push(format!("Executable not found: {}", exe.display()));
+        v.push(tr!("run.executable_not_found", a0 = exe.display()));
     }
     if inst.cache_dir.trim().is_empty() {
-        v.push("Cache folder is empty.".into());
+        v.push(tr!("run.cache_folder_is_empty").to_string());
     } else {
         let c = root.resolve(&inst.cache_dir);
         if let Some(r) = under_larp_root(&c) {
             // Only a source build refuses it; release and portable layers are fine with it.
             if is_source_build(&exe) {
-                v.push(format!(
-                    "Cache folder is inside {} (holds .larp-root); a source build refuses it.",
-                    r.display()
+                v.push(tr!(
+                    "run.cache_folder_is_inside_holds_larp_2",
+                    a0 = r.display()
                 ));
             }
         }
     }
     for (label, p) in [
-        ("Shader replace", &inst.shader_replace),
+        (tr!("run.shader_replace"), &inst.shader_replace),
         ("DLSS", &inst.dlss_path),
-        ("Streamline", &inst.streamline_dir),
+        (tr!("run.streamline"), &inst.streamline_dir),
         ("SDL", &inst.sdl_path),
     ] {
         if !p.trim().is_empty() && !root.resolve(p).exists() {
-            v.push(format!("{label} folder not found: {p}"));
+            v.push(tr!("run.folder_not_found", label = label, p = p));
         }
     }
     // A source build of VODKA must point at its shader-replace folder.
@@ -267,11 +264,11 @@ pub fn validate_install(root: &Root, kinds: &Kinds, inst: &Install) -> Vec<Strin
         && inst.shader_replace.trim().is_empty()
         && exe.display().to_string().contains("\\target\\")
     {
-        v.push("A VODKA source build (exe under target\\) needs Shader replace set to <repo>\\target\\shader-replace.".into());
+        v.push(tr!("run.a_vodka_source_build_exe_under").to_string());
     }
     for line in &inst.extra_env {
         if !line.trim().is_empty() && !line.contains('=') {
-            v.push(format!("Extra environment line without '=': {line}"));
+            v.push(tr!("run.extra_environment_line_without", line = line));
         }
     }
     v
@@ -366,10 +363,7 @@ fn dlss5_for_run(
         return Ok(vec![]);
     }
     if let Some(var) = mods_off_in_extra_env(inst, kind) {
-        anyhow::bail!(
-            "DLSS 5 is on, but {}'s extra environment sets {var}=1, which stops every native mod, ReShade included. Take that line out under Installs, or turn DLSS 5 off.",
-            inst.name
-        );
+        anyhow::bail!(tr!("run.dlss_5_is_on_but_s", name = inst.name, var = var));
     }
     match crate::dlss5::park_stray_ini(exe, &root.root) {
         Ok(m) if !m.is_empty() => crate::log(
@@ -447,20 +441,23 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
     {
         let run = state.run.lock().unwrap();
         if let Some(r) = run.as_ref() {
-            bail!(
-                "{} is already running ({:?}). Stop it first.",
-                r.install_name,
-                r.mode
-            );
+            bail!(tr!(
+                "run.is_already_running_stop_it_first",
+                install_name = r.install_name,
+                mode = format!("{:?}", r.mode)
+            ));
         }
     }
     if state.busy.try_lock().is_err() {
-        bail!("A save operation is in progress.");
+        bail!(tr!("run.a_save_operation_is_in_progress"));
     }
     let names = state.kinds.lock().unwrap().process_names();
     let running = crate::procs::running_layers(&names);
     if !running.is_empty() {
-        bail!("{} is running. Close it first.", running.join(", "));
+        bail!(tr!(
+            "run.is_running_close_it_first",
+            running = running.join(", ")
+        ));
     }
     let problems = validate_install(&root, &state.kinds.lock().unwrap(), &l.install);
     if !problems.is_empty() {
@@ -468,16 +465,16 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
     }
     let game_exe = root.resolve(&cfg.game_dir).join(&cfg.game_exe_name);
     if matches!(l.mode, Mode::Play | Mode::Preload) && !game_exe.is_file() {
-        bail!("Game executable not found: {}", game_exe.display());
+        bail!(tr!(
+            "run.game_executable_not_found",
+            a0 = game_exe.display()
+        ));
     }
     let players_root = cfg.players_root(&root);
     let pp = PlayerPaths::new(&players_root, &l.player.id);
     pp.ensure()?;
     if let Some(r) = under_larp_root(&pp.data()) {
-        bail!(
-            "The player's data folder is inside {} (holds .larp-root); the layer refuses it.",
-            r.display()
-        );
+        bail!(tr!("run.the_player_s_data_folder_is", a0 = r.display()));
     }
     let mut resolution_in_ini = false;
     if l.mode == Mode::Play || l.mode == Mode::Preload {
@@ -600,7 +597,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
     let want_fps = cfg.show_fps && matches!(l.mode, Mode::Play | Mode::Preload);
     let mut child = cmd
         .spawn()
-        .with_context(|| format!("starting {}", exe.display()))?;
+        .with_context(|| tr!("io.starting", path = exe.display()))?;
     let info = RunInfo {
         pid: child.id(),
         mode: l.mode,
@@ -648,10 +645,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             let elapsed = started.elapsed().as_secs();
             show_window(&app, true);
             let _ = app.emit("run-idle", false);
-            let _ = app.emit(
-                "run-line",
-                "[launcher] The game has exited. Reading the session log…".to_string(),
-            );
+            let _ = app.emit("run-line", tr!("run.launcher_the_game_has_exited_reading"));
             let (tail_text, scan) = read_log(&log_path, want_fps);
             *state.run.lock().unwrap() = None;
             let ended = finish(
@@ -773,19 +767,15 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
                         stop_sent = true;
                         let _ = app.emit(
                             "run-line",
-                            format!(
-                                "[launcher] completion line seen {settle} s ago: closing the layer"
-                            ),
+                            tr!("run.launcher_completion_line_seen_s_ago", settle = settle),
                         );
                         close_gracefully(pid);
                         let a = app.clone();
                         std::thread::spawn(move || {
                             std::thread::sleep(Duration::from_secs(45));
                             if is_alive(pid) {
-                                let _ = a.emit(
-                                    "run-line",
-                                    "[launcher] still running after 45 s: terminating".to_string(),
-                                );
+                                let _ = a
+                                    .emit("run-line", tr!("run.launcher_still_running_after_45_s"));
                                 terminate(pid);
                             }
                         });
@@ -879,11 +869,11 @@ fn finish(
         notes: scan.shaders.notes(),
     };
     if mode != Mode::Play {
-        ended.summary = format!(
-            "{:?} ended (code {}) after {} min",
-            mode,
-            code.map(|c| c.to_string()).unwrap_or("?".into()),
-            elapsed / 60
+        ended.summary = tr!(
+            "run.ended_code_after_min",
+            mode = format!("{:?}", mode),
+            a1 = code.map(|c| c.to_string()).unwrap_or("?".into()),
+            a2 = elapsed / 60
         );
         return ended;
     }
@@ -894,7 +884,7 @@ fn finish(
             ended.backup = zip.map(|z| z.display().to_string());
             ended.archived = added;
         }
-        Err(e) => ended.summary = format!("Saves step FAILED: {e:#}. "),
+        Err(e) => ended.summary = tr!("run.saves_step_failed", e = format!("{:#}", e)),
     }
     if player.sync_larp_folder && mode == Mode::Play {
         let pp = PlayerPaths::new(&players_root, &player.id);
@@ -907,9 +897,7 @@ fn finish(
                 &state.root,
                 &format!("larp's folder for {}: {r}", player.name),
             ),
-            Err(x) => {
-                ended.summary += &format!("Copying to larp's own save folder FAILED: {x:#}. ")
-            }
+            Err(x) => ended.summary += &tr!("run.larp_folder_copy_failed", x = format!("{x:#}")),
         }
     }
     ended.settings_changes =
@@ -917,7 +905,7 @@ fn finish(
     let sync_note = match (crate::sync_ctx(state), player.sync_id.is_empty()) {
         (Some(ctx), false) => {
             let pp = PlayerPaths::new(&players_root, &player.id);
-            let summary = format!("{} min on {}", elapsed / 60, inst.name);
+            let summary = tr!("run.min_on", a0 = elapsed / 60, name = inst.name);
             Some(crate::sync::after_session(
                 &ctx,
                 &pp,
@@ -927,17 +915,16 @@ fn finish(
         }
         _ => None,
     };
-    ended.summary.push_str(&format!(
-        "{} h {} min, backup {}, {} new save{} archived",
-        elapsed / 3600,
-        (elapsed % 3600) / 60,
-        if ended.backup.is_some() {
-            "made"
+    ended.summary.push_str(&tr!(
+        "run.h_min_backup_new_save_archived",
+        a0 = elapsed / 3600,
+        a1 = (elapsed % 3600) / 60,
+        a2 = if ended.backup.is_some() {
+            tr!("run.backup_made")
         } else {
-            "none (no saves yet)"
+            tr!("run.backup_none")
         },
-        ended.archived,
-        if ended.archived == 1 { "" } else { "s" }
+        archived = ended.archived
     ));
     if let Some(n) = sync_note {
         ended.summary.push_str(&format!(". {n}"));

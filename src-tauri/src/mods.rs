@@ -72,7 +72,7 @@ pub fn set_vise(exe: &Path, on: bool) -> Result<()> {
         d.join(format!("{VISE_PROXY}.disabled")),
     ];
     match (on, vise_state(exe).as_str()) {
-        (_, "") => anyhow::bail!("VISE isn't installed beside {}", exe.display()),
+        (_, "") => anyhow::bail!(tr!("mods.vise_isn_t_installed_beside", a0 = exe.display())),
         (true, "off") => {
             let from = parked.iter().find(|p| p.is_file()).unwrap();
             fs::rename(from, &live)?;
@@ -118,7 +118,7 @@ pub fn list(dir: &Path) -> Vec<ModFile> {
 
 fn checked_name(name: &str) -> Result<&str> {
     if name.is_empty() || name.contains(['/', '\\', ':']) || name == "." || name == ".." {
-        bail!("Not a file name: {name}");
+        bail!(tr!("mods.not_a_file_name", name = name));
     }
     Ok(name)
 }
@@ -132,12 +132,16 @@ pub fn set_enabled(dir: &Path, name: &str, on: bool) -> Result<()> {
         if to.is_file() {
             return Ok(());
         }
-        bail!("{name} is not in {}", dir.display());
+        bail!(tr!("mods.is_not_in", name = name, a0 = dir.display()));
     }
     if to.exists() {
-        bail!("Both {name} and {name}{OFF} exist: remove one first.");
+        bail!(tr!(
+            "mods.both_and_exist_remove_one_first",
+            name = name,
+            OFF = OFF
+        ));
     }
-    fs::rename(&from, &to).with_context(|| format!("renaming {}", from.display()))
+    fs::rename(&from, &to).with_context(|| tr!("io.renaming", path = from.display()))
 }
 
 /// Copy files into the folder. A file with the same name and other content is moved to
@@ -148,11 +152,11 @@ pub fn add(dir: &Path, files: &[PathBuf], to_delete: &Path) -> Result<Vec<String
     for src in files {
         let name = src
             .file_name()
-            .context("no file name")?
+            .context(tr!("mods.no_file_name"))?
             .to_string_lossy()
             .to_string();
         if !src.is_file() {
-            bail!("Not a file: {}", src.display());
+            bail!(tr!("mods.not_a_file", a0 = src.display()));
         }
         for existing in [dir.join(&name), dir.join(format!("{name}{OFF}"))] {
             if existing.is_file() {
@@ -165,7 +169,8 @@ pub fn add(dir: &Path, files: &[PathBuf], to_delete: &Path) -> Result<Vec<String
             }
         }
         if !dir.join(&name).is_file() {
-            fs::copy(src, dir.join(&name)).with_context(|| format!("copying {}", src.display()))?;
+            fs::copy(src, dir.join(&name))
+                .with_context(|| tr!("io.copying", path = src.display()))?;
         }
         added.push(name);
     }
@@ -176,7 +181,7 @@ pub fn add(dir: &Path, files: &[PathBuf], to_delete: &Path) -> Result<Vec<String
 fn park(file: &Path, to_delete: &Path) -> Result<PathBuf> {
     let dest_dir = to_delete.join(format!("mods-{}", crate::util::now_stamp()));
     fs::create_dir_all(&dest_dir)?;
-    let dest = dest_dir.join(file.file_name().context("no file name")?);
+    let dest = dest_dir.join(file.file_name().context(tr!("mods.no_file_name"))?);
     if fs::rename(file, &dest).is_err() {
         fs::copy(file, &dest)?;
         fs::remove_file(file)?;
@@ -192,7 +197,7 @@ pub fn remove(dir: &Path, name: &str, to_delete: &Path) -> Result<PathBuf> {
             return park(&p, to_delete);
         }
     }
-    bail!("{name} is not in {}", dir.display())
+    bail!(tr!("mods.is_not_in", name = name, a0 = dir.display()))
 }
 
 /// ReShade (and RenoDX add-ons): copy `ReShade64.dll` and any `.addon64` files into the folder.
@@ -209,15 +214,13 @@ pub fn add_reshade(
         .map(|n| n.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
     if !name.starts_with("reshade") || !name.ends_with(".dll") {
-        bail!(
-            "Pick ReShade64.dll (from the ReShade installer with add-on support, or its folder)."
-        );
+        bail!(tr!("mods.pick_reshade64_dll_from_the_reshade"));
     }
     if let Some(bad) = addons.iter().find(|a| {
         !a.extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("addon64"))
     }) {
-        bail!("Not a 64-bit ReShade add-on: {}", bad.display());
+        bail!(tr!("mods.not_a_64_bit_reshade_add", a0 = bad.display()));
     }
     let mut all = vec![reshade_dll.to_path_buf()];
     all.extend(addons.iter().cloned());

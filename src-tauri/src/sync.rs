@@ -193,12 +193,12 @@ impl Ctx {
     pub fn reachable(&self) -> Result<()> {
         let parent = self.dir.parent().unwrap_or(&self.dir);
         if !parent.is_dir() {
-            bail!("The sync folder {} can't be reached.", parent.display());
+            bail!(tr!("sync.the_sync_folder_can_t_be", a0 = parent.display()));
         }
         let f = self.dir.join("format.json");
         if !f.exists() {
             fs::create_dir_all(self.dir.join("players"))
-                .with_context(|| format!("creating {}", self.dir.display()))?;
+                .with_context(|| tr!("io.creating", path = self.dir.display()))?;
             write_json(
                 &f,
                 &serde_json::json!({"version": 1, "format": FORMAT}),
@@ -206,14 +206,12 @@ impl Ctx {
             )?;
         }
         let v: serde_json::Value = serde_json::from_str(&crate::util::read_text(&f)?)
-            .with_context(|| format!("reading {}", f.display()))?;
+            .with_context(|| tr!("io.reading", path = f.display()))?;
         if v.get("format").and_then(|x| x.as_u64()).unwrap_or(1) > FORMAT as u64 {
-            bail!(
-                "The sync folder was written by a newer launcher. Update the launcher on this PC."
-            );
+            bail!(tr!("sync.the_sync_folder_was_written_by"));
         }
         fs::read_dir(self.dir.join("players"))
-            .with_context(|| format!("reading {}", self.dir.display()))?;
+            .with_context(|| tr!("io.reading", path = self.dir.display()))?;
         Ok(())
     }
 }
@@ -292,10 +290,10 @@ fn scan(ctx: &Ctx, sync_id: &str, local: &mut Local) -> Result<Scan> {
             continue;
         };
         if m.format > FORMAT {
-            bail!(
-                "A snapshot from {} needs a newer launcher. Update the launcher on this PC.",
-                m.machine
-            );
+            bail!(tr!(
+                "sync.a_snapshot_from_needs_a_newer",
+                machine = m.machine
+            ));
         }
         let ok = known.contains(&name) || {
             let zip = p.join("saves.zip");
@@ -404,11 +402,11 @@ fn upload(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, id: &str) -> Result<()> {
         fs::copy(src.join("saves.zip"), part.join("saves.zip"))?;
         fs::copy(src.join("manifest.json"), part.join("manifest.json"))?;
         fs::rename(&part, &dest)
-            .with_context(|| format!("renaming {} in the sync folder", part.display()))?;
+            .with_context(|| tr!("sync.renaming_in_the_sync_folder", a0 = part.display()))?;
     }
     let m: Manifest = read_json(&dest.join("manifest.json"))?;
     if sha256_file(&dest.join("saves.zip"))? != m.zip_sha256 {
-        bail!("The copy of {id} in the sync folder doesn't match. It will be sent again.");
+        bail!(tr!("sync.the_copy_of_in_the_sync", id = id));
     }
     // The local copy is only a staging area: the saves are also in this PC's backups.
     let _ = fs::remove_dir_all(&src);
@@ -437,7 +435,12 @@ fn unpack(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, id: &str) -> Result<PathBu
 /// Put a snapshot's saves into the local archive, labelled with the PC it came from.
 fn archive_snapshot(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, m: &Manifest) -> Result<usize> {
     let t = unpack(ctx, pp, sync_id, &m.id)?;
-    let n = saves::archive(&t, &pp.library(), Some(&format!("from {}", m.machine)))?.len();
+    let n = saves::archive(
+        &t,
+        &pp.library(),
+        Some(&tr!("sync.archive_note_from", machine = m.machine)),
+    )?
+    .len();
     let _ = fs::remove_dir_all(&t);
     Ok(n)
 }
@@ -453,7 +456,7 @@ fn replace_saves(
     let t = unpack(ctx, pp, sync_id, &m.id)?;
     if pp.saves().exists() {
         saves::backup(&pp.saves(), &pp.backups(), keep.count.max(1), keep.pinned)?;
-        saves::archive(&pp.saves(), &pp.library(), Some("this PC"))?;
+        saves::archive(&pp.saves(), &pp.library(), Some(tr!("sync.this_pc")))?;
         crate::util::move_to_delete(&ctx.root, &pp.saves())?;
     }
     if let Some(d) = pp.saves().parent() {
@@ -463,7 +466,7 @@ fn replace_saves(
     saves::archive(
         &pp.saves(),
         &pp.library(),
-        Some(&format!("from {}", m.machine)),
+        Some(&tr!("sync.archive_note_from", machine = m.machine)),
     )?;
     Ok(())
 }
@@ -529,9 +532,9 @@ fn take_lock(ctx: &Ctx, sync_id: &str) -> Result<std::result::Result<(), Status>
             l.machine
         ));
         let mut s = Status::locked(l);
-        s.detail = format!(
-            "{} tried to start this player at the same moment. Neither PC started it: press Play again on one of them.",
-            s.lock_machine
+        s.detail = tr!(
+            "sync.tried_to_start_this_player_at",
+            lock_machine = s.lock_machine
         );
         return Ok(Err(s));
     }
@@ -539,7 +542,7 @@ fn take_lock(ctx: &Ctx, sync_id: &str) -> Result<std::result::Result<(), Status>
         release_lock(ctx, sync_id);
         return Ok(Err(Status {
             state: "lockedOther".into(),
-            detail: "Another PC changed the lock at the same moment. Press Play again.".into(),
+            detail: tr!("sync.another_pc_changed_the_lock_at").to_string(),
             ..Default::default()
         }));
     }
@@ -586,7 +589,11 @@ impl Status {
             .unwrap_or_default();
         Status {
             state: "lockedOther".into(),
-            detail: format!("{} is playing this player (since {since}).", l.machine),
+            detail: tr!(
+                "sync.is_playing_this_player_since",
+                machine = l.machine,
+                since = since
+            ),
             lock_machine: l.machine,
             lock_since: l.since,
             ..Default::default()
@@ -699,7 +706,7 @@ pub fn status(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, playing_here: bool) ->
         let pending = if local.pending.is_empty() {
             String::new()
         } else {
-            " Saves from the last session are waiting to be sent.".into()
+            tr!("sync.saves_from_the_last_session_are").to_string()
         };
         return Status::simple("unreachable", format!("{e:#}{pending}"), false);
     }
@@ -707,7 +714,11 @@ pub fn status(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, playing_here: bool) ->
         return Status::locked(l);
     }
     if playing_here {
-        return Status::simple("playingHere", "Playing on this PC.".into(), false);
+        return Status::simple(
+            "playingHere",
+            tr!("sync.playing_on_this_pc").to_string(),
+            false,
+        );
     }
     let base_was = local.verified.len();
     let scan = match scan(ctx, sync_id, &mut local) {
@@ -720,47 +731,51 @@ pub fn status(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, playing_here: bool) ->
     if !local.pending.is_empty() {
         return Status::simple(
             "pushPending",
-            "Saves from the last session haven't been sent yet. They go on the next launch or with Sync now.".into(),
+            tr!("sync.saves_from_the_last_session_haven").to_string(),
             true,
         );
     }
     if own_lock(ctx, sync_id) {
         return Status::simple(
             "staleOwnLock",
-            "This PC still holds the lock from an earlier session. It's cleared on the next launch or with Sync now.".into(),
+            tr!("sync.this_pc_still_holds_the_lock").to_string(),
             true,
         );
     }
     if let Some(w) = scan.waiting.first() {
         return Status::simple(
             "waiting",
-            format!(
-                "Waiting for saves from {} to finish copying.",
-                w.machine.clone().unwrap_or("another PC".into())
+            tr!(
+                "sync.waiting_for_saves_from_to_finish",
+                a0 = w
+                    .machine
+                    .clone()
+                    .unwrap_or(tr!("sync.another_pc").to_string())
             ),
             false,
         );
     }
     let now = slot_sums(&pp.saves()).unwrap_or_default();
     match analyze(ctx, &scan, &local, &now) {
-        Plan::UpToDate | Plan::Adopt(_) => Status::simple("inSync", "In sync.".into(), true),
+        Plan::UpToDate | Plan::Adopt(_) => {
+            Status::simple("inSync", tr!("sync.in_sync").to_string(), true)
+        }
         Plan::Ahead => Status::simple(
             "ahead",
-            "This PC has saves the sync folder doesn't. They're sent after the next session or with Sync now.".into(),
+            tr!("sync.this_pc_has_saves_the_sync").to_string(),
             true,
         ),
         Plan::FastForward(t) => Status::simple(
             "newer",
-            format!(
-                "Newer saves from {}. They're brought in before the next launch.",
-                scan.complete[&t].machine
+            tr!(
+                "sync.newer_saves_from_they_re_brought",
+                a0 = scan.complete[&t].machine
             ),
             true,
         ),
         Plan::Conflict(sides) => Status {
             state: "conflict".into(),
-            detail: "This PC and another PC both have saves the other doesn't. Choose which to keep."
-                .into(),
+            detail: tr!("sync.this_pc_and_another_pc_both").to_string().into(),
             sides,
             ..Default::default()
         },
@@ -792,7 +807,7 @@ fn bring_in(
             local.base_slots = slot_map(&m.slots);
             save_local(pp, local)?;
             ctx.log(&format!("{sync_id}: pulled {t} from {}", m.machine));
-            Ok(Some(format!("Brought in saves from {}.", m.machine)))
+            Ok(Some(tr!("sync.brought_in_saves_from", machine = m.machine)))
         }
         _ => Ok(None),
     }
@@ -872,9 +887,7 @@ pub fn prepare(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, keep: &Keep) -> Resul
     if let Err(e) = ctx.reachable() {
         return blocked(Status::simple(
             "unreachable",
-            format!(
-                "{e:#} The lock can't be checked, so this player can't start. Stop syncing it to play locally."
-            ),
+            tr!("sync.the_lock_can_t_be_checked", e = format!("{:#}", e)),
             false,
         ));
     }
@@ -891,12 +904,10 @@ pub fn prepare(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, keep: &Keep) -> Resul
             sync_id,
             &mut local,
             "session",
-            "Recovered after the launcher closed during a session",
+            tr!("sync.recovered_after_the_launcher_closed_during"),
         )? {
             upload_pending(ctx, pp, sync_id, &mut local)?;
-            notes.push(format!(
-                "Sent the saves left from an earlier session ({id})."
-            ));
+            notes.push(tr!("sync.sent_the_saves_left_from_an", id = id));
         }
         release_lock(ctx, sync_id);
     }
@@ -906,9 +917,12 @@ pub fn prepare(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, keep: &Keep) -> Resul
         save_local(pp, &local)?;
         return blocked(Status::simple(
             "waiting",
-            format!(
-                "Saves from {} are still copying into the sync folder. Try again in a moment.",
-                w.machine.clone().unwrap_or("another PC".into())
+            tr!(
+                "sync.saves_from_are_still_copying_into",
+                a0 = w
+                    .machine
+                    .clone()
+                    .unwrap_or(tr!("sync.another_pc").to_string())
             ),
             false,
         ));
@@ -918,9 +932,7 @@ pub fn prepare(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, keep: &Keep) -> Resul
         save_local(pp, &local)?;
         return blocked(Status {
             state: "conflict".into(),
-            detail:
-                "This PC and another PC both have saves the other doesn't. Choose which to keep."
-                    .into(),
+            detail: tr!("sync.this_pc_and_another_pc_both").to_string().into(),
             sides,
             ..Default::default()
         });
@@ -934,9 +946,12 @@ pub fn prepare(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, keep: &Keep) -> Resul
         if let Some(w) = scan.waiting.first() {
             return Ok(Err(Status::simple(
                 "waiting",
-                format!(
-                    "Saves from {} are still copying into the sync folder. Try again in a moment.",
-                    w.machine.clone().unwrap_or("another PC".into())
+                tr!(
+                    "sync.saves_from_are_still_copying_into",
+                    a0 = w
+                        .machine
+                        .clone()
+                        .unwrap_or(tr!("sync.another_pc").to_string())
                 ),
                 false,
             )));
@@ -946,7 +961,7 @@ pub fn prepare(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, keep: &Keep) -> Resul
         if let Plan::Conflict(sides) = plan {
             return Ok(Err(Status {
                 state: "conflict".into(),
-                detail: "This PC and another PC both have saves the other doesn't. Choose which to keep.".into(),
+                detail: tr!("sync.this_pc_and_another_pc_both").to_string(),
                 sides,
                 ..Default::default()
             }));
@@ -964,7 +979,7 @@ pub fn prepare(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, keep: &Keep) -> Resul
             ctx.log(&format!("{sync_id}: lock taken by {}", ctx.machine.name));
             Ok(Prepared {
                 ready: true,
-                status: Status::simple("playingHere", "Ready.".into(), true),
+                status: Status::simple("playingHere", tr!("sync.ready").to_string(), true),
                 notes,
             })
         }
@@ -986,9 +1001,7 @@ pub fn check_prepared(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str) -> Result<()> 
     let fresh = parse_time(&local.prepared)
         .is_some_and(|t| (chrono::Local::now().fixed_offset() - t).num_seconds() < PREPARED_FOR);
     if !fresh || !own_lock(ctx, sync_id) {
-        bail!(
-            "This player is synced: the launcher has to check the sync folder first. Press Play again."
-        );
+        bail!(tr!("sync.this_player_is_synced_the_launcher"));
     }
     Ok(())
 }
@@ -1010,9 +1023,7 @@ pub fn after_session(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, summary: &str) 
         Ok(m) => m,
         Err(e) => {
             ctx.log(&format!("{sync_id}: snapshot FAILED: {e:#}"));
-            return format!(
-                "Sync: couldn't make a snapshot ({e:#}). The lock stays until Sync now."
-            );
+            return tr!("sync.sync_couldn_t_make_a_snapshot", e = format!("{:#}", e));
         }
     };
     let sent = ctx
@@ -1032,9 +1043,7 @@ pub fn after_session(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, summary: &str) 
         Err(e) => {
             let _ = save_local(pp, &local);
             ctx.log(&format!("{sync_id}: push FAILED: {e:#}"));
-            format!(
-                "Sync: the sync folder can't be reached, so the saves wait on this PC and other PCs can't start this player until they're sent. Use Sync now. ({e:#})"
-            )
+            tr!("sync.sync_the_sync_folder_can_t", e = format!("{:#}", e))
         }
     }
 }
@@ -1052,16 +1061,14 @@ pub fn sync_now(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, keep: &Keep) -> Resu
     match &plan {
         Plan::Conflict(_) => {
             save_local(pp, &local)?;
-            bail!(
-                "This PC and another PC both have saves the other doesn't. Open the player's sync dialog to choose which to keep."
-            );
+            bail!(tr!("sync.this_pc_and_another_pc_both_2"));
         }
         Plan::Ahead => {
             if let Some(l) = &other {
-                bail!(
-                    "{} is playing this player, so this PC's saves can't be sent now.",
-                    l.machine
-                );
+                bail!(tr!(
+                    "sync.is_playing_this_player_so_this",
+                    machine = l.machine
+                ));
             }
             push_if_changed(
                 ctx,
@@ -1069,10 +1076,10 @@ pub fn sync_now(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, keep: &Keep) -> Resu
                 sync_id,
                 &mut local,
                 "sync-now",
-                "Sent with Sync now",
+                tr!("sync.sent_with_sync_now"),
             )?;
             upload_pending(ctx, pp, sync_id, &mut local)?;
-            said.push("Saves sent.".to_string());
+            said.push(tr!("sync.saves_sent").to_string());
         }
         _ => {
             if let Some(n) = bring_in(ctx, pp, sync_id, &scan_, &mut local, &plan, keep)? {
@@ -1082,14 +1089,14 @@ pub fn sync_now(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str, keep: &Keep) -> Resu
     }
     if own_lock(ctx, sync_id) {
         release_lock(ctx, sync_id);
-        said.push("Cleared this PC's leftover lock.".into());
+        said.push(tr!("sync.cleared_this_pc_s_leftover_lock").to_string());
     }
     scan_ = scan(ctx, sync_id, &mut local)?;
     let _ = scan_;
     save_local(pp, &local)?;
     prune(ctx, sync_id, &local);
     if said.is_empty() {
-        said.push("Already in sync.".into());
+        said.push(tr!("sync.already_in_sync").to_string());
     }
     Ok(said.join(" "))
 }
@@ -1104,24 +1111,24 @@ pub fn resolve(
 ) -> Result<String> {
     ctx.reachable()?;
     if let Some(l) = other_lock(ctx, sync_id) {
-        bail!(
-            "{} is playing this player. Choose once it has finished.",
-            l.machine
-        );
+        bail!(tr!(
+            "sync.is_playing_this_player_choose_once",
+            machine = l.machine
+        ));
     }
     let mut local = load_local(pp);
     upload_pending(ctx, pp, sync_id, &mut local)?;
     let sc = scan(ctx, sync_id, &mut local)?;
     let now = slot_sums(&pp.saves())?;
     let Plan::Conflict(sides) = analyze(ctx, &sc, &local, &now) else {
-        bail!("There's no conflict to resolve any more.");
+        bail!(tr!("sync.there_s_no_conflict_to_resolve"));
     };
     if !sides.iter().any(|s| s.id == keep_id) {
-        bail!("That choice is out of date. Open the dialog again.");
+        bail!(tr!("sync.that_choice_is_out_of_date"));
     }
     let tips: Vec<String> = tips(&sc.complete);
     if pp.saves().exists() {
-        saves::archive(&pp.saves(), &pp.library(), Some("this PC"))?;
+        saves::archive(&pp.saves(), &pp.library(), Some(tr!("sync.this_pc")))?;
     }
     for s in sides.iter().filter(|s| s.id != "local") {
         archive_snapshot(ctx, pp, sync_id, &sc.complete[&s.id])?;
@@ -1140,7 +1147,7 @@ pub fn resolve(
         tips,
         "resolve",
         "",
-        &format!("Kept the saves from {kept_machine}"),
+        &tr!("sync.kept_the_saves_from", kept_machine = kept_machine),
     )?;
     local.pending.push(m.id.clone());
     local.base = m.id.clone();
@@ -1151,8 +1158,9 @@ pub fn resolve(
         "{sync_id}: conflict resolved, kept {kept_machine} ({})",
         m.id
     ));
-    Ok(format!(
-        "Kept the saves from {kept_machine}. The others are in the archive."
+    Ok(tr!(
+        "sync.kept_the_saves_from_the_others",
+        kept_machine = kept_machine
     ))
 }
 
@@ -1171,9 +1179,9 @@ pub fn force_unlock(ctx: &Ctx, sync_id: &str) -> Result<String> {
         n, ctx.machine.name
     ));
     Ok(if n.is_empty() {
-        "No other PC held the lock.".into()
+        tr!("sync.no_other_pc_held_the_lock").to_string()
     } else {
-        format!("Removed the lock held by {}.", n.join(", "))
+        tr!("sync.removed_the_lock_held_by", n = n.join(", "))
     })
 }
 
@@ -1204,7 +1212,7 @@ pub fn share(ctx: &Ctx, pp: &PlayerPaths, name: &str) -> Result<String> {
         &sync_id,
         &mut local,
         "share",
-        "Shared from this PC",
+        tr!("sync.shared_from_this_pc"),
     )?;
     upload_pending(ctx, pp, &sync_id, &mut local)?;
     ctx.log(&format!("{sync_id}: shared by {}", ctx.machine.name));
@@ -1216,7 +1224,7 @@ pub fn share(ctx: &Ctx, pp: &PlayerPaths, name: &str) -> Result<String> {
 pub fn join(ctx: &Ctx, pp: &PlayerPaths, sync_id: &str) -> Result<()> {
     ctx.reachable()?;
     if !ctx.player_dir(sync_id).join("player.json").exists() {
-        bail!("That player isn't in the sync folder.");
+        bail!(tr!("sync.that_player_isn_t_in_the"));
     }
     save_local(
         pp,

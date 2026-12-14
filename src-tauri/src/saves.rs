@@ -278,10 +278,10 @@ pub fn provider(saves: &Path) -> Result<PathBuf> {
             return Ok(c.parent().unwrap().to_path_buf());
         }
     }
-    bail!(
-        "No save provider folder under {}: start the game once and save.",
-        saves.display()
-    )
+    bail!(tr!(
+        "saves.no_save_provider_folder_under_start",
+        a0 = saves.display()
+    ))
 }
 
 /// `info.json`: the keys saves.ps1 writes, plus the launcher's own (ignored by the script).
@@ -472,7 +472,7 @@ pub fn add_dir<W: Write + std::io::Seek>(
 ) -> Result<()> {
     z.add_directory(format!("{prefix}/"), opts)?;
     let mut entries: Vec<_> = fs::read_dir(dir)
-        .with_context(|| format!("reading {}", dir.display()))?
+        .with_context(|| tr!("io.reading", path = dir.display()))?
         .flatten()
         .collect();
     entries.sort_by_key(|e| e.file_name());
@@ -555,10 +555,7 @@ pub fn restore(saves: &Path, entry: &Entry, to_slot: Option<u32>) -> Result<Stri
     let n = highest_version_number(&cdir) + 1;
     let staged = cdir.join(format!("v{n}.new"));
     if staged.exists() {
-        bail!(
-            "A half-written {} is in the way: start the game once (the layer clears it) and retry.",
-            staged.display()
-        );
+        bail!(tr!("saves.a_half_written_is_in_the", a0 = staged.display()));
     }
     fs::create_dir_all(&staged)?;
     let src = PathBuf::from(&entry.dir);
@@ -570,7 +567,7 @@ pub fn restore(saves: &Path, entry: &Entry, to_slot: Option<u32>) -> Result<Stri
         let p = staged.join("0");
         let mut b = fs::read(&p)?;
         if b.len() < 0x180 {
-            bail!("blob 0 is too short to carry a header");
+            bail!(tr!("saves.blob_0_is_too_short_to"));
         }
         b[0x128..0x148].fill(0);
         b[0x128..0x128 + target.len()].copy_from_slice(target.as_bytes());

@@ -98,26 +98,26 @@ pub fn status(exe: &Path) -> Status {
             dir.join("nvngx_dlss.dll"),
             "nvngx_dlss.dll",
             true,
-            "NVIDIA DLSS",
+            tr!("dlss5.nvidia_dlss"),
         ),
         (
             dir.join("nvngx_dlssd.dll"),
             "nvngx_dlssd.dll",
             false,
-            "Ray Reconstruction (optional)",
+            tr!("dlss5.ray_reconstruction_optional"),
         ),
-        (dir.join(MODEL), MODEL, true, "the DLSS 5 model"),
+        (dir.join(MODEL), MODEL, true, tr!("dlss5.the_dlss_5_model")),
         (
             rs.join(RESHADE),
             RESHADE,
             true,
-            "ReShade with full add-on support",
+            tr!("dlss5.reshade_with_full_add_on_support"),
         ),
         (
             rs.join(add.as_deref().unwrap_or("renodx-dlss5.addon64")),
             add.as_deref().unwrap_or("renodx-dlss5.addon64"),
             true,
-            "RenoDX's DLSS 5 add-on",
+            tr!("dlss5.renodx_s_dlss_5_add_on"),
         ),
     ];
     let files: Vec<FileState> = entries
@@ -142,7 +142,7 @@ pub fn status(exe: &Path) -> Status {
             .map(|(t, l, _)| (t, l))
             .unwrap_or((
                 "other".into(),
-                "a DLSS 5 model the download script doesn't know".into(),
+                tr!("dlss5.a_dlss_5_model_the_download").to_string(),
             )),
         Err(_) => (String::new(), String::new()),
     };
@@ -287,7 +287,7 @@ fn place(src: &Path, dest: &Path, to_delete: &Path) -> Result<bool> {
     if let Some(p) = dest.parent() {
         fs::create_dir_all(p)?;
     }
-    fs::copy(src, dest).with_context(|| format!("copying {}", src.display()))?;
+    fs::copy(src, dest).with_context(|| tr!("io.copying", path = src.display()))?;
     Ok(true)
 }
 
@@ -312,12 +312,10 @@ pub fn add_files(exe: &Path, files: &[PathBuf], to_delete: &Path) -> Result<Vec<
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
         let Some(dest) = slot(exe, &name) else {
-            bail!(
-                "{name} isn't a DLSS 5 file. Pick nvngx_dlss.dll, nvngx_dlssd.dll, nvngx_dlssnr.dll, ReShade64.dll or the add-on (.addon64)."
-            );
+            bail!(tr!("dlss5.isn_t_a_dlss_5_file", name = name));
         };
         if !f.is_file() {
-            bail!("{} isn't there.", f.display());
+            bail!(tr!("dlss5.isn_t_there", a0 = f.display()));
         }
         plan.push((f.clone(), dest));
     }
@@ -348,14 +346,14 @@ pub fn copy_dlss(exe: &Path, from: &Path) -> Result<Vec<String>> {
 pub fn remove(exe: &Path, to_delete: &Path) -> Result<PathBuf> {
     let dir = folder(exe);
     if !dir.is_dir() {
-        bail!("There's no DLSS 5 folder at {}.", dir.display());
+        bail!(tr!("dlss5.there_s_no_dlss_5_folder", a0 = dir.display()));
     }
     let dest = to_delete
         .join(format!("dlss5-{}", crate::util::now_stamp()))
         .join(DIR);
     fs::create_dir_all(dest.parent().unwrap())?;
     fs::rename(&dir, &dest)
-        .with_context(|| format!("moving {} (is the game running?)", dir.display()))?;
+        .with_context(|| tr!("dlss5.moving_is_the_game_running", a0 = dir.display()))?;
     Ok(dest)
 }
 
@@ -376,21 +374,17 @@ pub fn plan(
 ) -> Result<Plan> {
     let st = status(exe);
     if !st.ready {
-        bail!(
-            "DLSS 5 is on, but {} is missing {}. Run scripts\\Get-DLSS5.cmd (or Tools → DLSS 5), or turn DLSS 5 off in the launch options.",
-            st.folder,
-            st.missing.join(", ")
-        );
+        bail!(tr!(
+            "dlss5.dlss_5_is_on_but_is",
+            folder = st.folder,
+            missing = st.missing.join(", ")
+        ));
     }
     let Some(mods) = mods else {
-        bail!(
-            "DLSS 5 loads through ReShade as a mod, and this layer doesn't load mods. Turn DLSS 5 off."
-        );
+        bail!(tr!("dlss5.dlss_5_loads_through_reshade_as"));
     };
     if player_mods == "off" {
-        bail!(
-            "DLSS 5 loads through ReShade, which the layer loads as a mod, but this player's Mods is Off. Set Mods to the install folder or the player's own folder, or turn DLSS 5 off."
-        );
+        bail!(tr!("dlss5.dlss_5_loads_through_reshade_which"));
     }
     ensure_ini_for(
         &reshade_dir(exe).join("ReShade.ini"),
@@ -459,7 +453,7 @@ pub fn sync_copies(
     }
     let Some(dir) = target else { return Ok(()) };
     let rs = reshade_dir(exe);
-    let add = addon(&rs).context("The DLSS 5 add-on is missing.")?;
+    let add = addon(&rs).context(tr!("dlss5.the_dlss_5_add_on_is"))?;
     let mine = read_copies(dir).unwrap_or_default();
     fs::create_dir_all(dir)?;
     let mut files = vec![];

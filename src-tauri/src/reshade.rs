@@ -186,11 +186,12 @@ pub fn migrate(root: &Path) -> Result<()> {
 /// A copy of a profile under a new name: every file of it, except ReShade's log and cache.
 pub fn duplicate(root: &Path, id: &str, name: &str) -> Result<View> {
     if name.trim().is_empty() {
-        bail!("Give the ReShade profile a name.");
+        bail!(tr!("reshade.give_the_reshade_profile_a_name"));
     }
     let src = dir(root, id);
     let old: Meta = serde_json::from_str(
-        &fs::read_to_string(src.join("profile.json")).context("reading profile.json")?,
+        &fs::read_to_string(src.join("profile.json"))
+            .context(tr!("reshade.reading_profile_json"))?,
     )?;
     let new = new_id(root, name);
     let d = dir(root, &new);
@@ -213,7 +214,7 @@ pub fn duplicate(root: &Path, id: &str, name: &str) -> Result<View> {
             id: new.clone(),
             name: name.trim().into(),
             about: if old.about.is_empty() {
-                format!("A copy of {}", old.name)
+                tr!("reshade.a_copy_of", name = old.name)
             } else {
                 old.about
             },
@@ -302,7 +303,7 @@ fn managed_names(d: &Path) -> Vec<String> {
 pub fn view(root: &Path, id: &str) -> Result<View> {
     let d = dir(root, id);
     let meta: Meta = serde_json::from_str(
-        &fs::read_to_string(d.join("profile.json")).context("reading profile.json")?,
+        &fs::read_to_string(d.join("profile.json")).context(tr!("reshade.reading_profile_json"))?,
     )?;
     let ini = fs::read_to_string(d.join("ReShade.ini")).unwrap_or_default();
     let mut presets: Vec<String> = fs::read_dir(&d)
@@ -361,7 +362,7 @@ fn new_id(root: &Path, name: &str) -> String {
 /// shader and texture folders beside them). ReShade's dll and add-ons are not copied.
 pub fn create(root: &Path, name: &str, about: &str, from: Option<&Path>) -> Result<View> {
     if name.trim().is_empty() {
-        bail!("Give the ReShade profile a name.");
+        bail!(tr!("reshade.give_the_reshade_profile_a_name"));
     }
     // A zip (one Export made, or a ReShade setup someone packed): unpacked first, and the folder
     // in it that holds ReShade.ini is the setup.
@@ -373,7 +374,7 @@ pub fn create(root: &Path, name: &str, about: &str, from: Option<&Path>) -> Resu
     let from = match &staged {
         Some(s) => {
             found = find_dir_with(s, "ReShade.ini", 3)
-                .with_context(|| format!("No ReShade.ini in {}", from.unwrap().display()))?;
+                .with_context(|| tr!("reshade.no_reshade_ini_in", a0 = from.unwrap().display()))?;
             Some(found.as_path())
         }
         None => from,
@@ -384,7 +385,7 @@ pub fn create(root: &Path, name: &str, about: &str, from: Option<&Path>) -> Resu
     fs::create_dir_all(d.join("Textures"))?;
     if let Some(src) = from {
         if !src.join("ReShade.ini").is_file() {
-            bail!("No ReShade.ini in {}", src.display());
+            bail!(tr!("reshade.no_reshade_ini_in", a0 = src.display()));
         }
         for e in fs::read_dir(src)?.flatten() {
             let p = e.path();
@@ -521,7 +522,7 @@ pub fn rename(root: &Path, id: &str, name: &str) -> Result<()> {
 
 pub fn remove(root: &Path, id: &str) -> Result<PathBuf> {
     if id.starts_with('_') || id.is_empty() {
-        bail!("That folder can't be removed here.");
+        bail!(tr!("reshade.that_folder_can_t_be_removed"));
     }
     crate::util::move_to_delete(root, &dir(root, id))
 }
@@ -535,7 +536,7 @@ pub fn add(root: &Path, id: &str, what: &str, files: &[PathBuf]) -> Result<usize
         "textures" => base.join("Textures"),
         "preset" => base.clone(),
         "addons" => base.join("Addons"),
-        _ => bail!("Unknown kind of file: {what}"),
+        _ => bail!(tr!("reshade.unknown_kind_of_file", what = what)),
     };
     fs::create_dir_all(&to)?;
     let mut n = 0;
@@ -556,7 +557,7 @@ pub fn add(root: &Path, id: &str, what: &str, files: &[PathBuf]) -> Result<usize
                 }
             }
             if found.is_empty() {
-                bail!("No add-on (.addon64) in {}", f.display());
+                bail!(tr!("reshade.no_add_on_addon64_in", a0 = f.display()));
             }
             for p in found {
                 let d = to.join(p.file_name().unwrap());
@@ -574,10 +575,7 @@ pub fn add(root: &Path, id: &str, what: &str, files: &[PathBuf]) -> Result<usize
                 .file_name()
                 .is_some_and(|n| is_addon_name(&n.to_string_lossy()))
         {
-            bail!(
-                "{} isn't a ReShade add-on (.addon64 or .addon).",
-                f.display()
-            );
+            bail!(tr!("reshade.isn_t_a_reshade_add_on", a0 = f.display()));
         }
         if is_zip(f) && what != "preset" {
             // A shader pack: its Shaders and Textures folders go where they belong; a zip
@@ -598,7 +596,7 @@ pub fn add(root: &Path, id: &str, what: &str, files: &[PathBuf]) -> Result<usize
             crate::util::move_to_delete(root, &s)?;
             continue;
         }
-        let name = f.file_name().context("no file name")?;
+        let name = f.file_name().context(tr!("reshade.no_file_name"))?;
         let d = to.join(name);
         if d.exists() {
             crate::util::move_to_delete(root, &d)?;
@@ -649,7 +647,7 @@ pub fn set_preset(root: &Path, id: &str, file: &str) -> Result<()> {
 pub fn prepare(root: &Path, id: &str, addons: &Path, model: &Path) -> Result<PathBuf> {
     let d = dir(root, id);
     if !d.join("profile.json").is_file() {
-        bail!("The ReShade profile \"{id}\" is gone. Pick another for this settings profile.");
+        bail!(tr!("reshade.the_reshade_profile_is_gone_pick", id = id));
     }
     let _ = migrate(root);
     let p = d.join("ReShade.ini");

@@ -3,8 +3,8 @@
   Build the launcher and package it into a folder and zip to copy to another PC.
 
 .DESCRIPTION
-  Creates dist-release\playthrough-launcher-<version>-<branch>-<commit>\ with:
-    playthrough-launcher.exe, portable.flag, README.md, CHANGELOG.md, docs\, VERSION.txt, scripts\ (download scripts)
+  Creates dist-release\vice-deck-<version>-<branch>-<commit>\ with:
+    vice-deck.exe, portable.flag, README.md, CHANGELOG.md, docs\, VERSION.txt, scripts\ (download scripts)
   and zips it next to the folder. No config, players, saves or logs are included.
 
 .PARAMETER SkipTests   Don't run cargo test first.
@@ -56,7 +56,7 @@ if ($commit -ne 'nogit') {
     }
 }
 $safeBranch = ($branch -replace '[^A-Za-z0-9._-]', '-')
-$name = "playthrough-launcher-$version-$safeBranch-$commit" + $(if ($dirty) { '-dirty' } else { '' })
+$name = "vice-deck-$version-$safeBranch-$commit" + $(if ($dirty) { '-dirty' } else { '' })
 
 # --- tests and build ---
 if (-not $SkipTests) {
@@ -75,7 +75,7 @@ if (-not $SkipBuild) {
     npx --yes pnpm@10 tauri build
     if ($LASTEXITCODE -ne 0) { throw "Build failed." }
 }
-$exe = Join-Path $repo 'src-tauri\target\release\playthrough-launcher.exe'
+$exe = Join-Path $repo 'src-tauri\target\release\vice-deck.exe'
 if (-not (Test-Path $exe)) { throw "No built exe at $exe. Run without -SkipBuild." }
 
 # --- package ---
@@ -105,16 +105,16 @@ if (-not $NoPortable) {
 }
 $sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
 @"
-Playthrough Launcher $version
+Vice Deck $version
 Branch:   $branch
 Commit:   $commit$(if ($dirty) { ' (with uncommitted changes)' })
 Built:    $((Get-Item $exe).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))
 Packaged: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') on $env:COMPUTERNAME
 Portable: $(-not $NoPortable)
-SHA-256 of playthrough-launcher.exe:
+SHA-256 of vice-deck.exe:
 $sha
 
-Unzip anywhere and run playthrough-launcher.exe. Needs the WebView2 runtime (part of
+Unzip anywhere and run vice-deck.exe. Needs the WebView2 runtime (part of
 Windows 10 and 11). See docs\USER-GUIDE.md, "Testing sync on a second PC".
 "@ | Set-Content -Path (Join-Path $dir 'VERSION.txt') -Encoding utf8
 
@@ -123,7 +123,7 @@ if ($commit -ne 'nogit' -and -not $dirty) {
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $has = git rev-parse -q --verify "refs/tags/v$version" 2>$null
     $ErrorActionPreference = $eap
-    if (-not $has) { git tag -a "v$version" -m "Playthrough Launcher $version" | Out-Null; Step "Tagged v$version" }
+    if (-not $has) { git tag -a "v$version" -m "Vice Deck $version" | Out-Null; Step "Tagged v$version" }
 }
 
 $size = '{0:N1} MB' -f ((Get-Item $zip).Length / 1MB)

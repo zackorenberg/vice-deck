@@ -145,7 +145,7 @@ pub fn list_players(players_root: &Path) -> Vec<Player> {
 pub fn load_player(players_root: &Path, id: &str) -> Result<Player> {
     let p = PlayerPaths::new(players_root, id);
     if !p.json().exists() {
-        bail!("No player '{id}'");
+        bail!(tr!("model.no_player", id = id));
     }
     read_json(&p.json())
 }
@@ -158,7 +158,7 @@ pub fn save_player(players_root: &Path, p: &Player) -> Result<()> {
 pub fn create_player(root: &Root, cfg: &Config, name: &str) -> Result<Player> {
     let name = name.trim();
     if name.is_empty() {
-        bail!("A player needs a name");
+        bail!(tr!("model.a_player_needs_a_name"));
     }
     let players_root = cfg.players_root(root);
     fs::create_dir_all(&players_root)?;
@@ -229,7 +229,7 @@ pub const CONSOLE_KEY: &str = "console";
 
 pub fn save_profile(root: &Root, p: &mut Profile) -> Result<()> {
     if p.name.trim().is_empty() {
-        bail!("A profile needs a name");
+        bail!(tr!("model.a_profile_needs_a_name"));
     }
     p.version = 1;
     if p.id.is_empty() {

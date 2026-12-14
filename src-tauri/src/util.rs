@@ -16,14 +16,14 @@ pub fn now_stamp() -> String {
 /// Write a file through a temp file and a rename; keep the previous copy as `<name>.bak` when asked.
 pub fn atomic_write(path: &Path, bytes: &[u8], keep_bak: bool) -> Result<()> {
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        fs::create_dir_all(dir).with_context(|| tr!("io.creating", path = dir.display()))?;
     }
     let tmp = with_suffix(path, ".tmp");
-    fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
+    fs::write(&tmp, bytes).with_context(|| tr!("io.writing", path = tmp.display()))?;
     if keep_bak && path.exists() {
         let _ = fs::copy(path, with_suffix(path, ".bak"));
     }
-    fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
+    fs::rename(&tmp, path).with_context(|| tr!("io.replacing", path = path.display()))?;
     Ok(())
 }
 
@@ -36,20 +36,21 @@ pub fn write_json<T: serde::Serialize>(path: &Path, value: &T, keep_bak: bool) -
 pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     let text = read_text(path)?;
     let value: serde_json::Value =
-        serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        serde_json::from_str(&text).with_context(|| tr!("io.parsing", path = path.display()))?;
     if let Some(v) = value.get("version").and_then(|v| v.as_u64()) {
         if v != 1 {
-            bail!(
-                "{} has version {v}; this launcher reads version 1",
-                path.display()
-            );
+            bail!(tr!(
+                "util.has_version_this_launcher_reads_version",
+                a0 = path.display(),
+                v = v
+            ));
         }
     }
-    serde_json::from_value(value).with_context(|| format!("reading {}", path.display()))
+    serde_json::from_value(value).with_context(|| tr!("io.reading", path = path.display()))
 }
 
 pub fn read_text(path: &Path) -> Result<String> {
-    let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let bytes = fs::read(path).with_context(|| tr!("io.reading", path = path.display()))?;
     let bytes = bytes
         .strip_prefix(&[0xEF, 0xBB, 0xBF][..])
         .unwrap_or(&bytes);
@@ -67,7 +68,7 @@ pub fn hex(bytes: &[u8]) -> String {
 }
 
 pub fn sha256_file(path: &Path) -> Result<String> {
-    let mut f = fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let mut f = fs::File::open(path).with_context(|| tr!("io.opening", path = path.display()))?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 16];
     loop {
@@ -101,14 +102,14 @@ pub fn slugify(name: &str) -> String {
 pub fn copy_tree(from: &Path, to: &Path) -> Result<u64> {
     fs::create_dir_all(to)?;
     let mut n = 0;
-    for e in fs::read_dir(from).with_context(|| format!("reading {}", from.display()))? {
+    for e in fs::read_dir(from).with_context(|| tr!("io.reading", path = from.display()))? {
         let e = e?;
         let src = e.path();
         let dst = to.join(e.file_name());
         if e.file_type()?.is_dir() || src.is_dir() {
             n += copy_tree(&src, &dst)?;
         } else {
-            fs::copy(&src, &dst).with_context(|| format!("copying {}", src.display()))?;
+            fs::copy(&src, &dst).with_context(|| tr!("io.copying", path = src.display()))?;
             n += 1;
         }
     }
@@ -131,7 +132,7 @@ pub fn move_to_delete(root: &Path, path: &Path) -> Result<PathBuf> {
         n += 1;
     }
     fs::rename(path, &dest)
-        .with_context(|| format!("moving {} to {}", path.display(), dest.display()))?;
+        .with_context(|| tr!("util.moving_to", a0 = path.display(), a1 = dest.display()))?;
     Ok(dest)
 }
 

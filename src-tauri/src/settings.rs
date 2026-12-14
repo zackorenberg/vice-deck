@@ -63,7 +63,10 @@ pub fn build_schema(root: &Root, inst: &Install, source: &Path) -> Result<Schema
     let text = read_text(source)?;
     let (sections, keys) = ini::parse_schema(&text);
     if keys.is_empty() {
-        bail!("{} has no `key = value` lines", source.display());
+        bail!(tr!(
+            "settings.has_no_key_value_lines",
+            a0 = source.display()
+        ));
     }
     let exe = root.resolve(&inst.exe);
     Ok(Schema {

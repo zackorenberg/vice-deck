@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! Playthrough Launcher: players, settings profiles and save archives for larp-family layers.
 
+#[macro_use]
+mod i18n;
 mod chapters;
 mod detect;
 mod dlss5;
@@ -80,14 +82,14 @@ fn players_root(st: &AppState) -> PathBuf {
 /// Refuse save work while any layer runs or another save operation is going on.
 fn assert_quiet(st: &AppState) -> Result<()> {
     if st.run.lock().unwrap().is_some() {
-        bail!("A layer is running from the launcher. Close the game first.");
+        bail!(tr!("main.a_layer_is_running_from_the"));
     }
     let running = procs::running_layers(&st.kinds.lock().unwrap().process_names());
     if !running.is_empty() {
-        bail!(
-            "{} is running. Close the game first: it keeps the save slots open.",
-            running.join(", ")
-        );
+        bail!(tr!(
+            "main.is_running_close_the_game_first",
+            running = running.join(", ")
+        ));
     }
     Ok(())
 }
@@ -165,7 +167,7 @@ pub fn sync_ctx(st: &AppState) -> Option<sync::Ctx> {
 }
 
 fn computer_name() -> String {
-    std::env::var("COMPUTERNAME").unwrap_or_else(|_| "This PC".into())
+    std::env::var("COMPUTERNAME").unwrap_or_else(|_| tr!("main.this_pc").to_string())
 }
 
 /// Give this PC an id once, and a new one when the launcher folder was copied to another PC.
@@ -191,10 +193,10 @@ fn synced(st: &AppState, player_id: &str) -> Result<(sync::Ctx, Player, PlayerPa
     let pr = players_root(st);
     let p = model::load_player(&pr, player_id)?;
     if p.sync_id.is_empty() {
-        bail!("{} isn't synced.", p.name);
+        bail!(tr!("main.isn_t_synced", name = p.name));
     }
     let Some(ctx) = sync_ctx(st) else {
-        bail!("No sync folder is set. Choose one under Paths & import.");
+        bail!(tr!("main.no_sync_folder_is_set_choose"));
     };
     let pp = PlayerPaths::new(&pr, player_id);
     Ok((ctx, p, pp))
@@ -206,7 +208,7 @@ fn set_sync(st: S, folder: String, machine_name: String) -> R<()> {
     if !folder.is_empty() {
         let p = st.root.resolve(&folder);
         if !p.is_dir() {
-            return Err(format!("{} isn't a folder this PC can reach.", p.display()));
+            return Err(tr!("main.isn_t_a_folder_this_pc", a0 = p.display()));
         }
     }
     let mut cfg = st.cfg.lock().unwrap();
@@ -319,7 +321,7 @@ async fn sync_resolve(
 fn sync_force_unlock(st: S, player_id: String, confirm_name: String) -> R<String> {
     let (ctx, p, _) = e(synced(&st, &player_id))?;
     if confirm_name.trim() != p.name {
-        return Err(format!("Type the player's name ({}) to confirm.", p.name));
+        return Err(tr!("main.type_the_player_s_name_to", name = p.name));
     }
     e(sync::force_unlock(&ctx, &p.sync_id))
 }
@@ -330,12 +332,12 @@ async fn sync_share(st: State<'_, Arc<AppState>>, player_id: String) -> R<()> {
     tauri::async_runtime::spawn_blocking(move || {
         e(assert_quiet(&st))?;
         let Some(ctx) = sync_ctx(&st) else {
-            return Err("Choose a sync folder under Paths & import first.".to_string());
+            return Err(tr!("main.choose_a_sync_folder_under_paths").to_string());
         };
         let pr = players_root(&st);
         let mut p = e(model::load_player(&pr, &player_id))?;
         if !p.sync_id.is_empty() {
-            return Err(format!("{} is already synced.", p.name));
+            return Err(tr!("main.is_already_synced", name = p.name));
         }
         let pp = PlayerPaths::new(&pr, &player_id);
         let _g = st.busy.lock().unwrap();
@@ -359,19 +361,16 @@ fn sync_remote_players(st: S) -> R<Vec<sync::RemoteView>> {
 fn sync_join(st: S, sync_id: String, player_id: Option<String>) -> R<String> {
     e(assert_quiet(&st))?;
     let Some(ctx) = sync_ctx(&st) else {
-        return Err("Choose a sync folder under Paths & import first.".into());
+        return Err(tr!("main.choose_a_sync_folder_under_paths").to_string());
     };
     let pr = players_root(&st);
     let players = model::list_players(&pr);
     if let Some(p) = players.iter().find(|p| p.sync_id == sync_id) {
-        return Err(format!(
-            "{} is already linked to that shared player.",
-            p.name
-        ));
+        return Err(tr!("main.is_already_linked_to_that_shared", name = p.name));
     }
     let remote = e(sync::remote_players(&ctx))?;
     let Some(r) = remote.iter().find(|r| r.sync_id == sync_id) else {
-        return Err("That player isn't in the sync folder.".into());
+        return Err(tr!("main.that_player_isn_t_in_the").to_string());
     };
     let mut p = match player_id.filter(|s| !s.is_empty()) {
         Some(id) => e(model::load_player(&pr, &id))?,
@@ -381,9 +380,9 @@ fn sync_join(st: S, sync_id: String, player_id: Option<String>) -> R<String> {
         }
     };
     if !p.sync_id.is_empty() {
-        return Err(format!(
-            "{} is already synced with another shared player.",
-            p.name
+        return Err(tr!(
+            "main.is_already_synced_with_another_shared",
+            name = p.name
         ));
     }
     let pp = PlayerPaths::new(&pr, &p.id);
@@ -408,7 +407,7 @@ fn sync_stop(st: S, player_id: String) -> R<()> {
         .as_ref()
         .is_some_and(|r| r.player_id == player_id)
     {
-        return Err("Close the game first.".into());
+        return Err(tr!("main.close_the_game_first").to_string());
     }
     if let Some(ctx) = sync_ctx(&st) {
         sync::stop(&ctx, &PlayerPaths::new(&pr, &player_id), &p.sync_id);
@@ -541,7 +540,7 @@ fn get_state(st: S) -> R<AppView> {
                 )),
                 (None, false) => Some(sync::Status {
                     state: "unreachable".into(),
-                    detail: "No sync folder is set on this PC.".into(),
+                    detail: tr!("main.no_sync_folder_is_set_on").to_string(),
                     ..Default::default()
                 }),
                 _ => None,
@@ -652,7 +651,7 @@ fn save_launcher_options(
     cfg.minimize_while_playing = minimize_while_playing;
     cfg.checks_before_play = checks_before_play
         .into_iter()
-        .filter(|(k, _)| setup::CHECKS.iter().any(|c| c.id == k))
+        .filter(|(k, _)| setup::checks().into_iter().any(|c| c.id == k))
         .collect();
     e(cfg.save(&st.root))
 }
@@ -751,7 +750,7 @@ async fn find_installs(
             Some(f) => {
                 let f = PathBuf::from(f.trim());
                 if !f.is_dir() {
-                    return Err(format!("{} isn't a folder.", f.display()));
+                    return Err(tr!("main.isn_t_a_folder", a0 = f.display()));
                 }
                 vec![f]
             }
@@ -843,7 +842,7 @@ fn update_player(st: S, player: Player) -> R<String> {
         let r = e(larpdir::push_here(&pp))?;
         log(&st.root, &format!("larp's folder for {}: {r}", cur.name));
         let kept = if pulled > 0 {
-            format!(" {pulled} saves that were only in larp's folder were archived first.")
+            tr!("main.saves_that_were_only_in_larp", pulled = pulled)
         } else {
             String::new()
         };
@@ -854,7 +853,7 @@ fn update_player(st: S, player: Player) -> R<String> {
         let cfg = st.cfg.lock().unwrap().clone();
         let _g = st.busy.lock().unwrap();
         let n = copy_to_save_manager(&st, &cfg, &cur, &PlayerPaths::new(&pr, &cur.id));
-        return Ok(format!("{n} saves copied to the save manager's library."));
+        return Ok(tr!("main.saves_copied_to_the_save_manager", n = n));
     }
     Ok(String::new())
 }
@@ -872,7 +871,7 @@ fn delete_player(st: S, id: String, confirm_name: String) -> R<String> {
     let pr = players_root(&st);
     let p = e(model::load_player(&pr, &id))?;
     if confirm_name.trim() != p.name {
-        return Err(format!("Type the player's name ({}) to confirm.", p.name));
+        return Err(tr!("main.type_the_player_s_name_to", name = p.name));
     }
     let dest = e(util::move_to_delete(
         &st.root.root,
@@ -920,7 +919,7 @@ fn profile_presets() -> Vec<presets::Preset> {
 #[tauri::command]
 fn profile_from_preset(st: S, preset_id: String, name: String) -> R<Profile> {
     let Some(pr) = presets::all().into_iter().find(|p| p.id == preset_id) else {
-        return Err(format!("No preset {preset_id}"));
+        return Err(tr!("main.no_preset", preset_id = preset_id));
     };
     let mut p = Profile {
         version: 1,
@@ -931,7 +930,7 @@ fn profile_from_preset(st: S, preset_id: String, name: String) -> R<Profile> {
         },
         values: pr.values,
         options: pr.options,
-        about: format!("From the preset {}", pr.name),
+        about: tr!("main.from_the_preset", name = pr.name),
         ..Default::default()
     };
     e(model::save_profile(&st.root, &mut p))?;
@@ -977,7 +976,7 @@ fn reshade_create(st: S, name: String, from: Option<String>) -> R<reshade::View>
     let from = from.filter(|f| !f.trim().is_empty()).map(PathBuf::from);
     let about = from
         .as_ref()
-        .map(|f| format!("Imported from {}", f.display()))
+        .map(|f| tr!("main.imported_from", a0 = f.display()))
         .unwrap_or_default();
     e(reshade::create(
         &st.root.root,
@@ -1002,12 +1001,12 @@ fn reshade_from_dlss5(st: S, player_id: String, name: String) -> R<reshade::View
                 .ok()
         });
     let Some(src) = newest else {
-        return Err("No ReShade.ini where DLSS 5 puts ReShade for this player. Set DLSS 5 up and play once first.".into());
+        return Err(tr!("main.no_reshade_ini_where_dlss_5").to_string());
     };
     e(reshade::create(
         &st.root.root,
         &name,
-        &format!("From the DLSS 5 setup in {}", src.display()),
+        &tr!("main.from_the_dlss_5_setup_in", a0 = src.display()),
         Some(&src),
     ))
 }
@@ -1033,7 +1032,7 @@ fn reshade_remove(st: S, id: String) -> R<()> {
 fn reshade_add(st: S, id: String, what: String, files: Vec<String>) -> R<String> {
     let files: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
     let n = e(reshade::add(&st.root.root, &id, &what, &files))?;
-    Ok(format!("{n} files added"))
+    Ok(tr!("main.files_added", n = n))
 }
 
 #[tauri::command]
@@ -1065,7 +1064,7 @@ fn reshade_folder(st: S, id: String, sub: String) -> R<String> {
         "shaders" => base.join("Shaders"),
         "textures" => base.join("Textures"),
         "addons" => base.join("Addons"),
-        _ => return Err(format!("Unknown folder {sub}")),
+        _ => return Err(tr!("main.unknown_folder", sub = sub)),
     };
     std::fs::create_dir_all(&d).map_err(|x| x.to_string())?;
     Ok(d.display().to_string())
@@ -1083,7 +1082,7 @@ fn import_profile(st: S, name: String, path: String) -> R<Profile> {
         version: 1,
         name,
         values,
-        about: format!("Imported from {path}"),
+        about: tr!("main.imported_from_2", path = path),
         ..Default::default()
     };
     e(model::save_profile(&st.root, &mut p))?;
@@ -1105,7 +1104,9 @@ fn get_schema(st: S, install_id: String) -> R<Option<ini::Schema>> {
 #[tauri::command]
 fn set_schema_source(st: S, install_id: String, path: String) -> R<usize> {
     let cfg = st.cfg.lock().unwrap().clone();
-    let inst = cfg.install(&install_id).ok_or("No such install")?;
+    let inst = cfg
+        .install(&install_id)
+        .ok_or(tr!("main.no_such_install"))?;
     Ok(e(settings::set_source(&st.root, inst, Path::new(&path)))?
         .keys
         .len())
@@ -1140,7 +1141,7 @@ fn resolve_setting(
             let mut prof = model::list_profiles(&st.root)
                 .into_iter()
                 .find(|x| x.id == pid)
-                .ok_or("The player has no profile to save into")?;
+                .ok_or(tr!("main.the_player_has_no_profile_to"))?;
             match value {
                 Some(v) if v != "default" => prof.values.insert(key.clone(), v),
                 _ => prof.values.remove(&key),
@@ -1165,7 +1166,7 @@ fn launch_parts(
         .filter(|s| !s.is_empty())
         .unwrap_or(cfg.current_player.clone());
     if pid.is_empty() {
-        bail!("Pick a player first.");
+        bail!(tr!("main.pick_a_player_first"));
     }
     let player = model::load_player(&cfg.players_root(&st.root), &pid)?;
     let iid = install_id
@@ -1173,7 +1174,7 @@ fn launch_parts(
         .or(Some(player.install.clone()).filter(|s| !s.is_empty()))
         .unwrap_or(cfg.default_install.clone());
     let Some(mut inst) = cfg.install(&iid).cloned() else {
-        bail!("No install selected. Add one under Installs.")
+        bail!(tr!("main.no_install_selected_add_one_under"))
     };
     // DLSS 5 and its ReShade setup come from the player or their settings profile, else off:
     // the install's own DLSS 5 choice no longer turns it on.
@@ -1197,7 +1198,7 @@ fn launch_parts(
         }
     }
     let Some(kind) = st.kinds.lock().unwrap().kinds.get(&inst.kind).cloned() else {
-        bail!("Unknown kind {}", inst.kind)
+        bail!(tr!("main.unknown_kind", kind = inst.kind))
     };
     Ok((player, inst, kind))
 }
@@ -1277,7 +1278,10 @@ fn tool(
     };
     let (mode, args, extra_env) = match tool.as_str() {
         "preload" => {
-            let pre = kind.preload.clone().ok_or("This kind has no preload")?;
+            let pre = kind
+                .preload
+                .clone()
+                .ok_or(tr!("main.this_kind_has_no_preload"))?;
             let env = if pre.mode == "env-exit" {
                 pre.env.into_iter().collect()
             } else {
@@ -1293,15 +1297,16 @@ fn tool(
             let template = kind
                 .translate
                 .as_ref()
-                .ok_or("This kind cannot translate shaders on its own")?;
+                .ok_or(tr!("main.this_kind_cannot_translate_shaders_on"))?;
             let mode = tool.strip_prefix("translate:").unwrap_or("full");
             let prepare = if kind.prepare_modes.is_empty() {
                 vec![]
             } else {
-                kind.prepare_modes
-                    .get(mode)
-                    .cloned()
-                    .ok_or(format!("{} has no {mode} preparation mode", kind.label))?
+                kind.prepare_modes.get(mode).cloned().ok_or(tr!(
+                    "main.has_no_preparation_mode",
+                    label = kind.label,
+                    mode = mode
+                ))?
             };
             (
                 run::Mode::Translate,
@@ -1315,7 +1320,7 @@ fn tool(
             )
         }
         "config" => (run::Mode::Config, vec!["config".into()], vec![]),
-        _ => return Err(format!("Unknown tool {tool}")),
+        _ => return Err(tr!("main.unknown_tool", tool = tool)),
     };
     e(run::start(
         app,
@@ -1374,11 +1379,15 @@ fn backup_now(st: S, player_id: String) -> R<String> {
     e(assert_quiet(&st))?;
     let cfg = st.cfg.lock().unwrap().clone();
     let (zip, added) = e(post_run_saves(&st, &cfg, &player_id, None))?;
-    Ok(format!(
-        "{}; {added} new save{} archived",
-        zip.map(|z| format!("Backup {}", z.file_name().unwrap().to_string_lossy()))
-            .unwrap_or("No saves folder yet".into()),
-        if added == 1 { "" } else { "s" }
+    Ok(tr!(
+        "main.new_save_archived",
+        a0 = zip
+            .map(|z| tr!(
+                "main.backup_zip",
+                zip = z.file_name().unwrap().to_string_lossy()
+            ))
+            .unwrap_or(tr!("main.no_saves_folder_yet").to_string()),
+        added = added,
     ))
 }
 
@@ -1522,7 +1531,7 @@ fn pin_backup(st: S, player_id: String, name: String, pinned: bool) -> R<()> {
 
 fn check_lock(p: &Player, confirm_name: &Option<String>) -> Result<()> {
     if p.locked && confirm_name.as_deref().map(str::trim) != Some(p.name.as_str()) {
-        bail!("{} is locked. Type the player's name to confirm.", p.name);
+        bail!(tr!("main.is_locked_type_the_player_s", name = p.name));
     }
     Ok(())
 }
@@ -1547,13 +1556,13 @@ fn restore_save(
     let entry = saves::library_entries(&pp.library())
         .into_iter()
         .find(|x| x.id == entry_id)
-        .ok_or("No such library save")?;
+        .ok_or(tr!("main.no_such_library_save"))?;
     let r = e(saves::restore(&pp.saves(), &entry, to_slot))?;
     log(
         &st.root,
         &format!("restore {entry_id} into {r} for {player_id}"),
     );
-    Ok(format!("Restored into {r}. A backup zip was made first."))
+    Ok(tr!("main.restored_into_a_backup_zip_was", r = r))
 }
 
 #[tauri::command]
@@ -1571,7 +1580,7 @@ fn restore_backup(
     let pp = PlayerPaths::new(&pr, &player_id);
     let zip = pp.backups().join(&name);
     if !zip.is_file() {
-        return Err("No such backup".into());
+        return Err(tr!("main.no_such_backup").to_string());
     }
     e(post_run_saves(&st, &cfg, &player_id, None))?;
     let _g = st.busy.lock().unwrap();
@@ -1581,10 +1590,11 @@ fn restore_backup(
         None
     };
     e(saves::extract_backup(&zip, &pp.saves()))?;
-    Ok(format!(
-        "Restored {name}.{}",
-        moved
-            .map(|m| format!(" The previous folder is in {}.", m.display()))
+    Ok(tr!(
+        "main.restored",
+        name = name,
+        a0 = moved
+            .map(|m| tr!("main.previous_folder_is_in", path = m.display()))
             .unwrap_or_default()
     ))
 }
@@ -1597,10 +1607,10 @@ fn copy_save_to_player(st: S, from_player: String, entry_id: String, to_player: 
         .join(&entry_id);
     let dst = PlayerPaths::new(&pr, &to_player).library().join(&entry_id);
     if !src.is_dir() {
-        return Err("No such library save".into());
+        return Err(tr!("main.no_such_library_save").to_string());
     }
     if dst.exists() {
-        return Err("That player already has this save".into());
+        return Err(tr!("main.that_player_already_has_this_save").to_string());
     }
     e(util::copy_tree(&src, &dst).map(|_| ()))
 }
@@ -1626,7 +1636,11 @@ fn import_saves(st: S, player_id: String, source: String) -> R<String> {
     }
     let n = e(util::copy_tree(&src, &pp.saves()))?;
     let added = e(saves::archive(&pp.saves(), &pp.library(), Some("import")))?;
-    Ok(format!("Copied {n} files; {} saves archived", added.len()))
+    Ok(tr!(
+        "main.copied_files_saves_archived",
+        n = n,
+        len = added.len()
+    ))
 }
 
 /// The saves folder for an import: the folder itself, or `saves` under a `7952987A`, data,
@@ -1646,10 +1660,11 @@ fn find_saves_folder(picked: &Path) -> Result<PathBuf> {
             return Ok(cand);
         }
     }
-    bail!(
-        "No saves found in {}. Pick the saves folder (…\\{t}\\saves) or the data folder that holds it.",
-        picked.display()
-    )
+    bail!(tr!(
+        "main.no_saves_found_in_pick_the",
+        a0 = picked.display(),
+        t = t
+    ))
 }
 
 #[tauri::command]
@@ -1657,7 +1672,7 @@ fn import_library(st: S, player_id: String, source: String) -> R<String> {
     let _g = st.busy.lock().unwrap();
     let pp = PlayerPaths::new(&players_root(&st), &player_id);
     let n = e(saves::import_library(Path::new(&source), &pp.library()))?;
-    Ok(format!("{n} library saves imported"))
+    Ok(tr!("main.library_saves_imported", n = n))
 }
 
 #[tauri::command]
@@ -1683,7 +1698,7 @@ fn open_path(path: String) -> R<()> {
 
 #[tauri::command]
 fn pc_check_list() -> Vec<setup::CheckInfo> {
-    setup::CHECKS.to_vec()
+    setup::checks()
 }
 
 /// The install the tools work on: the one named, else the current player's, else the default.
@@ -1732,8 +1747,8 @@ async fn pc_checks(
     tauri::async_runtime::spawn_blocking(move || {
         let ids = if before_play == Some(true) {
             let cfg = st.cfg.lock().unwrap().clone();
-            let on: Vec<String> = setup::CHECKS
-                .iter()
+            let on: Vec<String> = setup::checks()
+                .into_iter()
                 .filter(|c| setup::before_play(&cfg.checks_before_play, c.id))
                 .map(|c| c.id.to_string())
                 .collect();
@@ -1755,8 +1770,9 @@ async fn pc_fix(st: State<'_, Arc<AppState>>, id: String, install_id: Option<Str
     let st = st.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let r = with_setup(&st, install_id, |ctx| setup::apply(&id, ctx));
-        if let Ok(m) = &r {
-            log(&st.root, &format!("PC check fix {id}: {m}"));
+        match &r {
+            Ok(m) => log(&st.root, &format!("PC check fix {id}: {m}")),
+            Err(x) => log(&st.root, &format!("PC check fix {id} FAILED: {x:#}")),
         }
         e(r)
     })
@@ -1796,7 +1812,7 @@ async fn install_files(
     let st = st.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         with_setup(&st, install_id, |ctx| {
-            let inst = ctx.install.ok_or("Add an install first.")?;
+            let inst = ctx.install.ok_or(tr!("main.add_an_install_first"))?;
             Ok(InstallFiles {
                 install_name: inst.name.clone(),
                 files: setup::check_files(inst, ctx.root, &setup::runtimes()),
@@ -1866,11 +1882,15 @@ fn mods_view(st: S, player_id: String, install_id: Option<String>) -> R<ModsView
         Some(inst.id.clone()),
     ))?;
     if let Some(var) = run::mods_off_in_extra_env(&inst, &kind) {
-        notes.push(format!("{}'s extra environment sets {var}=1, so none of these load. Take that line out under Installs to use mods.", inst.name));
+        notes.push(tr!(
+            "main.s_extra_environment_sets_1_so",
+            name = inst.name,
+            var = var
+        ));
     }
     let vise = mods::vise_state(&exe);
     if !vise.is_empty() {
-        notes.push("VISE is installed beside the exe. It loads through its own xinput1_4.dll, not through these folders, so Mods: None doesn't stop it; use the switch here.".into());
+        notes.push(tr!("main.vise_is_installed_beside_the_exe").to_string());
     }
     let mut also_loaded = vec![];
     if inst.kind == "larp" {
@@ -1910,7 +1930,7 @@ fn mods_target(
     match scope {
         "install" => Ok(idir),
         "player" => Ok(pdir),
-        _ => bail!("Unknown mods folder {scope}"),
+        _ => bail!(tr!("main.unknown_mods_folder", scope = scope)),
     }
 }
 
@@ -2028,11 +2048,10 @@ fn dlss5_add_files(st: S, player_id: String, files: Vec<String>) -> R<String> {
         &st.root,
         &format!("DLSS 5 files added: {}", done.join(", ")),
     );
-    Ok(format!(
-        "{} file{} put in {}.",
-        done.len(),
-        if done.len() == 1 { "" } else { "s" },
-        dlss5::folder(&exe).display()
+    Ok(tr!(
+        "main.file_put_in",
+        len = done.len(),
+        a2 = dlss5::folder(&exe).display()
     ))
 }
 
@@ -2047,12 +2066,13 @@ fn dlss5_copy_dlss(st: S, player_id: String) -> R<String> {
     };
     let done = e(dlss5::copy_dlss(&exe, &from))?;
     Ok(if done.is_empty() {
-        format!(
-            "Nothing to copy: {} has no DLSS the DLSS 5 folder is missing.",
-            from.display()
-        )
+        tr!("main.nothing_to_copy_has_no_dlss", a0 = from.display())
     } else {
-        format!("Copied {} from {}.", done.join(", "), from.display())
+        tr!(
+            "main.copied_from",
+            done = done.join(", "),
+            a1 = from.display()
+        )
     })
 }
 
@@ -2061,9 +2081,9 @@ fn dlss5_remove(st: S, player_id: String) -> R<String> {
     e(assert_quiet(&st))?;
     let (.., exe) = e(dlss5_parts(&st, &player_id))?;
     let moved = e(dlss5::remove(&exe, &st.root.root.join("_to_delete")))?;
-    Ok(format!(
-        "The DLSS 5 folder was moved to {}.",
-        moved.display()
+    Ok(tr!(
+        "main.the_dlss_5_folder_was_moved",
+        a0 = moved.display()
     ))
 }
 

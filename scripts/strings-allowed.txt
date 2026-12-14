@@ -1,0 +1,13 @@
+# Literals that look like words but are code (values, ids, process names), one per line, exact.
+# A line ending in * allows locale keys with that prefix that are built at run time.
+# A line between slashes is a regular expression matched against back-end literals.
+ui.mode.*
+ui.source.*
+/Start-Process|Set-ItemProperty|^PID eq/
+ wins over it
+, process 
+RivaTuner Statistics Server
+MSI Afterburner
+{target} v{n}
+data\ttdb\graphics\ttdb_graphics.ttpf
+/^-NoProfile /

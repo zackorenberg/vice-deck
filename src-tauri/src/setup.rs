@@ -50,7 +50,7 @@ impl Check {
             status,
             detail: detail.into(),
             fix: None,
-            admin: CHECKS.iter().any(|c| c.id == id && c.admin),
+            admin: checks().into_iter().any(|c| c.id == id && c.admin),
             reboot: false,
         }
     }
@@ -73,93 +73,95 @@ pub struct CheckInfo {
     pub admin: bool,
 }
 
-pub const CHECKS: &[CheckInfo] = &[
-    CheckInfo {
-        id: "gpu",
-        title: "Graphics card",
-        about: "Which card the game will use, and its video memory.",
-        admin: false,
-    },
-    CheckInfo {
-        id: "driver",
-        title: "NVIDIA driver",
-        about: "Older drivers reset more and lack DLSS 4 / Frame Generation.",
-        admin: false,
-    },
-    CheckInfo {
-        id: "pagefile",
-        title: "Windows pagefile",
-        about: "Too small or off: crashes with os error 1455. The fix needs administrator rights and a restart.",
-        admin: true,
-    },
-    CheckInfo {
-        id: "nvprofile",
-        title: "NVIDIA shader cache profile",
-        about: "The driver's 512 MB default shader heap causes 0x887A0005 device resets. Checked by the layer itself; setting it needs administrator rights.",
-        admin: true,
-    },
-    CheckInfo {
-        id: "gpupref",
-        title: "GPU used by the layer",
-        about: "On PCs with two GPUs, Windows may pick the integrated one.",
-        admin: false,
-    },
-    CheckInfo {
-        id: "hags",
-        title: "Hardware-accelerated GPU scheduling",
-        about: "Needed for DLSS Frame Generation. The fix needs administrator rights and a restart.",
-        admin: true,
-    },
-    CheckInfo {
-        id: "gamefiles",
-        title: "Game files",
-        about: "The files the game checks at start.",
-        admin: false,
-    },
-    CheckInfo {
-        id: "shaders",
-        title: "Shader replacements",
-        about: "A shader-replace folder from another fork gives missing pipelines and a black world.",
-        admin: false,
-    },
-    CheckInfo {
-        id: "remappers",
-        title: "Controller remappers",
-        about: "DS4Windows, reWASD and others can swap or double buttons.",
-        admin: false,
-    },
-    CheckInfo {
-        id: "overlays",
-        title: "Overlays",
-        about: "RivaTuner / Afterburner overlays can crash Frame Generation.",
-        admin: false,
-    },
-    CheckInfo {
-        id: "memory",
-        title: "Memory and disk",
-        about: "RAM, and free space on the shader cache drive.",
-        admin: false,
-    },
-    CheckInfo {
-        id: "dlss5",
-        title: "DLSS 5",
-        about: "When DLSS 5 is set up (Get-DLSS5.cmd): its files are in dlss5\\ beside the layer, and the model fits the card.",
-        admin: false,
-    },
-    CheckInfo {
-        id: "files",
-        title: "Install files",
-        about: "Agility SDK, DLSS, Streamline, FSR, XeSS and SDL3 beside the layer, checked by SHA-256.",
-        admin: false,
-    },
-];
+pub fn checks() -> Vec<CheckInfo> {
+    vec![
+        CheckInfo {
+            id: "gpu",
+            title: tr!("setup.graphics_card"),
+            about: tr!("setup.which_card_the_game_will_use"),
+            admin: false,
+        },
+        CheckInfo {
+            id: "driver",
+            title: tr!("setup.nvidia_driver"),
+            about: tr!("setup.older_drivers_reset_more_and_lack"),
+            admin: false,
+        },
+        CheckInfo {
+            id: "pagefile",
+            title: tr!("setup.windows_pagefile"),
+            about: tr!("setup.too_small_or_off_crashes_with"),
+            admin: true,
+        },
+        CheckInfo {
+            id: "nvprofile",
+            title: tr!("setup.nvidia_shader_cache_profile"),
+            about: tr!("setup.the_driver_s_512_mb_default"),
+            admin: true,
+        },
+        CheckInfo {
+            id: "gpupref",
+            title: tr!("setup.gpu_used_by_the_layer"),
+            about: tr!("setup.on_pcs_with_two_gpus_windows"),
+            admin: false,
+        },
+        CheckInfo {
+            id: "hags",
+            title: tr!("setup.hardware_accelerated_gpu_scheduling"),
+            about: tr!("setup.needed_for_dlss_frame_generation_the"),
+            admin: true,
+        },
+        CheckInfo {
+            id: "gamefiles",
+            title: tr!("setup.game_files"),
+            about: tr!("setup.the_files_the_game_checks_at"),
+            admin: false,
+        },
+        CheckInfo {
+            id: "shaders",
+            title: tr!("setup.shader_replacements"),
+            about: tr!("setup.a_shader_replace_folder_from_another"),
+            admin: false,
+        },
+        CheckInfo {
+            id: "remappers",
+            title: tr!("setup.controller_remappers"),
+            about: tr!("setup.ds4windows_rewasd_and_others_can_swap"),
+            admin: false,
+        },
+        CheckInfo {
+            id: "overlays",
+            title: tr!("setup.overlays"),
+            about: tr!("setup.rivatuner_afterburner_overlays_can_crash_frame"),
+            admin: false,
+        },
+        CheckInfo {
+            id: "memory",
+            title: tr!("setup.memory_and_disk"),
+            about: tr!("setup.ram_and_free_space_on_the"),
+            admin: false,
+        },
+        CheckInfo {
+            id: "dlss5",
+            title: tr!("setup.dlss_5"),
+            about: tr!("setup.when_dlss_5_is_set_up"),
+            admin: false,
+        },
+        CheckInfo {
+            id: "files",
+            title: tr!("setup.install_files"),
+            about: tr!("setup.agility_sdk_dlss_streamline_fsr_xess"),
+            admin: false,
+        },
+    ]
+}
 
 /// Whether a check runs before Play: the user's choice, else on unless it needs admin rights.
 pub fn before_play(choices: &std::collections::BTreeMap<String, bool>, id: &str) -> bool {
     choices
         .get(id)
         .copied()
-        .unwrap_or_else(|| CHECKS.iter().any(|c| c.id == id && !c.admin))
+        .unwrap_or_else(|| checks().into_iter().any(|c| c.id == id && !c.admin))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -362,13 +364,13 @@ fn running_of(list: &[(&str, &'static str)], procs: &[String]) -> Vec<&'static s
 }
 
 pub fn check_game_files(game_dir: &Path, exe_name: &str) -> Check {
-    let title = "Game files";
+    let title = tr!("setup.game_files");
     if game_dir.as_os_str().is_empty() {
         return Check::new(
             "gamefiles",
             title,
             Status::Info,
-            "Set the game folder under Paths first.",
+            tr!("setup.set_the_game_folder_under_paths"),
         );
     }
     let mut header = [0u8; 2];
@@ -381,9 +383,10 @@ pub fn check_game_files(game_dir: &Path, exe_name: &str) -> Check {
             "gamefiles",
             title,
             Status::Bad,
-            format!(
-                "{exe_name} is missing or not a program in {}.",
-                game_dir.display()
+            tr!(
+                "setup.is_missing_or_not_a_program",
+                exe_name = exe_name,
+                a0 = game_dir.display()
             ),
         );
     }
@@ -396,25 +399,28 @@ pub fn check_game_files(game_dir: &Path, exe_name: &str) -> Check {
             "gamefiles",
             title,
             Status::Ok,
-            "The files the game checks at start are there.",
+            tr!("setup.the_files_the_game_checks_at_2"),
         )
     } else {
         Check::new(
             "gamefiles",
             title,
             Status::Bad,
-            format!("Missing: {}. Re-copy the game dump.", missing.join(", ")),
+            tr!(
+                "setup.missing_re_copy_the_game_dump",
+                missing = missing.join(", ")
+            ),
         )
     }
 }
 
 pub fn check_shader_replace(inst: &Install, root: &Root) -> Check {
-    let title = "Shader replacements";
+    let title = tr!("setup.shader_replacements");
     if inst.shader_replace.trim().is_empty() {
         let note = if inst.kind == "vodka" {
-            "No shader-replace folder is set for this install. A VODKA release keeps one beside vodka.exe; a source build needs <repo>\\target\\shader-replace."
+            tr!("setup.no_shader_replace_folder_is_set")
         } else {
-            "None set (larp needs none)."
+            tr!("setup.none_set_larp_needs_none")
         };
         let status = if inst.kind == "vodka" {
             Status::Warn
@@ -429,7 +435,7 @@ pub fn check_shader_replace(inst: &Install, root: &Root) -> Check {
             "shaders",
             title,
             Status::Bad,
-            format!("Folder not found: {}", dir.display()),
+            tr!("setup.folder_not_found", a0 = dir.display()),
         );
     };
     let names: Vec<String> = rd
@@ -441,7 +447,7 @@ pub fn check_shader_replace(inst: &Install, root: &Root) -> Check {
             "shaders",
             title,
             Status::Bad,
-            "Holds a Victory / ReVictory shader pack (.shader-pack-version). Packs from other forks use another layout: missing pipelines and a black 3D world. Use the shader-replace folder of this layer's own release.",
+            tr!("setup.holds_a_victory_revictory_shader_pack"),
         );
     }
     if names.is_empty() {
@@ -449,14 +455,14 @@ pub fn check_shader_replace(inst: &Install, root: &Root) -> Check {
             "shaders",
             title,
             Status::Bad,
-            "The folder is empty. Re-extract shader-replace from the layer's release, or build the shaders.",
+            tr!("setup.the_folder_is_empty_re_extract"),
         );
     }
     Check::new(
         "shaders",
         title,
         Status::Ok,
-        format!("{} files in {}.", names.len(), dir.display()),
+        tr!("setup.files_in", len = names.len(), a1 = dir.display()),
     )
 }
 
@@ -595,42 +601,45 @@ pub fn check_files(inst: &Install, root: &Root, rt: &Runtimes) -> Vec<FileResult
             if c.required {
                 (
                     Status::Bad,
-                    format!(
-                        "Missing from {}. {} Get it with {script}.",
-                        folder.display(),
-                        c.purpose
+                    tr!(
+                        "setup.missing_from_get_it_with",
+                        a0 = folder.display(),
+                        purpose = c.purpose,
+                        script = script
                     ),
                 )
             } else {
                 (
                     Status::Info,
-                    format!(
-                        "Not installed. {} Get it with {script} if you use it.",
-                        c.purpose
+                    tr!(
+                        "setup.not_installed_get_it_with_if",
+                        purpose = c.purpose,
+                        script = script
                     ),
                 )
             }
         } else if !missing.is_empty() {
             (
                 Status::Warn,
-                format!(
-                    "Incomplete in {}: {} missing. Run {script} again.",
-                    folder.display(),
-                    missing.join(", ")
+                tr!(
+                    "setup.incomplete_in_missing_run_again",
+                    a0 = folder.display(),
+                    missing = missing.join(", "),
+                    script = script
                 ),
             )
         } else if !different.is_empty() {
             (
                 Status::Info,
-                format!(
-                    "Present in {}, but {} differ from {} (another version). That's fine if it works.",
-                    folder.display(),
-                    different.join(", "),
-                    c.label
+                tr!(
+                    "setup.present_in_but_differ_from_another",
+                    a0 = folder.display(),
+                    different = different.join(", "),
+                    label = c.label
                 ),
             )
         } else {
-            (Status::Ok, format!("Verified in {}.", folder.display()))
+            (Status::Ok, tr!("setup.verified_in", a0 = folder.display()))
         };
         out.push(FileResult {
             component: c.id.clone(),
@@ -690,16 +699,16 @@ pub fn files_check(inst: &Install, root: &Root) -> Check {
     let r = check_files(inst, root, &runtimes());
     let bad: Vec<&FileResult> = r.iter().filter(|f| f.status == Status::Bad).collect();
     let warn: Vec<&FileResult> = r.iter().filter(|f| f.status == Status::Warn).collect();
-    let title = "Install files";
+    let title = tr!("setup.install_files");
     if !bad.is_empty() {
         let names: Vec<&str> = bad.iter().map(|f| f.label.as_str()).collect();
         return Check::new(
             "files",
             title,
             Status::Bad,
-            format!(
-                "Missing: {}. Tools → Check install files says how to get them.",
-                names.join(", ")
+            tr!(
+                "setup.missing_tools_check_install_files_says",
+                names = names.join(", ")
             ),
         );
     }
@@ -709,7 +718,7 @@ pub fn files_check(inst: &Install, root: &Root) -> Check {
             "files",
             title,
             Status::Warn,
-            format!("Incomplete: {}.", names.join(", ")),
+            tr!("setup.incomplete", names = names.join(", ")),
         );
     }
     let ok = r.iter().filter(|f| f.status == Status::Ok).count();
@@ -717,7 +726,7 @@ pub fn files_check(inst: &Install, root: &Root) -> Check {
         "files",
         title,
         Status::Ok,
-        format!("Required files present ({ok} verified by SHA-256)."),
+        tr!("setup.required_files_present_verified_by_sha", ok = ok),
     )
 }
 
@@ -773,7 +782,7 @@ pub fn run(ids: &[String], ctx: &Ctx) -> Vec<Check> {
         vec![]
     };
     let mut out = vec![];
-    for c in CHECKS.iter().filter(|c| want(c.id)) {
+    for c in checks().into_iter().filter(|c| want(c.id)) {
         if let Some(chk) = one(c.id, ctx, &facts, &procs, exe.as_deref(), &drives) {
             out.push(chk);
         }
@@ -792,26 +801,31 @@ fn one(
     let nvidia = facts.vendor() == "nvidia";
     Some(match id {
         "gpu" => match facts.main_gpu() {
-            None => Check::new(id, "Graphics card", Status::Info, "Could not be read."),
+            None => Check::new(
+                id,
+                tr!("setup.graphics_card"),
+                Status::Info,
+                tr!("setup.could_not_be_read"),
+            ),
             Some(g) => {
-                let d = format!(
-                    "{} · {:.0} GB video memory",
-                    g.name,
-                    g.vram_bytes / (1u64 << 30) as f64
+                let d = tr!(
+                    "setup.gb_video_memory",
+                    name = g.name,
+                    a1 = format!("{:.0}", g.vram_bytes / (1u64 << 30) as f64)
                 );
                 match facts.vendor() {
-                    "nvidia" => Check::new(id, "Graphics card", Status::Ok, d),
+                    "nvidia" => Check::new(id, tr!("setup.graphics_card"), Status::Ok, d),
                     "amd" => Check::new(
                         id,
-                        "Graphics card",
+                        tr!("setup.graphics_card"),
                         Status::Info,
-                        format!("{d} · AMD support is experimental in the layers."),
+                        tr!("setup.amd_support_is_experimental_in_the", d = d),
                     ),
                     _ => Check::new(
                         id,
-                        "Graphics card",
+                        tr!("setup.graphics_card"),
                         Status::Warn,
-                        format!("{d} · not an NVIDIA or AMD card."),
+                        tr!("setup.not_an_nvidia_or_amd_card", d = d),
                     ),
                 }
             }
@@ -825,46 +839,78 @@ fn one(
             if (maj, min) >= MIN_NVIDIA_DRIVER {
                 Check::new(
                     id,
-                    "NVIDIA driver",
+                    tr!("setup.nvidia_driver"),
                     Status::Ok,
-                    format!("Version {maj}.{min:02}."),
+                    tr!("setup.version", maj = maj, min = format!("{:02}", min)),
                 )
             } else {
                 Check::new(
                     id,
-                    "NVIDIA driver",
+                    tr!("setup.nvidia_driver"),
                     Status::Warn,
-                    format!(
-                        "Version {maj}.{min:02}, older than {}.{:02}: update it for DLSS 4 / Frame Generation and fewer driver resets.",
-                        MIN_NVIDIA_DRIVER.0, MIN_NVIDIA_DRIVER.1
+                    tr!(
+                        "setup.version_older_than_update_it_for",
+                        maj = maj,
+                        min = format!("{:02}", min),
+                        a0 = MIN_NVIDIA_DRIVER.0,
+                        a1 = format!("{:02}", MIN_NVIDIA_DRIVER.1)
                     ),
                 )
             }
         }
         "pagefile" => {
-            let title = "Windows pagefile";
+            let title = tr!("setup.windows_pagefile");
             let ram_mb = (facts.ram_bytes / 1048576.0) as u64;
             let wanted = (36 * 1024u64).saturating_sub(ram_mb).max(16 * 1024);
             match parse_pagefile(&facts.paging_files) {
-                _ if facts.ram_bytes == 0.0 => Check::new(id, title, Status::Info, "Could not be read."),
+                _ if facts.ram_bytes == 0.0 => {
+                    Check::new(id, title, Status::Info, tr!("setup.could_not_be_read"))
+                }
                 Pagefile::Managed => {
                     let sys = drives.first().cloned().unwrap_or_else(|| "C".into());
                     match facts.free.get(&sys).map(|b| b / (1u64 << 30) as f64) {
-                        Some(free) if free < 20.0 => Check::new(id, title, Status::Warn, format!(
-                            "System managed, but only {free:.1} GB free on {sys}: Windows needs about 20 GB free to grow it, or the game can crash with os error 1455."
-                        )),
-                        _ => Check::new(id, title, Status::Ok, "System managed: Windows grows it when the game needs more."),
+                        Some(free) if free < 20.0 => Check::new(
+                            id,
+                            title,
+                            Status::Warn,
+                            tr!(
+                                "setup.system_managed_but_only_gb_free",
+                                free = format!("{:.1}", free),
+                                sys = sys
+                            ),
+                        ),
+                        _ => Check::new(
+                            id,
+                            title,
+                            Status::Ok,
+                            tr!("setup.system_managed_windows_grows_it_when"),
+                        ),
                     }
                 }
-                Pagefile::Custom(mb) if mb >= wanted => Check::new(id, title, Status::Ok, format!("Fixed, up to {} GB.", mb / 1024)),
-                Pagefile::Custom(mb) => Check::new(id, title, Status::Bad, format!(
-                    "Fixed and small (up to {} GB). The game and the shader compiler can crash with os error 1455 / 0xC0000409.", mb / 1024
-                )).fix("Set to System Managed", true),
-                Pagefile::None => Check::new(id, title, Status::Bad, "Turned off: crashes with os error 1455 are likely.").fix("Set to System Managed", true),
+                Pagefile::Custom(mb) if mb >= wanted => Check::new(
+                    id,
+                    title,
+                    Status::Ok,
+                    tr!("setup.fixed_up_to_gb", a0 = mb / 1024),
+                ),
+                Pagefile::Custom(mb) => Check::new(
+                    id,
+                    title,
+                    Status::Bad,
+                    tr!("setup.fixed_and_small_up_to_gb", a0 = mb / 1024),
+                )
+                .fix(tr!("setup.set_to_system_managed"), true),
+                Pagefile::None => Check::new(
+                    id,
+                    title,
+                    Status::Bad,
+                    tr!("setup.turned_off_crashes_with_os_error"),
+                )
+                .fix(tr!("setup.set_to_system_managed"), true),
             }
         }
         "nvprofile" => {
-            let title = "NVIDIA shader cache profile";
+            let title = tr!("setup.nvidia_shader_cache_profile");
             let (exe, kind) = (exe?, ctx.kind?);
             if !nvidia || !exe.is_file() {
                 return None;
@@ -874,7 +920,7 @@ fn one(
                     id,
                     title,
                     Status::Info,
-                    "This layer's command needs arguments: set it with the layer's set-nvidia-shader-heap-2048.cmd.",
+                    tr!("setup.this_layer_s_command_needs_arguments"),
                 ));
             };
             let mut cmd = Command::new(exe);
@@ -885,54 +931,61 @@ fn one(
                     id,
                     title,
                     Status::Ok,
-                    "The driver's shader heap is raised for this layer.",
+                    tr!("setup.the_driver_s_shader_heap_is"),
                 ),
-                Some(2) => Check::new(
+                Some(2) => Check::new(id, title, Status::Warn, tr!("setup.at_the_driver_s_512_mb"))
+                    .fix(tr!("setup.apply_nvidia_profile"), false),
+                Some(3) => Check::new(
                     id,
                     title,
-                    Status::Warn,
-                    "At the driver's 512 MB default: 8 GB cards can hit 0x887A0005 device resets.",
-                )
-                .fix("Apply NVIDIA profile", false),
-                Some(3) => Check::new(id, title, Status::Info, "Nothing to do on this PC."),
-                _ => Check::new(id, title, Status::Info, "Could not be checked."),
+                    Status::Info,
+                    tr!("setup.nothing_to_do_on_this_pc"),
+                ),
+                _ => Check::new(id, title, Status::Info, tr!("setup.could_not_be_checked")),
             }
         }
         "gpupref" => {
-            let title = "GPU used by the layer";
+            let title = tr!("setup.gpu_used_by_the_layer");
             let exe = exe?;
             if facts.gpus.len() < 2 {
                 return None;
             }
             if facts.gpu_pref.as_deref().is_some_and(is_high_performance) {
-                Check::new(id, title, Status::Ok, "Set to High performance.")
+                Check::new(id, title, Status::Ok, tr!("setup.set_to_high_performance"))
             } else {
-                Check::new(id, title, Status::Warn, format!(
-                    "This PC has {} GPUs and {} isn't set to High performance: Windows may run it on the integrated one.",
-                    facts.gpus.len(), exe.file_name()?.to_string_lossy()
-                )).fix("Use High performance GPU", false)
+                Check::new(
+                    id,
+                    title,
+                    Status::Warn,
+                    tr!(
+                        "setup.this_pc_has_gpus_and_isn",
+                        len = facts.gpus.len(),
+                        a1 = exe.file_name()?.to_string_lossy()
+                    ),
+                )
+                .fix(tr!("setup.use_high_performance_gpu"), false)
             }
         }
         "hags" => {
             if !nvidia {
                 return None;
             }
-            let title = "Hardware-accelerated GPU scheduling";
+            let title = tr!("setup.hardware_accelerated_gpu_scheduling");
             match facts.hags {
                 Some(2) => Check::new(
                     id,
                     title,
                     Status::Ok,
-                    "On (needed for DLSS Frame Generation).",
+                    tr!("setup.on_needed_for_dlss_frame_generation"),
                 ),
                 Some(1) => Check::new(
                     id,
                     title,
                     Status::Warn,
-                    "Off: DLSS Frame Generation can't run.",
+                    tr!("setup.off_dlss_frame_generation_can_t"),
                 )
-                .fix("Turn on", true),
-                _ => Check::new(id, title, Status::Info, "Could not be read."),
+                .fix(tr!("setup.turn_on"), true),
+                _ => Check::new(id, title, Status::Info, tr!("setup.could_not_be_read")),
             }
         }
         "gamefiles" => check_game_files(&ctx.game_dir, &ctx.game_exe_name),
@@ -940,15 +993,20 @@ fn one(
         "remappers" => {
             let found = running_of(REMAPPERS, procs);
             if found.is_empty() {
-                Check::new(id, "Controller remappers", Status::Ok, "None running.")
+                Check::new(
+                    id,
+                    tr!("setup.controller_remappers"),
+                    Status::Ok,
+                    tr!("setup.none_running"),
+                )
             } else {
                 Check::new(
                     id,
-                    "Controller remappers",
+                    tr!("setup.controller_remappers"),
                     Status::Warn,
-                    format!(
-                        "{} running: it can swap triggers and bumpers or send each button twice. Close it while playing.",
-                        found.join(", ")
+                    tr!(
+                        "setup.running_it_can_swap_triggers_and",
+                        found = found.join(", ")
                     ),
                 )
             }
@@ -956,15 +1014,20 @@ fn one(
         "overlays" => {
             let found = running_of(OVERLAYS, procs);
             if found.is_empty() {
-                Check::new(id, "Overlays", Status::Ok, "None running.")
+                Check::new(
+                    id,
+                    tr!("setup.overlays"),
+                    Status::Ok,
+                    tr!("setup.none_running"),
+                )
             } else {
                 Check::new(
                     id,
-                    "Overlays",
+                    tr!("setup.overlays"),
                     Status::Warn,
-                    format!(
-                        "{} running: its overlay can crash Frame Generation or cost frames.",
-                        found.join(", ")
+                    tr!(
+                        "setup.running_its_overlay_can_crash_frame",
+                        found = found.join(", ")
                     ),
                 )
             }
@@ -976,9 +1039,12 @@ fn one(
             if ram > 0.0 {
                 if ram < 15.0 {
                     status = Status::Warn;
-                    notes.push(format!("{ram:.0} GB RAM: 16 GB or more is needed."));
+                    notes.push(tr!(
+                        "setup.gb_ram_16_gb_or_more",
+                        ram = format!("{:.0}", ram)
+                    ));
                 } else {
-                    notes.push(format!("{ram:.0} GB RAM."));
+                    notes.push(tr!("setup.gb_ram", ram = format!("{:.0}", ram)));
                 }
             }
             if let Some(d) = ctx
@@ -988,23 +1054,34 @@ fn one(
                 if let Some(free) = facts.free.get(&d).map(|b| b / (1u64 << 30) as f64) {
                     if free < 20.0 {
                         status = Status::Warn;
-                        notes.push(format!("Only {free:.0} GB free on {d}: (the shader cache drive): keep 20 GB free."));
+                        notes.push(tr!(
+                            "setup.only_gb_free_on_the_shader",
+                            free = format!("{:.0}", free),
+                            d = d
+                        ));
                     } else {
-                        notes.push(format!(
-                            "{free:.0} GB free on {d}: (the shader cache drive)."
+                        notes.push(tr!(
+                            "setup.gb_free_on_the_shader_cache",
+                            free = format!("{:.0}", free),
+                            d = d
                         ));
                     }
                 }
             }
             if notes.is_empty() {
-                Check::new(id, "Memory and disk", Status::Info, "Could not be read.")
+                Check::new(
+                    id,
+                    tr!("setup.memory_and_disk"),
+                    Status::Info,
+                    tr!("setup.could_not_be_read"),
+                )
             } else {
-                Check::new(id, "Memory and disk", status, notes.join(" "))
+                Check::new(id, tr!("setup.memory_and_disk"), status, notes.join(" "))
             }
         }
         "files" => files_check(ctx.install?, ctx.root),
         "dlss5" => {
-            let title = "DLSS 5";
+            let title = tr!("setup.dlss_5");
             let exe = exe?;
             let st = crate::dlss5::status(exe);
             if !st.exists {
@@ -1012,17 +1089,17 @@ fn one(
                     id,
                     title,
                     Status::Info,
-                    "Not set up (experimental). Get it with scripts\\Get-DLSS5.cmd, then turn on DLSS 5 in the launch options.",
+                    tr!("setup.not_set_up_experimental_get_it"),
                 )
             } else if !st.ready {
                 Check::new(
                     id,
                     title,
                     Status::Warn,
-                    format!(
-                        "{} is missing {}. Run scripts\\Get-DLSS5.cmd again; until then DLSS 5 can't be turned on.",
-                        st.folder,
-                        st.missing.join(", ")
+                    tr!(
+                        "setup.is_missing_run_scripts_get_dlss5",
+                        folder = st.folder,
+                        missing = st.missing.join(", ")
                     ),
                 )
             } else {
@@ -1035,9 +1112,12 @@ fn one(
                         id,
                         title,
                         Status::Warn,
-                        format!(
-                            "Files ready, but the DLSS 5 model asks for NVIDIA driver {}.{:02} or newer and this PC has {maj}.{min:02}: it may not start until the driver is updated.",
-                            DLSS5_MIN_DRIVER.0, DLSS5_MIN_DRIVER.1
+                        tr!(
+                            "setup.files_ready_but_the_dlss_5",
+                            a0 = DLSS5_MIN_DRIVER.0,
+                            a1 = format!("{:02}", DLSS5_MIN_DRIVER.1),
+                            maj = maj,
+                            min = format!("{:02}", min)
                         ),
                     ));
                 }
@@ -1046,41 +1126,45 @@ fn one(
                         id,
                         title,
                         Status::Warn,
-                        format!(
-                            "{} has no DLSS 5: it needs an NVIDIA RTX card.",
-                            if gpu.is_empty() { "This PC" } else { &gpu }
+                        tr!(
+                            "setup.has_no_dlss_5_it_needs",
+                            a0 = if gpu.is_empty() {
+                                tr!("setup.this_pc")
+                            } else {
+                                &gpu
+                            }
                         ),
                     ),
                     (Some("RTX20-40"), "RTX50") => Check::new(
                         id,
                         title,
                         Status::Bad,
-                        format!(
-                            "The model in {} is NVIDIA's RTX 50 build, which doesn't run on {gpu}. Get the RTX 20/30/40 build: Get-DLSS5.cmd \"<folder>\" RTX20-40.",
-                            st.folder
+                        tr!(
+                            "setup.the_model_in_is_nvidia_s",
+                            folder = st.folder,
+                            gpu = gpu
                         ),
                     ),
                     (Some("RTX50"), "RTX20-40") => Check::new(
                         id,
                         title,
                         Status::Info,
-                        format!(
-                            "Ready, with the patched RTX 20/30/40 model. NVIDIA's own build is the one made for {gpu}: Get-DLSS5.cmd \"<folder>\" RTX50."
-                        ),
+                        tr!("setup.ready_with_the_patched_rtx_20", gpu = gpu),
                     ),
                     (_, "other") => Check::new(
                         id,
                         title,
                         Status::Info,
-                        format!("Ready, with {}.", st.model_label),
+                        tr!("setup.ready_with", model_label = st.model_label),
                     ),
                     _ => Check::new(
                         id,
                         title,
                         Status::Ok,
-                        format!(
-                            "Ready in {} ({}). Turn it on in the launch options and choose DLSS as the upscaler in the game.",
-                            st.folder, st.model_label
+                        tr!(
+                            "setup.ready_in_turn_it_on_in",
+                            folder = st.folder,
+                            model_label = st.model_label
                         ),
                     ),
                 }
@@ -1095,17 +1179,101 @@ fn one(
 
 /// Run a PowerShell script as administrator; one Windows prompt. Errors if it was declined.
 fn elevated(script: &str) -> Result<()> {
-    let outer = format!(
-        "$p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-Command',\"{}\"; exit $p.ExitCode",
-        script.replace('"', "`\"")
+    run_powershell_as(script, true)
+}
+
+/// Runs `script` in PowerShell, as administrator (Windows' UAC prompt) when `admin`, and fails
+/// when it fails or the prompt is declined. The script goes in as -EncodedCommand, so no
+/// quoting is involved.
+fn run_powershell_as(script: &str, admin: bool) -> Result<()> {
+    let params = format!(
+        "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {}",
+        encode_command(script)
     );
-    let mut cmd = Command::new("powershell.exe");
-    cmd.args(["-NoProfile", "-NonInteractive", "-Command", &outer]);
-    let st = hidden(&mut cmd).status().context("starting PowerShell")?;
-    if !st.success() {
-        bail!("Not applied: the administrator prompt was declined or the change failed.");
+    match shell_run("powershell.exe", &params, None, admin)? {
+        0 => Ok(()),
+        code => bail!(tr!("setup.admin_command_failed", code = code)),
     }
-    Ok(())
+}
+
+/// PowerShell's -EncodedCommand form: base64 of the UTF-16LE text.
+fn encode_command(script: &str) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes: Vec<u8> = script
+        .encode_utf16()
+        .flat_map(|u| u.to_le_bytes())
+        .collect();
+    let mut out = String::with_capacity(bytes.len() * 4 / 3 + 4);
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
+        for k in 0..4 {
+            if k <= c.len() {
+                out.push(A[(n >> (18 - 6 * k) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// Starts `file` through the Windows shell, with the "runas" verb (a UAC prompt) when `admin`,
+/// hidden, waits for it and returns its exit code. A declined prompt is its own error.
+#[cfg(windows)]
+fn shell_run(file: &str, params: &str, dir: Option<&Path>, admin: bool) -> Result<u32> {
+    use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED};
+    use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
+    use windows::Win32::UI::Shell::{
+        SEE_MASK_NO_CONSOLE, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+    use windows::core::PCWSTR;
+    let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (verb, file_w, params_w) = (w(if admin { "runas" } else { "open" }), w(file), w(params));
+    let dir_w = dir.map(|d| w(&d.display().to_string()));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NO_CONSOLE,
+        lpVerb: PCWSTR(verb.as_ptr()),
+        lpFile: PCWSTR(file_w.as_ptr()),
+        lpParameters: PCWSTR(params_w.as_ptr()),
+        lpDirectory: dir_w
+            .as_ref()
+            .map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr())),
+        nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+    if let Err(e) = unsafe { ShellExecuteExW(&mut info) } {
+        if e.code() == ERROR_CANCELLED.to_hresult() {
+            bail!(tr!("setup.admin_prompt_declined"));
+        }
+        bail!(tr!(
+            "setup.admin_start_failed",
+            file = file,
+            e = e.message()
+        ));
+    }
+    if info.hProcess.is_invalid() {
+        bail!(tr!(
+            "setup.admin_start_failed",
+            file = file,
+            e = tr!("setup.no_process")
+        ));
+    }
+    let mut code = 1u32;
+    unsafe {
+        WaitForSingleObject(info.hProcess, INFINITE);
+        let _ = GetExitCodeProcess(info.hProcess, &mut code);
+        let _ = CloseHandle(info.hProcess);
+    }
+    Ok(code)
+}
+
+#[cfg(not(windows))]
+fn shell_run(_file: &str, _params: &str, _dir: Option<&Path>, _admin: bool) -> Result<u32> {
+    bail!(tr!("setup.windows_only"))
 }
 
 pub fn apply(id: &str, ctx: &Ctx) -> Result<String> {
@@ -1115,44 +1283,35 @@ pub fn apply(id: &str, ctx: &Ctx) -> Result<String> {
             elevated(&format!(
                 "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management' -Name PagingFiles -Type MultiString -Value '{drive}\\pagefile.sys 0 0'"
             ))?;
-            Ok("Pagefile set to System Managed. Restart Windows for it to take effect.".into())
+            Ok(tr!("setup.pagefile_set_to_system_managed_restart").to_string())
         }
         "hags" => {
             elevated(
                 "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers' -Name HwSchMode -Type DWord -Value 2",
             )?;
-            Ok("Hardware-accelerated GPU scheduling turned on. Restart Windows for it to take effect.".into())
+            Ok(tr!("setup.hardware_accelerated_gpu_scheduling_turned_on").to_string())
         }
         "nvprofile" => {
-            let inst = ctx.install.context("No install chosen.")?;
-            let kind = ctx.kind.context("Unknown layer kind.")?;
+            let inst = ctx.install.context(tr!("setup.no_install_chosen"))?;
+            let kind = ctx.kind.context(tr!("setup.unknown_layer_kind"))?;
             let args = kind
                 .nv_profile
                 .clone()
                 .filter(|a| a.len() == 1)
-                .context("This layer's command needs arguments.")?;
+                .context(tr!("setup.this_layer_s_command_needs_arguments_2"))?;
             let exe = ctx.root.resolve(&inst.exe);
-            let mut cmd = Command::new("powershell.exe");
-            cmd.args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                &format!(
-                    "$p = Start-Process -FilePath '{}' -ArgumentList '{}' -WorkingDirectory '{}' -Verb RunAs -Wait -PassThru -WindowStyle Hidden; exit $p.ExitCode",
-                    exe.display().to_string().replace('\'', "''"),
-                    args[0],
-                    exe.parent().unwrap_or(Path::new(".")).display().to_string().replace('\'', "''")
-                ),
-            ]);
-            match hidden(&mut cmd).status()?.code() {
-                Some(0) => Ok("NVIDIA shader cache profile applied.".into()),
-                _ => bail!(
-                    "The NVIDIA profile was not applied (the administrator prompt was declined or it failed)."
-                ),
+            let code = shell_run(&exe.display().to_string(), &args[0], exe.parent(), true)?;
+            match code {
+                0 => Ok(tr!("setup.nvidia_shader_cache_profile_applied").to_string()),
+                3 => Ok(tr!("setup.nothing_to_do_on_this_pc").to_string()),
+                _ => bail!(tr!(
+                    "setup.the_nvidia_profile_was_not_applied_code",
+                    code = code
+                )),
             }
         }
         "gpupref" => {
-            let inst = ctx.install.context("No install chosen.")?;
+            let inst = ctx.install.context(tr!("setup.no_install_chosen"))?;
             let exe = ctx.root.resolve(&inst.exe);
             let facts = read_facts(Some(&exe), &[]);
             let value = high_performance_value(facts.gpu_pref.as_deref().unwrap_or(""));
@@ -1169,14 +1328,14 @@ pub fn apply(id: &str, ctx: &Ctx) -> Result<String> {
                 "/f",
             ]);
             if !hidden(&mut cmd).status()?.success() {
-                bail!("Windows refused the GPU preference.");
+                bail!(tr!("setup.windows_refused_the_gpu_preference"));
             }
-            Ok(format!(
-                "{} now runs on the High performance GPU.",
-                exe.file_name().unwrap_or_default().to_string_lossy()
+            Ok(tr!(
+                "setup.now_runs_on_the_high_performance",
+                a0 = exe.file_name().unwrap_or_default().to_string_lossy()
             ))
         }
-        other => bail!("The launcher has no fix for {other}."),
+        other => bail!(tr!("setup.the_launcher_has_no_fix_for", other = other)),
     }
 }
 
@@ -1238,7 +1397,7 @@ mod tests {
         m.insert("memory".into(), false);
         assert!(before_play(&m, "pagefile"));
         assert!(!before_play(&m, "memory"));
-        assert!(CHECKS.iter().filter(|c| c.admin).count() == 3);
+        assert!(checks().into_iter().filter(|c| c.admin).count() == 3);
     }
 
     fn root(dir: &Path) -> Root {
@@ -1425,6 +1584,22 @@ mod tests {
         );
     }
 
+    /// The command a fix runs as administrator survives both PowerShell layers: spaces, quotes
+    /// and a registry-style path (run here without the UAC prompt).
+    #[test]
+    fn a_fix_script_reaches_the_second_powershell_intact() {
+        let t = tempfile::tempdir().unwrap();
+        let f = t.path().join("Session Manager it's.txt");
+        let script = format!(
+            "Set-Content -LiteralPath '{}' -Value 'HKLM:\\SYSTEM\\Session Manager x 0 0'",
+            f.display().to_string().replace('\'', "''")
+        );
+        run_powershell_as(&script, false).unwrap();
+        let got = fs::read_to_string(&f).unwrap();
+        assert_eq!(got.trim(), "HKLM:\\SYSTEM\\Session Manager x 0 0");
+        assert!(run_powershell_as("exit 3", false).is_err());
+    }
+
     /// The real PC (reads only). Prints what the checks say.
     #[test]
     fn this_pc() {
@@ -1441,7 +1616,7 @@ mod tests {
             dlss_path: r"D:\Games\dlss-310.9.16\bin\x64".into(),
             ..Default::default()
         };
-        let ids: Vec<String> = CHECKS
+        let ids: Vec<String> = checks()
             .iter()
             .filter(|c| c.id != "nvprofile")
             .map(|c| c.id.to_string())

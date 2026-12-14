@@ -1,4 +1,4 @@
-# Developing the Playthrough Launcher
+# Developing Vice Deck
 
 How to build, test and release it, and where the code is. For using it, see the
 [user guide](USER-GUIDE.md).
@@ -9,9 +9,9 @@ Requirements: Rust (stable), Node 22, and the WebView2 runtime.
 
 ```powershell
 npx --yes pnpm@10 install --frozen-lockfile
-npx --yes pnpm@10 tauri build     # exe: src-tauri\target\release\playthrough-launcher.exe
-cd src-tauri; cargo test          # 56 tests: saves, sync, detection, checks, crashes, options, mods, DLSS 5, ReShade profiles
-npx --yes pnpm@10 test:ui         # 34 UI tests in Edge over a fake back end
+npx --yes pnpm@10 tauri build     # exe: src-tauri\target\release\vice-deck.exe
+cd src-tauri; cargo test          # 58 tests: saves, sync, detection, checks, crashes, options, mods, DLSS 5, ReShade profiles
+npx --yes pnpm@10 test:ui         # 35 UI tests in Edge over a fake back end
 ```
 
 The UI tests (`tests/ui`, `playwright.config.ts`) start the Vite dev server and open
@@ -43,15 +43,36 @@ powershell -ExecutionPolicy Bypass -File scripts\make-release.ps1
    `npx pnpm@10 tauri build`.
    - `-SkipTests` skips the tests.
    - `-SkipBuild` packages the exe that's already built.
-3. **Packaging.** It creates `dist-release\playthrough-launcher-<version>-<branch>-<commit>\`,
+3. **Packaging.** It creates `dist-release\vice-deck-<version>-<branch>-<commit>\`,
    holding:
-   - `playthrough-launcher.exe`;
+   - `vice-deck.exe`;
    - `portable.flag` (leave it out with `-NoPortable`);
    - `README.md` and the `docs` folder;
    - `VERSION.txt`, with the version, branch, commit, build time and the exe's SHA-256.
 4. **Zip.** It zips that folder to `dist-release\<same name>.zip` and prints the path.
 
 No config, players, saves or logs from this PC are included.
+
+## On-screen text
+
+Every piece of text the launcher shows is in `locales/en.json`, keyed by area (`ui.playPanel.*`
+for the interface, `sync.*`, `setup.*` and so on for back-end messages). Vite bundles the file
+into the interface and the back end reads it with `include_str!`, so it ships inside the exe.
+
+- The interface uses `tr("key", { name: value })` from `src/i18n.ts`; the back end uses
+  `tr!("key", name = value)` from `src-tauri/src/i18n.rs`.
+- `{name}` is replaced by a value. `{n|one form|other form}` picks the first form when `n` is 1:
+  `"{n|{n} save|{n} saves} archived"`.
+- `npx pnpm@10 check:strings` (also run by `pnpm build`, so by every release) fails on any
+  text left in `src/main.ts` or the Rust sources outside the locale file, on keys used but
+  missing from it, and on keys no longer used. Code values that look like words go in
+  `scripts/strings-allowed.txt`.
+- Another language is a second file with the same keys. Both `src/i18n.ts` and `i18n.rs` have
+  a `setLocale` / `set_locale` that lays one over English; missing keys stay English.
+- The layer descriptions (`layer_kinds.json`), the known crash causes (`errors.json`) and the
+  chapter list (`chapters.json`) are data files of their own and stay in English for now.
+- In the code a layer is still an `Install` (`config.installs`, `install` fields): only the
+  words on screen changed in 0.13.0, so existing data reads as before.
 
 ## Code layout
 

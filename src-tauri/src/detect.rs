@@ -188,7 +188,12 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         if v.is_empty() || !Path::new(&v).exists() {
             return None;
         }
-        found.push(format!("{label}: {var} in {script_name}"));
+        found.push(tr!(
+            "detect.in",
+            label = label,
+            var = var,
+            script_name = script_name
+        ));
         Some(norm(Path::new(&v)))
     };
     let first_dir = |cands: Vec<PathBuf>, test: &dyn Fn(&Path) -> bool| -> Option<String> {
@@ -198,33 +203,38 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
             .map(|p| norm(&p))
     };
 
-    let shader_replace =
-        from_env("LARP_SHADER_REPLACE", &mut found, "Shader replace").or_else(|| {
-            let r = first_dir(
-                vec![
-                    repo.join("target").join("shader-replace"),
-                    exe_dir.join("shader-replace"),
-                ],
-                &|p| {
-                    fs::read_dir(p)
-                        .map(|mut r| r.next().is_some())
-                        .unwrap_or(false)
-                },
-            );
-            if r.is_some() {
-                found.push("Shader replace: found on disk".into());
-            }
-            r
-        });
-    let streamline = from_env("LARP_STREAMLINE_DIR", &mut found, "Streamline").or_else(|| {
-        let r = first_dir(vec![exe_dir.join("streamline")], &|p| {
-            has(p, "sl.interposer.dll")
-        });
+    let shader_replace = from_env(
+        "LARP_SHADER_REPLACE",
+        &mut found,
+        tr!("detect.shader_replace"),
+    )
+    .or_else(|| {
+        let r = first_dir(
+            vec![
+                repo.join("target").join("shader-replace"),
+                exe_dir.join("shader-replace"),
+            ],
+            &|p| {
+                fs::read_dir(p)
+                    .map(|mut r| r.next().is_some())
+                    .unwrap_or(false)
+            },
+        );
         if r.is_some() {
-            found.push("Streamline: streamline\\ beside the exe".into());
+            found.push(tr!("detect.shader_replace_found_on_disk").to_string());
         }
         r
     });
+    let streamline =
+        from_env("LARP_STREAMLINE_DIR", &mut found, tr!("detect.streamline")).or_else(|| {
+            let r = first_dir(vec![exe_dir.join("streamline")], &|p| {
+                has(p, "sl.interposer.dll")
+            });
+            if r.is_some() {
+                found.push(tr!("detect.streamline_streamline_beside_the_exe").to_string());
+            }
+            r
+        });
     let dlss = from_env("LARP_DLSS_PATH", &mut found, "DLSS").or_else(|| {
         let mut cands = vec![exe_dir.join("dlss")];
         // A DLSS SDK unpacked next to the layers (dlss-310.9.16\bin\x64).
@@ -250,13 +260,13 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         }
         let r = first_dir(cands, &|p| has(p, "nvngx_dlss.dll"));
         if let Some(d) = &r {
-            found.push(format!("DLSS: found on disk ({d})"));
+            found.push(tr!("detect.dlss_found_on_disk", d = d));
         }
         r
     });
     let sdl = from_env("LARP_SDL_PATH", &mut found, "SDL").or_else(|| {
         if has(&exe_dir, "SDL3.dll") {
-            found.push("SDL: SDL3.dll beside the exe".into());
+            found.push(tr!("detect.sdl_sdl3_dll_beside_the_exe").to_string());
             Some(norm(&exe_dir))
         } else {
             None
@@ -265,18 +275,18 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
     // The cache: the script's, else cache\ beside the exe, else <repo>-cache next to the repo.
     // Inside a .larp-root tree is refused only by a source build; elsewhere it's just noted.
     let source = crate::run::is_source_build(exe);
-    let env_cache = from_env("LARP_CACHE_DIR", &mut found, "Cache");
+    let env_cache = from_env("LARP_CACHE_DIR", &mut found, tr!("detect.cache"));
     let env_cache = match env_cache {
         Some(c) if under_larp_root(Path::new(&c)).is_some() && !source => {
-            check.push(format!(
-                "Cache: {c} is inside a folder holding .larp-root. Fine for a release or portable layer."
-            ));
+            check.push(tr!("detect.cache_is_inside_a_folder_holding", c = c));
             Some(c)
         }
         Some(c) if under_larp_root(Path::new(&c)).is_some() => {
             found.pop();
-            check.push(format!(
-                "Cache: {script_name} names {c}, inside a folder holding .larp-root, which the layer refuses. A folder outside it is suggested instead."
+            check.push(tr!(
+                "detect.cache_names_inside_a_folder_holding",
+                script_name = script_name,
+                c = c
             ));
             None
         }
@@ -285,9 +295,9 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
     let cache = env_cache.or_else(|| {
         let own = exe_dir.join("cache");
         if own.is_dir() && (!source || under_larp_root(&own).is_none()) {
-            found.push("Cache: cache\\ beside the exe".into());
+            found.push(tr!("detect.cache_cache_beside_the_exe").to_string());
             if under_larp_root(&own).is_some() {
-                check.push("Cache: cache\\ beside the exe is inside a folder holding .larp-root. Fine for a release or portable layer.".into());
+                check.push(tr!("detect.cache_cache_beside_the_exe_is").to_string());
             }
             return Some(norm(&own));
         }
@@ -296,11 +306,11 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
             repo.file_name().unwrap().to_string_lossy()
         ));
         if sib.is_dir() {
-            found.push("Cache: the folder named <install>-cache beside it".into());
+            found.push(tr!("detect.cache_the_folder_named_install_cache").to_string());
         } else {
-            check.push(format!(
-                "Cache: none found; {} is suggested (the layer creates it). Installs of the same kind can share one.",
-                sib.display()
+            check.push(tr!(
+                "detect.cache_none_found_is_suggested_the",
+                a0 = sib.display()
             ));
         }
         Some(norm(&sib))
@@ -320,7 +330,11 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         .unwrap_or("")
         .to_string();
     if !console.is_empty() {
-        found.push(format!("Console: {console} from {script_name}"));
+        found.push(tr!(
+            "detect.console_from",
+            console = console,
+            script_name = script_name
+        ));
     }
     let extra_env: Vec<String> = env
         .iter()
@@ -331,19 +345,17 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         .map(|(k, v)| format!("{k}={v}"))
         .collect();
     if !extra_env.is_empty() {
-        found.push(format!(
-            "Extra environment: {} setting{} from {script_name}",
-            extra_env.len(),
-            if extra_env.len() == 1 { "" } else { "s" }
+        found.push(tr!(
+            "detect.extra_environment_setting_from",
+            len = extra_env.len(),
+            script_name = script_name
         ));
     }
     if kind == "vodka" && in_target && shader_replace.is_none() {
-        check.push(
-            "Shader replace: not found. Build the shaders (target\\shader-replace) first.".into(),
-        );
+        check.push(tr!("detect.shader_replace_not_found_build_the").to_string());
     }
     if streamline.is_none() {
-        check.push("Streamline: not found (only needed for DLSS frame generation).".into());
+        check.push(tr!("detect.streamline_not_found_only_needed_for").to_string());
     }
     let game_dir = env
         .get("LARP_GAME_DIR")

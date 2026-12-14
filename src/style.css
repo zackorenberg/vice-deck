@@ -26,7 +26,7 @@ button:disabled { opacity: .5; cursor: default; }
 input, select, textarea { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
 input[type=checkbox] { width: auto; }
 textarea { width: 100%; min-height: 70px; font-family: Consolas, monospace; font-size: 12px; }
-label.f { display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 6px 0; }
+label.f { display: grid; grid-template-columns: 170px minmax(200px, 1fr) fit-content(45%); gap: 8px; align-items: center; margin: 6px 0; }
 label.f input:not([type=checkbox]):not([type=color]), label.f select, label.f textarea { width: 100%; min-width: 0; }
 label.f input[type=checkbox], label.f input[type=color] { justify-self: start; }
 input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }

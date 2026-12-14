@@ -11,7 +11,7 @@ const nav = (page: Page, label: string) => page.locator("nav button", { hasText:
 test.beforeEach(async ({ page }) => {
   await page.goto("/tests/ui/harness.html");
   // The first page load waits for Vite to prepare its dependencies.
-  await expect(page.locator("nav h1")).toHaveText("Playthrough Launcher", { timeout: 30_000 });
+  await expect(page.locator("nav h1")).toHaveText("Vice Deck", { timeout: 30_000 });
 });
 
 test.describe("Tools: PC checks", () => {
@@ -72,7 +72,7 @@ test.describe("Tools: install files and shader preparation", () => {
     await expect(prep.locator("button")).toHaveText(["Full", "Balanced", "Fast"]);
     await prep.locator("button", { hasText: "Balanced" }).click();
     expect((await calls(page, "tool"))[0].args.tool).toBe("translate:balanced");
-    await expect(page.locator("main h2")).toContainText("translate");
+    await expect(page.locator("main h2")).toContainText("Shader preparation");
   });
 });
 
@@ -103,7 +103,7 @@ test.describe("Options", () => {
 
 test.describe("Launch options", () => {
   test("an install's options start at the layer default and are saved", async ({ page }) => {
-    await nav(page, "Installs");
+    await nav(page, "Layers");
     await page.locator("tr", { hasText: "VODKA 0.7.0" }).locator("button", { hasText: "Edit" }).click();
     const res = page.locator('select[data-option="resolution"]');
     await expect(res).toHaveValue("2560x1440");
@@ -120,8 +120,8 @@ test.describe("Launch options", () => {
     await page.locator(".card button.more").first().click();
     const res = page.locator('.modal select[data-option="resolution"]');
     await expect(res).toHaveValue("");
-    await expect(res.locator("option").first()).toHaveText("The install's (2560 × 1440)");
-    await expect(page.locator('.modal select[data-option="dlss_preset"] option').first()).toHaveText("The install's (layer default)");
+    await expect(res.locator("option").first()).toHaveText("The layer's (2560 × 1440)");
+    await expect(page.locator('.modal select[data-option="dlss_preset"] option').first()).toHaveText("The layer's (layer default)");
     await res.selectOption("1920x1080");
     await page.locator(".modal button", { hasText: "Save" }).click();
     const p = (await calls(page, "update_player"))[0].args.player as { options: Record<string, string>; mods: string };
@@ -130,7 +130,7 @@ test.describe("Launch options", () => {
   });
 
   test("adding an install shows its files and offers the admin checks", async ({ page }) => {
-    await nav(page, "Installs");
+    await nav(page, "Layers");
     await page.locator("main button", { hasText: /^Add$/ }).click();
     await page.locator(".panel label", { hasText: "Name" }).locator("input").fill("New VODKA");
     await page.locator(".panel button", { hasText: "Save" }).click();
@@ -186,7 +186,7 @@ test.describe("Play", () => {
 
   test("with nothing failing, Play starts straight away", async ({ page }) => {
     await page.locator("button", { hasText: "Play as Zac" }).click();
-    await expect(page.locator("main h2")).toContainText("play");
+    await expect(page.locator("main h2")).toContainText("Play");
     expect(await calls(page, "play")).toHaveLength(1);
   });
 
@@ -264,27 +264,27 @@ test.describe("Play", () => {
 
 test.describe("Find installs next to the launcher", () => {
   test("shows every install with progress; one level by default, further up when ticked", async ({ page }) => {
-    await nav(page, "Installs");
+    await nav(page, "Layers");
     await page.locator("#find-installs").click();
     const m = page.locator(".modal");
     await expect(m.locator("#find-wider")).not.toBeChecked();
-    await expect(m.locator("#find-status")).toContainText("2 installs found, 1 not added yet");
+    await expect(m.locator("#find-status")).toContainText("2 layers found, 1 not added yet");
     await expect(m.locator("#find-bar > div")).toHaveAttribute("style", /width: 100%/);
     await expect(m.locator('[data-found="VODKA 0.7.0"]')).toContainText("already added");
     await expect(m.locator('[data-found="VODKA 0.7.0"] button')).toHaveCount(0);
     expect((await calls(page, "find_installs"))[0].args.wider).toBe(false);
     await m.locator("#find-wider").check();
-    await expect(page.locator(".modal #find-status")).toContainText("3 installs found");
+    await expect(page.locator(".modal #find-status")).toContainText("3 layers found");
     await expect(page.locator(".modal")).toContainText("VODKA old");
     expect((await calls(page, "find_installs")).at(-1)!.args.wider).toBe(true);
     // Use fills the form.
     await page.locator('.modal [data-found="larp 1.3"] button', { hasText: "Use" }).click();
-    await expect(page.locator(".panel h3", { hasText: "New install" })).toBeVisible();
+    await expect(page.locator(".panel h3", { hasText: "New layer" })).toBeVisible();
     await expect(page.locator(".panel label", { hasText: "Name" }).locator("input")).toHaveValue("larp 1.3");
   });
 
   test("the progress bar moves while searching", async ({ page }) => {
-    await nav(page, "Installs");
+    await nav(page, "Layers");
     await page.locator("#find-installs").click();
     await expect(page.locator(".modal #find-status")).toContainText(/of 2: C:\\dir/);
     await expect(page.locator(".modal #find-status")).toContainText("found");
@@ -292,8 +292,8 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.12.7");
-  await nav(page, "Installs");
+  await expect(page.locator("#version")).toHaveText("v0.13.0");
+  await nav(page, "Layers");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");
   await expect(row.locator(".warn")).toContainText("Fine for a release or portable layer");
@@ -427,7 +427,7 @@ test("a profile from a preset carries DLSS 5, and the Play panel says so", async
   // Pick it for the player: the DLSS 5 select now names the profile as where "on" comes from.
   await nav(page, "Play");
   await page.locator("#q-profile").selectOption("dlss5");
-  await expect(page.locator("#q-reshade option").first()).toHaveText("Profile's (On, the install's ReShade setup)");
+  await expect(page.locator("#q-reshade option").first()).toHaveText("Profile's (On, the layer's ReShade setup)");
 });
 
 test("import from other installs makes profiles only from the ticked files", async ({ page }) => {
@@ -471,7 +471,7 @@ test("ReShade profiles: made, linked to a settings profile, shaders added, folde
   // Add-ons: the DLSS 5 one from the install, and one of the profile's own.
   await nav(page, "Settings");
   await page.locator('[data-reshade="dlss-5"]').click();
-  await expect(page.locator('[data-addon="renodx-dlss5.addon64"]')).toContainText("from the install");
+  await expect(page.locator('[data-addon="renodx-dlss5.addon64"]')).toContainText("from the layer");
   await page.locator("#rs-add-addons").click();
   expect((await calls(page, "reshade_add")).at(-1)!.args.what).toBe("addons");
   await page.locator('[data-addon="renodx-dlss5.addon64"] input').uncheck();
@@ -499,4 +499,17 @@ test("ReShade profiles: made, linked to a settings profile, shaders added, folde
   expect(JSON.stringify((await calls(page, "save_profile")).at(-1)!.args)).toContain('"console":"series-s"');
   await expect(page.locator("#profile-links")).toHaveClass(/quick-host/);
   await expect(page.locator("h3").filter({ hasText: "Profile: High 2" })).toBeVisible();
+});
+
+test("every page's text comes from the locale file: no key shows in its place", async ({ page }) => {
+  const key = /\bui\.[a-z][A-Za-z0-9]*\.[a-z0-9_]+/;
+  for (const label of ["Play", "Settings", "Layers", "Options & paths", "Tools", "Troubleshooting"]) {
+    await nav(page, label);
+    await expect(page.locator("main")).not.toBeEmpty();
+    expect(await page.locator("body").innerText(), label).not.toMatch(key);
+  }
+  await nav(page, "Play");
+  await page.locator(".panel.play #q-more summary").click();
+  await page.locator("button", { hasText: "Saves" }).first().click();
+  expect(await page.locator("body").innerText()).not.toMatch(key);
 });

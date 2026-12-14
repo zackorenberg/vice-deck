@@ -41,8 +41,9 @@ impl Root {
             });
         }
         let Ok(appdata) = std::env::var("APPDATA") else {
-            bail!("APPDATA is not set")
+            bail!(tr!("store.appdata_is_not_set"))
         };
+        // The folder keeps the launcher's first name, so an upgrade finds its data.
         let root = PathBuf::from(appdata).join("playthrough-launcher");
         std::fs::create_dir_all(&root)?;
         Ok(Root {

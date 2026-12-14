@@ -116,15 +116,15 @@ impl ShaderStats {
             parts.push(format!(
                 "{} {d} / {t}",
                 if finished {
-                    "Shader preparation finished:"
+                    tr!("output.shader_preparation_finished")
                 } else {
-                    "Shader preparation incomplete:"
+                    tr!("output.shader_preparation_incomplete")
                 }
             ));
         }
         for (label, v) in [
             ("cached", self.cached),
-            ("newly translated", self.newly_translated),
+            (tr!("output.newly_translated"), self.newly_translated),
             ("pipelines", self.pipelines),
             ("skipped", self.skipped),
         ] {
@@ -139,15 +139,13 @@ impl ShaderStats {
     pub fn notes(&self) -> Vec<String> {
         let mut v = vec![];
         if self.retired > 0 {
-            v.push(format!(
-                "{} replacement shader{} in the shader-replace folder {} retired by this version: the layer used its own translation instead. The folder may be from another version; the install check (Tools) looks at it.",
-                self.retired,
-                if self.retired == 1 { "" } else { "s" },
-                if self.retired == 1 { "is" } else { "are" }
+            v.push(tr!(
+                "output.replacement_shader_in_the_shader_replace",
+                retired = self.retired
             ));
         }
         if self.unsupported_mode {
-            v.push("This layer does not know the preparation mode asked for. Pick Full, which every version understands.".into());
+            v.push(tr!("output.this_layer_does_not_know_the").to_string());
         }
         v
     }

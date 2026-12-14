@@ -79,7 +79,7 @@ pub fn pull(pp: &PlayerPaths, larp: &Path) -> Result<usize> {
     if now == 0 || Some(now) == recorded(pp) || now == fingerprint(&pp.saves()) {
         return Ok(0);
     }
-    Ok(crate::saves::archive(larp, &pp.library(), Some("larp's own folder"))?.len())
+    Ok(crate::saves::archive(larp, &pp.library(), Some(tr!("larpdir.larp_s_own_folder")))?.len())
 }
 
 /// Copy the player's saves into `larp`, moving what was there to `<larp's root>\_to_delete`.
@@ -87,25 +87,30 @@ pub fn push(pp: &PlayerPaths, larp: &Path, bin_root: &Path) -> Result<String> {
     let src = pp.saves();
     let want = fingerprint(&src);
     if want == 0 {
-        return Ok("The player has no saves yet; larp's folder was left alone.".into());
+        return Ok(tr!("larpdir.the_player_has_no_saves_yet").to_string());
     }
     if fingerprint(larp) == want {
         fs::write(pp.dir.join(RECORD), want.to_string())?;
-        return Ok(format!("{} already matches.", larp.display()));
+        return Ok(tr!("larpdir.already_matches", a0 = larp.display()));
     }
     let mut note = String::new();
     if larp.exists() {
         let moved = crate::util::move_to_delete(bin_root, larp)?;
-        note = format!(" What was there is in {}.", moved.display());
+        note = tr!("larpdir.what_was_there_is_in", a0 = moved.display());
     }
     let n = crate::util::copy_tree(&src, larp)?;
     fs::write(pp.dir.join(RECORD), fingerprint(larp).to_string())?;
-    Ok(format!("{n} files copied to {}.{note}", larp.display()))
+    Ok(tr!(
+        "larpdir.files_copied_to",
+        n = n,
+        a0 = larp.display(),
+        note = note
+    ))
 }
 
 /// The usual places: larp's folder on this PC and its `_to_delete` beside `larp\data`.
 pub fn push_here(pp: &PlayerPaths) -> Result<String> {
-    let larp = folder().ok_or_else(|| anyhow::anyhow!("LOCALAPPDATA is not set"))?;
+    let larp = folder().ok_or_else(|| anyhow::anyhow!(tr!("larpdir.localappdata_is_not_set")))?;
     let bin_root = larp.ancestors().nth(3).unwrap_or(&larp).to_path_buf();
     push(pp, &larp, &bin_root)
 }

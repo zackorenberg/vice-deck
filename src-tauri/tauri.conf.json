@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Playthrough Launcher",
-  "mainBinaryName": "playthrough-launcher",
-  "version": "0.12.7",
+  "productName": "Vice Deck",
+  "mainBinaryName": "vice-deck",
+  "version": "0.13.0",
   "identifier": "local.playthrough-launcher",
   "build": {
     "beforeDevCommand": "npx --yes pnpm@10 dev",
@@ -13,7 +13,7 @@
   "app": {
     "windows": [{
       "label": "main",
-      "title": "Playthrough Launcher",
+      "title": "Vice Deck",
       "width": 1100,
       "height": 740,
       "minWidth": 860,

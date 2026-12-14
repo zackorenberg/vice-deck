@@ -1,4 +1,4 @@
-# Playthrough Launcher: user guide
+# Vice Deck: user guide
 
 The full manual. For an overview, see the [README](../README.md).
 
@@ -12,11 +12,11 @@ The full manual. For an overview, see the [README](../README.md).
 6. [After the game closes](#after-the-game-closes)
 7. [Settings profiles and overrides](#settings-profiles-and-overrides)
 8. [The archive](#the-archive)
-9. [Installs](#installs)
+9. [Layers](#layers)
 10. [Options and paths](#options-and-paths)
 11. [Tools](#tools)
 12. [PC checks](#pc-checks)
-13. [Install files and download scripts](#install-files-and-download-scripts)
+13. [Layer files and download scripts](#layer-files-and-download-scripts)
 14. [Launch options](#launch-options)
 15. [Mods](#mods)
 16. [DLSS 5](#dlss-5)
@@ -29,14 +29,14 @@ The full manual. For an overview, see the [README](../README.md).
 
 ## Running it
 
-Run `playthrough-launcher.exe`. It's one file of about 9 MB. It needs the Microsoft Edge
+Run `vice-deck.exe`. It's one file of about 9 MB. It needs the Microsoft Edge
 WebView2 runtime, which Windows 10 and 11 already have.
 
 **Portable mode:** with a file named `portable.flag` beside the exe, everything the launcher
 writes goes in that folder: config, profiles, players, logs. Paths inside that folder are
 stored relative, so you can move the folder or copy it to another drive.
 
-Without `portable.flag`, everything goes to `%APPDATA%\playthrough-launcher`.
+Without `portable.flag`, everything goes to `%APPDATA%\playthrough-launcher` (the folder keeps the launcher's first name, so an upgrade finds its data).
 
 Release packages from `scripts\make-release.ps1` include `portable.flag`.
 
@@ -46,12 +46,12 @@ Inside the launcher's data folder (the exe's folder in portable mode):
 
 | Path | What it holds |
 | --- | --- |
-| `config.json` | Installs, paths, the default install and profile, the sync folder, this PC's name |
+| `config.json` | Layers, paths, the default layer and profile, the sync folder, this PC's name |
 | `layer_kinds.json` | How to run each kind of layer (arguments, preload, progress patterns). Written on first start. You can edit it. |
 | `chapters.json` | The chapter list used to sort the archive. Written on first start. You can edit it. |
 | `errors.json` | The troubleshooting database. Written on first start. You can edit it. |
 | `profiles\<id>.json` | Settings profiles |
-| `schemas\<install>.json` | Each install's settings descriptions, read from its own `settings.ini` comments |
+| `schemas\<layer>.json` | Each layer's settings descriptions, read from its own `settings.ini` comments |
 | `players\<id>\` | One folder per player (below) |
 | `logs\launcher.log`, `logs\sync.log` | The launcher's own log, and the sync log |
 | `_to_delete\` | Anything the launcher "deletes" is moved here. Empty it yourself. |
@@ -60,21 +60,21 @@ A player's folder `players\<id>\`:
 
 | Path | What it holds |
 | --- | --- |
-| `player.json` | Name, colour, profile, overrides, install, console, locked flag, notes, pins, sync id |
+| `player.json` | Name, colour, profile, overrides, layer, console, locked flag, notes, pins, sync id |
 | `data\` | The layer's data folder for this player (`LARP_DATA_DIR`). The game's saves are in `data\7952987A\saves`. |
 | `data\7952987A\settings.ini` | Written by the launcher before every launch |
 | `data\bindings.ini` | Keyboard and mouse bindings. A new player gets a copy of the most recently changed one. |
 | `library\` | The archive: one folder per distinct save, in the same format as `save-manager\saves.ps1` |
 | `backups\saves-<time>.zip` | A zip of the whole saves folder after every session |
 | `logs\` | One log per run |
-| `history.jsonl` | One line per session: time, install, exit code, length, backup, saves archived |
+| `history.jsonl` | One line per session: time, layer, exit code, length, backup, saves archived |
 | `sync.json`, `sync-out\` | Sync state for this PC (only for synced players) |
 
 ## First setup
 
-1. **Installs → Detect from a folder…** Pick a layer's folder (the repo, its `portable` folder,
-   `target\release`, or an unzipped release) and the form fills in. See [Installs](#installs).
-   **Find installs next to the launcher** does the same for every `larp*` / `vodka*` folder up to
+1. **Layers → Detect from a folder…** Pick a layer's folder (the repo, its `portable` folder,
+   `target\release`, or an unzipped release) and the form fills in. See [Layers](#layers).
+   **Find layers next to the launcher** does the same for every `larp*` / `vodka*` folder up to
    three levels above the launcher.
 2. **Paths & import.** Set the game folder (the one with `game_scarlett_master.exe`), and the
    save-manager folder if you want to import its library.
@@ -82,7 +82,7 @@ A player's folder `players\<id>\`:
    - **larp's default folder** copies your current saves into the player.
    - **Import library** copies `save-manager\library` into the player's archive.
 4. **Settings → + From a settings.ini…** turns an existing `settings.ini` into a profile.
-   **Read schema from a settings.ini…** gives each install its key names, descriptions and
+   **Read schema from a settings.ini…** gives each layer its key names, descriptions and
    allowed values.
 
 ## Players
@@ -98,10 +98,10 @@ overrides. The cards on **Play** show:
 Click a card to select that player. Under the cards, the player's **Play panel** has the
 choices that matter before a run, each saved for that player as soon as it changes:
 
-- **Install**, **Profile** and **Console**;
-- **Mods** (the install's folder, the player's own folder then the install's, or none), with
+- **Layer**, **Profile** and **Console**;
+- **Mods** (the layer's folder, the player's own folder then the layer's, or none), with
   **Manage…** for the mod list;
-- **DLSS 5 (experimental)**: on, off or the install's choice, with **Set up…** for its files.
+- **DLSS 5 (experimental)**: on, off or the layer's choice, with **Set up…** for its files.
   It says when the files aren't set up;
 - **While playing:** show FPS and frame time, and minimize the launcher. These are for every
   player, and are also under Options & paths;
@@ -117,9 +117,9 @@ The card's buttons:
 - **Settings:** this player's overrides.
 - **⋯:** edit the player.
   - **Name** and **Colour**.
-  - **Install:** which install this player uses. The default is the one chosen at the top of
+  - **Layer:** which layer this player uses. The default is the one chosen at the top of
     the Play screen.
-  - **Console:** Series X or Series S, or the install's own setting.
+  - **Console:** Series X or Series S, or the layer's own setting.
   - **Locked:** restores then need the player's name typed.
   - **Save manager:** also copy this player's archived saves into the save manager's `library`
     folder (the Save-manager folder under Paths). Saves it already has (same hash) are skipped,
@@ -129,7 +129,7 @@ The card's buttons:
   - **Delete:** moves the whole player folder to `_to_delete`. You type the name to confirm.
 
 The panel under the cards has the selected player's profile, **Back up now**, **Preload**
-and **▶ Play**, plus any warnings, such as no install or the game exe not being found.
+and **▶ Play**, plus any warnings, such as no layer or the game exe not being found.
 
 ## Playing
 
@@ -145,7 +145,7 @@ and **▶ Play**, plus any warnings, such as no install or the game exe not bein
 4. Builds the environment:
    - It removes every `LARP_*` and `VODKA_*` variable inherited from Windows.
    - It sets the game folder, cache, data folder (the player's), bindings and shader-replace
-     paths, plus the install's extra `NAME=value` lines.
+     paths, plus the layer's extra `NAME=value` lines.
 5. Starts the layer's `run` command. The **Running** screen shows the live log, a progress line
    with a rate and an estimated finish time while shaders build, and **Stop** / **Force stop**.
    Windows is kept awake during the run.
@@ -178,15 +178,15 @@ For a Play session, the launcher does the following:
   player can pick another.
 - A player's **overrides** sit on top of its profile. Each key shows where its value comes
   from: an override, the profile, or the layer default. **Clear override** removes one.
-- The editor reads each install's **schema** from the layer's own `settings.ini` comments:
+- The editor reads each layer's **schema** from the layer's own `settings.ini` comments:
   - label and description;
   - allowed values, shown as a list or as free entry for ranges;
   - when the change takes effect;
   - which `LARP_*` variable overrides the key.
 
-  If that variable is set on an install, the editor marks the key as overridden by the
+  If that variable is set on a layer, the editor marks the key as overridden by the
   environment.
-- Keys the install's schema doesn't know are listed separately and are never written.
+- Keys the layer's schema doesn't know are listed separately and are never written.
 - **Duplicate**, **Rename**, **Delete** and **Make default** are on each profile.
 
 ### Making profiles
@@ -195,11 +195,11 @@ For a Play session, the launcher does the following:
 |---|---|
 | **+ New profile** | An empty profile |
 | **+ From a preset…** | A profile from a built-in starting point (below) |
-| **+ Import from other installs…** | Lists every `settings.ini` other installs and layers wrote, newest first, with their main values. Tick the ones to keep and name them; only those become profiles. Nothing changes in those folders |
+| **+ Import from other layers…** | Lists every `settings.ini` other layers and layer versions wrote, newest first, with their main values. Tick the ones to keep and name them; only those become profiles. Nothing changes in those folders |
 | **+ From a settings.ini…** | One file you pick |
 | **Duplicate** (on a profile) | A copy of the profile under a new name: its settings, launch options and DLSS 5 / ReShade choice |
 
-The import looks in the launcher's folder and the one above it, each install's folder, larp's
+The import looks in the launcher's folder and the one above it, each layer's folder, larp's
 own data folder (`%LOCALAPPDATA%\larp\data`) and the players' data folders. **Look in another
 folder…** searches one more.
 
@@ -217,15 +217,15 @@ Built-in presets:
 
 Above its keys, a profile has these fields:
 
-- **DLSS 5 / ReShade**: Off (the default), On with the install's ReShade setup, or On with a
+- **DLSS 5 / ReShade**: Off (the default), On with the layer's ReShade setup, or On with a
   ReShade profile (next section). A player's own choice on the Play panel wins; with neither,
-  DLSS 5 is off. The install's DLSS 5 launch option is no longer used.
+  DLSS 5 is off. The layer's DLSS 5 launch option is no longer used.
 - **Console**: Series X or Series S for every player on this profile (handy on a PC that needs
-  Series S). A player's own console wins; with neither, the install's is used.
+  Series S). A player's own console wins; with neither, the layer's is used.
 - **Launch options**: resolution, DLSS preset and the rest, folded underneath, laid out as on
   the Play panel.
 
-At Play the order is: the layer's default, then the install, then the player's profile, then
+At Play the order is: the layer's built-in default, then the layer's own choice under Layers, then the player's profile, then
 the player's own choices. So one profile can be "Steady 30" with DLSS 5 off and another
 "Max detail" with DLSS 5 on and its own ReShade look; switching the Profile on the Play panel
 switches all of it. The Play panel's DLSS 5 select says "Profile's (On)" when the value comes
@@ -246,7 +246,7 @@ depends on the layer:
 
 A **ReShade profile** is a ReShade setup of its own, in `reshade-profiles\<name>\` in the
 launcher's folder. Each one is fully separate: nothing in it is shared with another profile.
-Only ReShade itself (`ReShade64.dll`) and the DLSS 5 files stay in the install's `dlss5`
+Only ReShade itself (`ReShade64.dll`) and the DLSS 5 files stay in the layer's `dlss5`
 folder, as a fresh install has them. It holds:
 
 | File or folder | What it is |
@@ -276,15 +276,15 @@ before) and moves the shared folder to `_to_delete`. An add-on put beside a prof
   `TextureSearchPaths` (the profile's own folders only), `IntermediateCachePath` (its `Cache\`),
   `PresetPath` if none is set, and the add-on's `NRRuntimePath` (the DLSS 5 model). What you
   change in the game is saved into the profile.
-- ReShade itself and the DLSS 5 files stay in the install's `dlss5` folder and are never copied
+- ReShade itself and the DLSS 5 files stay in the layer's `dlss5` folder and are never copied
   into a profile. Texture mods that are game mods (`.dll`, `.asi`) go under **Mods**.
-- A player can pick a different ReShade profile, the install's setup, or Off on the Play panel.
+- A player can pick a different ReShade profile, the layer's setup, or Off on the Play panel.
 - **Add-ons:** each ReShade profile has an `Addons\` folder, and ReShade loads add-ons from it.
   **Add add-ons…** takes `.addon64` files or a zip; each has an on/off tick (off = a `.off`
-  ending). At the profile's first DLSS 5 run, the add-ons beside ReShade in the install's
+  ending). At the profile's first DLSS 5 run, the add-ons beside ReShade in the layer's
   `dlss5\reshade` (the DLSS 5 add-on among them, with its settings file) are copied in once, as
-  a fresh install has them, marked "from the install". After that they're the profile's own: a
-  run never copies or replaces them, so a newer add-on in the install reaches a profile only if
+  a fresh install has them, marked "from the layer". After that they're the profile's own: a
+  run never copies or replaces them, so a newer add-on in the layer reaches a profile only if
   you add it there. Untick one to leave it out.
 - **Load only the preset's effects (faster start)** is on for every new ReShade profile: ReShade
   compiles just the effects the preset uses. A shader pack compiled in full can take a minute or
@@ -325,13 +325,13 @@ first) and **Backups**. The open view's button is coloured.
 Restoring never overwrites a version. It adds a new `v<N>` above the highest existing one,
 the way the game itself saves.
 
-## Installs
+## Layers
 
-An install is one build of a layer:
+A layer here is one build of a translation layer (VODKA, larp or a fork of either) on this PC:
 
 - name and kind (larp or VODKA);
 - the exe;
-- the cache folder, which can be shared by installs of the same kind;
+- the cache folder, which can be shared by layers of the same kind;
 - optional shader-replace, DLSS, Streamline and SDL paths;
 - the default console;
 - extra environment lines.
@@ -341,9 +341,9 @@ The table warns about:
 - missing files;
 - a cache folder inside a `.larp-root` tree, which the layer refuses;
 - a VODKA source build without its shader-replace folder;
-- installs that share a cache.
+- layers that share a cache.
 
-One install is the default. Each player can use another.
+One layer is the default. Each player can use another.
 
 **Detect from a folder…** searches the folder you pick, four levels down, for `larp.exe` and
 `vodka.exe`, and fills in every field it can for each one:
@@ -363,7 +363,7 @@ One install is the default. Each player can use another.
 - DLSS falls back to a `dlss*` SDK folder next to the layers, for example
   `dlss-310.9.16\bin\x64`.
 - A cache inside a folder holding `.larp-root` is refused by the layer, so in that case a
-  `<install>-cache` folder beside it is suggested instead.
+  `<layer>-cache` folder beside it is suggested instead.
 - If the script names a game folder and none is set yet, the form offers **Use it**.
 - Under the form, each field says where its value came from, and anything to check is
   flagged ⚠.
@@ -405,7 +405,7 @@ Nothing is saved until you press **Save**.
 
 ## Tools
 
-These run for the selected player with its install:
+These run for the selected player with its layer:
 
 - **Warm / preload pipelines:**
   - VODKA watches the log and closes the layer once every queued pipeline is built.
@@ -423,7 +423,7 @@ These run for the selected player with its install:
 - **Show active paths:** the layer's `config` command.
 - **Mods…:** see [Mods](#mods).
 - **Open data / cache folder**, **Open launcher logs**.
-- **PC checks** and **Install files**: below.
+- **PC checks** and **Layer files**: below.
 
 ## PC checks
 
@@ -440,20 +440,22 @@ is changed unless you press a fix button.
 | GPU used by the layer | only with two or more GPUs: Windows' per-app setting for the layer's exe | **Use High performance GPU** (no admin) |
 | Hardware-accelerated GPU scheduling *(admin)* | on (needed for DLSS Frame Generation) | **Turn on** (administrator prompt, restart) |
 | Game files | `game_scarlett_master.exe` starts with `MZ`, `appdata0.rpf`, `data\ttdb\graphics\ttdb_graphics.ttpf` | none |
-| Shader replacements | the install's shader-replace folder exists, isn't empty, and isn't a Victory pack (`.shader-pack-version`) | none |
+| Shader replacements | the layer's shader-replace folder exists, isn't empty, and isn't a Victory pack (`.shader-pack-version`) | none |
 | Controller remappers | DS4Windows, DSX, reWASD, x360ce, JoyToKey, AntiMicroX running | none |
 | Overlays | RivaTuner / MSI Afterburner running | none |
 | Memory and disk | RAM (16 GB or more), free space on the shader cache drive (20 GB) | none |
-| Install files | the required runtime files; see below | none |
+| Layer files | the required runtime files; see below | none |
 
 Checks marked *admin* need administrator rights to fix (and larp's profile command needs them
-to check). They are off before Play by default. When you add an install, the launcher offers to
-run them once.
+to check). They are off before Play by default. When you add a layer, the launcher offers to
+run them once. Their fix buttons ask Windows for administrator rights (the UAC prompt); the launcher
+itself never runs as administrator. If the prompt is declined or the change fails, the result
+says which, and `logs\launcher.log` keeps a line for every fix tried.
 
-## Install files and download scripts
+## Layer files and download scripts
 
-Tools → **Check install files** (and the dialog after adding an install, or **Check** on the
-Installs page) looks for each runtime beside the layer's exe, or in the install's own DLSS /
+Tools → **Check layer files** (and the dialog after adding a layer, or **Check** on the
+Layers page) looks for each runtime beside the layer's exe, or in the layer's own DLSS /
 Streamline / SDL folder when set, and compares each file's SHA-256 with the published one:
 
 - **✓ Verified**; **ℹ Present but another version** (fine if it works); **⚠ Incomplete**;
@@ -461,7 +463,7 @@ Streamline / SDL folder when set, and compares each file's SHA-256 with the publ
 - The game files and the shader-replace folder are checked here too.
 
 The launcher downloads nothing. The release has a `scripts` folder; each `.cmd` takes the
-install's folder (or asks for it), downloads from the publisher, checks the archive's and each
+layer's folder (or asks for it), downloads from the publisher, checks the archive's and each
 file's SHA-256 (and the signer for MFG-Unlocker), and never deletes: a different existing file
 is renamed `<name>.old-<time>`. **Copy command** copies the exact command line for a missing
 component.
@@ -497,8 +499,8 @@ environment variable or adds a game argument after `--`:
   can change it; DLSS preset, MFG-Unlocker, Ray tracing, Performance overlay,
   Tearing, GPU crash diagnostics).
 
-An install's options start at **Layer default** (nothing set). A player's start at **The
-install's (…)**, showing what that is. A player's choice wins over the install's. The values
+A layer's options start at **Layer default** (nothing set). A player's start at **The
+layer's (…)**, showing what that is. A player's choice wins over the layer's. The values
 are set only for that launch: the warm-cache identity changes only if a value does.
 
 ## Mods
@@ -518,12 +520,12 @@ Where each layer finds mods (read from their source, and checked with a test mod
   and Windows loads it, so *Mods: None* does not stop it. When it's there, the Mods window has a
   **VISE** switch, which renames `xinput1_4.dll` to `.off` as VODKA's own launcher does. Its
   plugins and Luau scripts stay in VISE's own folders.
-- An install whose **Extra environment** has `LARP_NO_MODS=1` loads no mods at all, whatever a
-  player chooses. The Installs page warns about it, the Mods window says so, and DLSS 5 refuses
+- A layer whose **Extra environment** has `LARP_NO_MODS=1` loads no mods at all, whatever a
+  player chooses. The Layers page warns about it, the Mods window says so, and DLSS 5 refuses
   to start on it.
 
-- **Play panel → Mods** (also in the player dialog): *the install's mods folder* (default), *this player's own folder,
-  then the install's* (VODKA: the launcher sets `LARP_MODS_DIR` to `players\<id>\mods`), or
+- **Play panel → Mods** (also in the player dialog): *the layer's mods folder* (default), *this player's own folder,
+  then the layer's* (VODKA: the launcher sets `LARP_MODS_DIR` to `players\<id>\mods`), or
   *None* (`LARP_NO_MODS=1`).
 - **Manage…** (beside Mods in the Play panel, or Tools → Mods…): both folders, plus the other
   folders larp reads, for reference. Tick to turn a file on or off (adds or removes `.disabled`),
@@ -554,14 +556,14 @@ A second argument picks the model by hand: `Get-DLSS5.cmd "<folder>" RTX20-40`. 
 `get-runtimes.ps1 -Components DLSS5 -From <folder>`, files you already downloaded (the release
 zips, the ReShade setup exe or the files themselves) are used instead of downloading. **Tools →
 DLSS 5…** shows what's there, puts files you picked in the right place, copies DLSS from the
-install's normal DLSS folder, and moves the DLSS 5 folder to `_to_delete`.
+layer's normal DLSS folder, and moves the DLSS 5 folder to `_to_delete`.
 
-**Turn it on** with the **DLSS 5** launch option: for every player in the install's options, or
+**Turn it on** with the **DLSS 5** launch option: for every player in the layer's options, or
 for one player in their ⋯ dialog (or in Tools → DLSS 5). Off changes nothing. On, at each Play:
 
 - `LARP_DLSS_PATH` points at `dlss5\`, so DLSS and the model come from there. Streamline
   (frame generation, Reflex) still comes from `streamline\`.
-- VODKA loads ReShade from `dlss5\reshade\` through `LARP_MODS_DIR`; the install's `mods\`
+- VODKA loads ReShade from `dlss5\reshade\` through `LARP_MODS_DIR`; the layer's `mods\`
   folder still loads too. Where that variable is taken (the player's own mods folder) or the
   layer has none (larp), ReShade and the add-on are copied into the mods folder the layer reads,
   recorded in `dlss5-reshade.json` there, and turned off (`.disabled`) again on runs with DLSS 5
@@ -635,7 +637,7 @@ Sync is **optional and off** until you choose a sync folder.
 **What syncs:**
 - Only the **game saves** of the players you share sync.
 - Each player is shared on its own.
-- Settings, profiles, overrides, bindings, backups, installs and paths stay on each PC.
+- Settings, profiles, overrides, bindings, backups, layers and paths stay on each PC.
 - The archive isn't copied, but each PC adds the saves it receives to its own archive, so both
   archives end up holding every save.
 
@@ -763,9 +765,9 @@ The snapshot this PC's saves came from is marked "this PC's saves".
 1. **Make the package.** On this PC, run `scripts\make-release.ps1`, as described under
    [Making a release](DEVELOPING.md#making-a-release).
 2. **Copy it over.** Copy the zip from `dist-release\` to the other PC and unzip it anywhere,
-   for example `D:\playthrough-launcher`. It contains `portable.flag`, so all its data stays in
+   for example `D:\vice-deck`. It contains `portable.flag`, so all its data stays in
    that folder. Nothing from this PC comes with it.
-3. **Set up the other PC.** Do the [First setup](#first-setup) steps there: installs, game
+3. **Set up the other PC.** Do the [First setup](#first-setup) steps there: layers, game
    folder. Then set the sync folder and a PC name under **Paths & import**.
 4. **Share from this PC.** Set the same sync folder here, then **⋯ → Share this player**.
 5. **Join on the other PC.** Join the player, then press **Play**. The saves should come in
