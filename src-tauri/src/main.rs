@@ -6,6 +6,7 @@ mod i18n;
 mod chapters;
 mod detect;
 mod dlss5;
+mod dxcache;
 mod errors;
 mod ini;
 mod kinds;
@@ -960,7 +961,17 @@ async fn find_settings_files(st: S<'_>, extra: Option<String>) -> R<Vec<presets:
             }
         }
         if let Ok(l) = std::env::var("LOCALAPPDATA") {
-            bases.push(PathBuf::from(l).join("larp").join("data"));
+            let mut seen = vec![];
+            for k in st.kinds.lock().unwrap().kinds.values() {
+                let d = k
+                    .default_data_parts()
+                    .iter()
+                    .fold(PathBuf::from(&l), |p, s| p.join(s));
+                if !seen.contains(&d) {
+                    seen.push(d.clone());
+                    bases.push(d);
+                }
+            }
         }
         bases.push(cfg.players_root(&st.root));
     }
@@ -1106,13 +1117,18 @@ fn get_schema(st: S, install_id: String) -> R<Option<ini::Schema>> {
 }
 
 /// Where a layer started on its own keeps its data: `data\` beside its exe when that folder
-/// exists (a portable layer), else `%LOCALAPPDATA%\larp\data`, as the layers decide it.
-fn layer_default_data(exe: &Path, local_app_data: Option<PathBuf>) -> Option<PathBuf> {
+/// exists (a portable layer), else the kind's folder under `%LOCALAPPDATA%` (`larp\data` for
+/// larp and VODKA, `darner\data`, `leonida\data`, `victory\data`...), as the layers decide it.
+fn layer_default_data(
+    exe: &Path,
+    local_app_data: Option<PathBuf>,
+    parts: &[String],
+) -> Option<PathBuf> {
     let beside = exe.parent()?.join("data");
     if beside.is_dir() {
         return Some(beside);
     }
-    local_app_data.map(|l| l.join("larp").join("data"))
+    local_app_data.map(|l| parts.iter().fold(l, |p, s| p.join(s)))
 }
 
 #[derive(serde::Serialize)]
@@ -1152,6 +1168,40 @@ fn update_apply(app: tauri::AppHandle, st: S, zip: String) -> R<()> {
     Ok(())
 }
 
+/// NVIDIA's shader cache, by program, with the layers seen writing each.
+#[tauri::command]
+fn dxcache_view(st: S) -> R<dxcache::View> {
+    let dir = dxcache::dir().ok_or(tr!("dxcache.no_localappdata"))?;
+    Ok(dxcache::view(&st.root.root, &dir))
+}
+
+/// Moves the chosen programs' shader cache files to NVIDIA\_to_delete (never while a game runs).
+#[tauri::command]
+fn dxcache_clear(st: S, prefixes: Vec<String>) -> R<String> {
+    if let Some(r) = st.run.lock().unwrap().clone() {
+        return Err(tr!(
+            "main.is_running_close_the_game_first",
+            running = r.install_name
+        )
+        .to_string());
+    }
+    let running = procs::running_layers(&st.kinds.lock().unwrap().process_names());
+    if !running.is_empty() {
+        return Err(tr!("dxcache.layer_running", running = running.join(", ")).to_string());
+    }
+    let dir = dxcache::dir().ok_or(tr!("dxcache.no_localappdata"))?;
+    let (dest, n) = e(dxcache::clear(&dir, &prefixes))?;
+    log(
+        &st.root,
+        &format!(
+            "shader cache: moved {n} files of {} to {}",
+            prefixes.join(", "),
+            dest.display()
+        ),
+    );
+    Ok(tr!("dxcache.moved", n = n, dest = dest.display()).to_string())
+}
+
 #[tauri::command]
 fn default_settings_ini(st: S, install_id: String) -> R<Option<DefaultIni>> {
     let cfg = st.cfg.lock().unwrap().clone();
@@ -1161,8 +1211,16 @@ fn default_settings_ini(st: S, install_id: String) -> R<Option<DefaultIni>> {
     let lad = std::env::var_os("LOCALAPPDATA")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from);
+    let parts = st
+        .kinds
+        .lock()
+        .unwrap()
+        .kinds
+        .get(&inst.kind)
+        .map(|k| k.default_data_parts())
+        .unwrap_or_else(|| vec!["larp".into(), "data".into()]);
     Ok(
-        layer_default_data(&st.root.resolve(&inst.exe), lad).map(|d| {
+        layer_default_data(&st.root.resolve(&inst.exe), lad, &parts).map(|d| {
             let p = d.join(store::TITLE_ID).join("settings.ini");
             DefaultIni {
                 exists: p.is_file(),
@@ -1358,9 +1416,16 @@ fn tool(
             } else {
                 vec![]
             };
+            // `command`: the layer's own preparation command (Darner's `preload`, mandy's
+            // `first-start`), which ends by itself.
+            let template = if pre.mode == "command" && !pre.args.is_empty() {
+                &pre.args
+            } else {
+                &kind.play
+            };
             (
                 run::Mode::Preload,
-                run::expand(&kind.play, &cfg, &st.root, &console),
+                run::expand(template, &cfg, &st.root, &console),
                 env,
             )
         }
@@ -1873,17 +1938,30 @@ mod default_data_tests {
         let exe = t.path().join("vodka").join("vodka.exe");
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         let lad = Some(t.path().join("lad"));
+        let larp: Vec<String> = vec!["larp".into(), "data".into()];
+        let darner = kinds::Kind {
+            default_data: r"darner\data".into(),
+            ..Default::default()
+        };
         assert_eq!(
-            layer_default_data(&exe, lad.clone()),
+            layer_default_data(
+                &t.path().join("d").join("darner.exe"),
+                lad.clone(),
+                &darner.default_data_parts()
+            ),
+            Some(t.path().join("lad").join("darner").join("data"))
+        );
+        assert_eq!(
+            layer_default_data(&exe, lad.clone(), &larp),
             Some(t.path().join("lad").join("larp").join("data"))
         );
         std::fs::create_dir_all(exe.parent().unwrap().join("data")).unwrap();
         assert_eq!(
-            layer_default_data(&exe, lad),
+            layer_default_data(&exe, lad.clone(), &larp),
             Some(exe.parent().unwrap().join("data"))
         );
         assert_eq!(
-            layer_default_data(&t.path().join("x").join("larp.exe"), None),
+            layer_default_data(&t.path().join("x").join("larp.exe"), None, &larp),
             None
         );
     }
@@ -2305,6 +2383,8 @@ fn main() {
             list_scripts,
             update_inspect,
             update_apply,
+            dxcache_view,
+            dxcache_clear,
             default_settings_ini,
             script_plan,
             run_script,

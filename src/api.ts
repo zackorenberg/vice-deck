@@ -109,6 +109,8 @@ export const api = {
   schema: (installId: string) => invoke<Schema | null>("get_schema", { installId }),
   updateInspect: (zip: string) => invoke<UpdateInfo>("update_inspect", { zip }),
   updateApply: (zip: string) => invoke<void>("update_apply", { zip }),
+  dxcacheView: () => invoke<DxCacheView>("dxcache_view"),
+  dxcacheClear: (prefixes: string[]) => invoke<string>("dxcache_clear", { prefixes }),
   defaultSettingsIni: (installId: string) => invoke<{ path: string; exists: boolean } | null>("default_settings_ini", { installId }),
   setSchemaSource: (installId: string, path: string) => invoke<number>("set_schema_source", { installId, path }),
   resolveSetting: (playerId: string, key: string, value: string | null, action: "keep" | "profile" | "discard") => invoke<void>("resolve_setting", { playerId, key, value, action }),
@@ -159,3 +161,6 @@ export const api = {
 };
 
 export type UpdateInfo = { zip: string; version: string; current: string; newer: boolean; exeSha256: string; verified: boolean; files: string[] };
+
+export type DxCacheGroup = { prefix: string; files: number; bytes: number; newest: number; kinds: string[]; installs: string[] };
+export type DxCacheView = { dir: string; exists: boolean; groups: DxCacheGroup[] };

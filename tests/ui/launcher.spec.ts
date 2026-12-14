@@ -608,3 +608,20 @@ test("an update comes only from a picked zip, checked first, and a bad one can't
   await expect(page.locator("#update-apply")).toBeDisabled();
   expect(await calls(page, "update_apply")).toHaveLength(1);
 });
+
+test("the NVIDIA shader cache panel moves only the layer you pick and keeps the others", async ({ page }) => {
+  await nav(page, "Tools");
+  await page.locator("#dxcache-show").click();
+  const dx = page.locator("#dxcache");
+  await expect(dx).toContainText("Written by VODKA v0.7.0");
+  await expect(dx).toContainText("Written by Darner");
+  await expect(dx).toContainText("Not seen written by a layer");
+  await expect(page.locator("#dxcache-move")).toBeDisabled();
+  await dx.locator('input[data-prefix="0002"]').check();
+  await page.locator("#dxcache-move").click();
+  await expect(page.locator(".modal")).toContainText("11 files (2.1 GB) of Darner");
+  await page.locator(".modal button", { hasText: "Move the chosen files out" }).click();
+  expect((await calls(page, "dxcache_clear"))[0].args.prefixes).toEqual(["0002"]);
+  await expect(dx).not.toContainText("Written by Darner");
+  await expect(dx).toContainText("Written by VODKA v0.7.0");
+});

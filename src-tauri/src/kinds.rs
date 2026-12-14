@@ -11,6 +11,9 @@ pub struct Preload {
     pub done_line: String,
     pub settle_seconds: u64,
     pub env: BTreeMap<String, String>,
+    /// `command`: run these arguments instead of `play` (`{gameExe}` etc. filled in); the layer
+    /// exits by itself when the preparation is done (Darner's `preload`, mandy's `first-start`).
+    pub args: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -68,9 +71,46 @@ pub struct Kind {
     pub prepare_modes: BTreeMap<String, Vec<String>>,
     pub launch_options: Vec<LaunchOption>,
     pub mods: Option<ModsSupport>,
+    /// The start of the layer's environment variables, without the `_`: `LARP` (the default),
+    /// `DARNER`, `LEONIDA`... Vice Deck's own variables (game, cache and data folders, DLSS...)
+    /// are this prefix plus the shared name, e.g. `DARNER_DATA_DIR`.
+    pub env_prefix: Option<String>,
+    /// Folders the layer has no variable for (`XESS_PATH`...): Vice Deck doesn't set them.
+    pub no_env: Vec<String>,
+    /// Where the layer keeps its data when started on its own, under `%LOCALAPPDATA%`
+    /// (`larp\data` when empty).
+    pub default_data: String,
 }
 
 impl Kind {
+    /// `LARP`, or the kind's own prefix.
+    pub fn prefix(&self) -> &str {
+        self.env_prefix
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .unwrap_or("LARP")
+    }
+
+    /// The kind's name for one of Vice Deck's own variables (`DATA_DIR` -> `DARNER_DATA_DIR`);
+    /// None when the layer has no such variable.
+    pub fn var(&self, name: &str) -> Option<String> {
+        if self.no_env.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+            return None;
+        }
+        Some(format!("{}_{name}", self.prefix()))
+    }
+
+    /// `%LOCALAPPDATA%\<default_data>`, the folder the layer uses on its own.
+    pub fn default_data_parts(&self) -> Vec<String> {
+        let d = self.default_data.trim();
+        let d = if d.is_empty() { r"larp\data" } else { d };
+        d.split(['\\', '/'])
+            .filter(|p| !p.is_empty())
+            .map(String::from)
+            .collect()
+    }
+
     /// The environment changes and game arguments of the chosen options. `install` and `player`
     /// map option keys to choice values; the player's wins, empty means not chosen.
     /// The choice in effect for one launch option: the player's, else the install's.

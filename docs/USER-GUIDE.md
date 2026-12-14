@@ -381,9 +381,10 @@ the way the game itself saves.
 
 ## Layers
 
-A layer here is one build of a translation layer (VODKA, larp or a fork of either) on this PC:
+A layer here is one build of a translation layer on this PC: VODKA, larp or a fork of either,
+MiniXS, Darner or mandy.
 
-- name and kind (larp or VODKA);
+- name and kind (VODKA, larp, MiniXS, Darner or mandy);
 - the exe;
 - the cache folder, which can be shared by layers of the same kind;
 - optional shader-replace, DLSS, Streamline and SDL paths;
@@ -402,8 +403,36 @@ The table warns about:
 
 One layer is the default. Each player can use another.
 
-**Detect from a folder…** searches the folder you pick, four levels down, for `larp.exe` and
-`vodka.exe`, and fills in every field it can for each one:
+### MiniXS, Darner and mandy
+
+Each kind names its own settings with its own prefix, and Vice Deck uses that prefix for
+everything it sets (game, cache and data folders, DLSS, Streamline, SDL, FSR, mods off, the
+launch options):
+
+| Kind | Exe | Prefix | Data when started on its own | Preload runs |
+| --- | --- | --- | --- | --- |
+| VODKA, larp | `vodka.exe`, `larp.exe` | `LARP_` | `%LOCALAPPDATA%\larp\data` | the layer's preload mode |
+| MiniXS | `MiniXS.exe` | `LARP_` | `%LOCALAPPDATA%\victory\data` | `LARP_PRELOAD`, like larp |
+| Darner | `darner.exe` | `DARNER_` | `%LOCALAPPDATA%\darner\data` | `darner.exe preload <game>` |
+| mandy | `leonida.exe` | `LEONIDA_` | `%LOCALAPPDATA%\leonida\data` | `leonida.exe first-start <game>` (the required shader step) |
+
+- All of them start the game with `run <game> --execute`, take the console the same way and keep
+  saves in `<data folder>\7952987A\saves`, so players, the archive, backups and sync work the
+  same for every kind.
+- Their launch options are only the ones the layer really has: resolution (Darner and mandy take
+  the five sizes 3840x2160, 2560x1440, 1920x1080, 1664x936 and 1280x720), DLSS preset,
+  MFG-Unlocker, the performance overlay (not mandy), tearing and GPU crash diagnostics. DLSS 5 is
+  for VODKA and larp only.
+- mandy's own launcher (`mandy-launcher.exe`) keeps its own settings and updates itself: Vice
+  Deck runs `leonida.exe` directly and leaves the launcher alone.
+- An install's **Extra environment** lines are passed as written, so any of the layer's own
+  settings can be set there with its own prefix.
+
+**Detect from a folder…** searches the folder you pick, four levels down, for `larp.exe`,
+`vodka.exe`, `MiniXS.exe`, `darner.exe` and `leonida.exe` (inside an older mandy checkout too,
+where it is built in `d3d12\target`), and fills in every field it can for each one. **Find
+installs next to the launcher** looks in folders whose names start with larp, vodka, minixs,
+darner, mandy or leonida:
 
 | Layout | Recognised by | Where the fields come from |
 | --- | --- | --- |
@@ -414,7 +443,8 @@ One layer is the default. Each player can use another.
 - The env script's `set "NAME=value"` lines are read, with `%~dp0` and earlier variables
   expanded. The cache, shader-replace, DLSS, Streamline and SDL paths come from the script first.
 - The console comes from `--console series-s` / `series-x` in the script.
-- Other `LARP_*` / `VODKA_*` settings in the script, such as `LARP_RT` or
+- Other `LARP_*` / `VODKA_*` settings in the script (or the kind's own prefix, such as
+  `DARNER_*`), such as `LARP_RT` or
   `LARP_KEEP_GRAPHICS_PIPELINES`, go into **Extra environment**. Settings the launcher manages
   itself (game, data, bindings, and the path fields) are left out.
 - DLSS falls back to a `dlss*` SDK folder next to the layers, for example
@@ -484,6 +514,27 @@ These run for the selected player with its layer:
 - **Downloads:** every `.cmd` script in the launcher's `scripts` folder, read each time the
   page opens, with what each one says it does and a **Run** button. See
   [Running a download script](#running-a-download-script).
+- **NVIDIA shader cache:** see below.
+
+### NVIDIA shader cache
+
+NVIDIA keeps the shaders every program compiles in one folder,
+`%LOCALAPPDATA%\NVIDIA\DXCache`. Each program's files start with the same four characters
+(`408d…`, `0002…`), but the driver doesn't say which program that is. So before every run Vice
+Deck lists that folder, and after the run it notes which of those four-character groups the
+layer wrote, in `dxcache.json` in its own folder.
+
+**Show** lists every group with its files, size and last write, and the layers seen writing it.
+Tick the groups to clear (for example Darner's, mandy's and MiniXS's) and press **Move the chosen
+files out**: they are moved to `%LOCALAPPDATA%\NVIDIA\_to_delete\DXCache-<time>\` (the same
+drive, so nothing is copied), and the other groups, such as VODKA's, stay. Nothing is deleted:
+empty that folder yourself when you no longer need the files. A layer compiles the moved shaders
+again the next time it runs. It is refused while a game runs.
+
+- A layer shows up here only after it has run once from Vice Deck (Play, Preload or Prepare
+  shaders). A group nobody was seen writing is another program, or a run from outside Vice Deck.
+- Layers whose exes share a name may share a group (the driver groups by program), so two VODKA
+  builds can show up in the same group.
 
 ## PC checks
 

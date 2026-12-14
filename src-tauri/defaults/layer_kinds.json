@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "kinds": {
     "vodka": {
       "label": "VODKA",
@@ -612,6 +612,652 @@
           "key": "gpu_crash_diagnostics",
           "label": "GPU crash diagnostics",
           "env": "LARP_D3D12_DRED",
+          "about": "Records where the GPU stopped when the driver resets (slower). Turn on to report a device-removed crash.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "1"
+            },
+            {
+              "value": "off",
+              "label": "Off"
+            }
+          ]
+        }
+      ],
+      "noEnv": [
+        "XESS_PATH"
+      ]
+    },
+    "minixs": {
+      "label": "MiniXS",
+      "processName": "MiniXS",
+      "play": [
+        "run",
+        "{gameExe}",
+        "--execute",
+        "{consoleArgs}"
+      ],
+      "preload": {
+        "mode": "env-exit",
+        "env": {
+          "LARP_PRELOAD": "1",
+          "LARP_PRELOAD_THREADS": "max"
+        },
+        "doneLine": "pipelines: preload done"
+      },
+      "nvProfile": [
+        "nv-profile",
+        "--mb",
+        "{heapMb}",
+        "--exe",
+        "{otherExes}"
+      ],
+      "progress": [
+        {
+          "pattern": "\\((\\d+) being made\\)",
+          "fields": [
+            "left"
+          ]
+        },
+        {
+          "pattern": "queued listed=(\\d+) queued=(\\d+)",
+          "fields": [
+            "listed",
+            "queued"
+          ]
+        },
+        {
+          "pattern": "pipelines: preload done",
+          "fields": [
+            "complete"
+          ]
+        }
+      ],
+      "mods": {
+        "offEnv": "LARP_NO_MODS"
+      },
+      "defaultData": "victory\\data",
+      "launchOptions": [
+        {
+          "key": "resolution",
+          "label": "Resolution",
+          "env": "LARP_RESOLUTION",
+          "about": "Output size the game renders at, set at start.",
+          "choices": [
+            {
+              "value": "3840x2400",
+              "label": "3840 × 2400",
+              "env": "3840x2400"
+            },
+            {
+              "value": "3840x2160",
+              "label": "3840 × 2160",
+              "env": "3840x2160"
+            },
+            {
+              "value": "3440x1440",
+              "label": "3440 × 1440",
+              "env": "3440x1440"
+            },
+            {
+              "value": "2560x1600",
+              "label": "2560 × 1600",
+              "env": "2560x1600"
+            },
+            {
+              "value": "2560x1440",
+              "label": "2560 × 1440",
+              "env": "2560x1440"
+            },
+            {
+              "value": "1920x1200",
+              "label": "1920 × 1200",
+              "env": "1920x1200"
+            },
+            {
+              "value": "1920x1080",
+              "label": "1920 × 1080",
+              "env": "1920x1080"
+            },
+            {
+              "value": "1680x1050",
+              "label": "1680 × 1050",
+              "env": "1680x1050"
+            },
+            {
+              "value": "1664x936",
+              "label": "1664 × 936",
+              "env": "1664x936"
+            },
+            {
+              "value": "1280x800",
+              "label": "1280 × 800",
+              "env": "1280x800"
+            },
+            {
+              "value": "1280x720",
+              "label": "1280 × 720",
+              "env": "1280x720"
+            }
+          ]
+        },
+        {
+          "key": "dlss_preset",
+          "label": "DLSS preset",
+          "env": "LARP_DLSS_PRESET",
+          "about": "DLSS model preset (K is the layer's default).",
+          "choices": [
+            {
+              "value": "M",
+              "label": "M",
+              "env": "M"
+            },
+            {
+              "value": "L",
+              "label": "L",
+              "env": "L"
+            },
+            {
+              "value": "K",
+              "label": "K",
+              "env": "K"
+            },
+            {
+              "value": "J",
+              "label": "J",
+              "env": "J"
+            },
+            {
+              "value": "E",
+              "label": "E",
+              "env": "E"
+            },
+            {
+              "value": "D",
+              "label": "D",
+              "env": "D"
+            },
+            {
+              "value": "C",
+              "label": "C",
+              "env": "C"
+            },
+            {
+              "value": "B",
+              "label": "B",
+              "env": "B"
+            },
+            {
+              "value": "A",
+              "label": "A",
+              "env": "A"
+            }
+          ]
+        },
+        {
+          "key": "mfg_unlocker",
+          "label": "MFG-Unlocker",
+          "env": "LARP_MFG_UNLOCKER",
+          "about": "DLSS Multi Frame Generation on RTX 20/30/40 cards: the layer loads the MFG-Unlocker from mfg\\ beside it.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "1"
+            },
+            {
+              "value": "off",
+              "label": "Off"
+            }
+          ]
+        },
+        {
+          "key": "perf_overlay",
+          "label": "Performance overlay (F9)",
+          "env": "LARP_PERF_OVERLAY",
+          "about": "Shows the F9 performance panel from the start.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "1"
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "env": "0"
+            }
+          ]
+        },
+        {
+          "key": "tearing",
+          "label": "Tearing (uncapped present)",
+          "env": "LARP_NO_TEARING",
+          "about": "Off stops tearing presents.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "Allowed"
+            },
+            {
+              "value": "off",
+              "label": "Not allowed",
+              "env": "1"
+            }
+          ]
+        },
+        {
+          "key": "gpu_crash_diagnostics",
+          "label": "GPU crash diagnostics",
+          "env": "LARP_D3D12_DRED",
+          "about": "Records where the GPU stopped when the driver resets (slower). Turn on to report a device-removed crash.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "1"
+            },
+            {
+              "value": "off",
+              "label": "Off"
+            }
+          ]
+        }
+      ]
+    },
+    "darner": {
+      "label": "Darner",
+      "processName": "darner",
+      "play": [
+        "run",
+        "{gameExe}",
+        "--execute",
+        "{consoleArgs}"
+      ],
+      "envPrefix": "DARNER",
+      "noEnv": [
+        "XESS_PATH"
+      ],
+      "preload": {
+        "mode": "command",
+        "args": [
+          "preload",
+          "{gameExe}"
+        ],
+        "doneLine": "preload done in "
+      },
+      "nvProfile": [
+        "nv-profile",
+        "--mb",
+        "{heapMb}",
+        "--exe",
+        "{otherExes}"
+      ],
+      "progress": [
+        {
+          "pattern": "\\((\\d+) being made\\)",
+          "fields": [
+            "left"
+          ]
+        },
+        {
+          "pattern": "queued listed=(\\d+) queued=(\\d+)",
+          "fields": [
+            "listed",
+            "queued"
+          ]
+        },
+        {
+          "pattern": "pipelines: preload done",
+          "fields": [
+            "complete"
+          ]
+        },
+        {
+          "pattern": "preload done in ",
+          "fields": [
+            "complete"
+          ]
+        }
+      ],
+      "mods": {
+        "offEnv": "DARNER_NO_MODS"
+      },
+      "defaultData": "darner\\data",
+      "launchOptions": [
+        {
+          "key": "resolution",
+          "label": "Resolution",
+          "env": "DARNER_RESOLUTION",
+          "about": "Output size the game renders at, set at start.",
+          "choices": [
+            {
+              "value": "3840x2160",
+              "label": "3840 × 2160",
+              "env": "3840x2160"
+            },
+            {
+              "value": "2560x1440",
+              "label": "2560 × 1440",
+              "env": "2560x1440"
+            },
+            {
+              "value": "1920x1080",
+              "label": "1920 × 1080",
+              "env": "1920x1080"
+            },
+            {
+              "value": "1664x936",
+              "label": "1664 × 936",
+              "env": "1664x936"
+            },
+            {
+              "value": "1280x720",
+              "label": "1280 × 720",
+              "env": "1280x720"
+            }
+          ]
+        },
+        {
+          "key": "dlss_preset",
+          "label": "DLSS preset",
+          "env": "DARNER_DLSS_PRESET",
+          "about": "DLSS model preset (K is the layer's default).",
+          "choices": [
+            {
+              "value": "M",
+              "label": "M",
+              "env": "M"
+            },
+            {
+              "value": "L",
+              "label": "L",
+              "env": "L"
+            },
+            {
+              "value": "K",
+              "label": "K",
+              "env": "K"
+            },
+            {
+              "value": "J",
+              "label": "J",
+              "env": "J"
+            },
+            {
+              "value": "E",
+              "label": "E",
+              "env": "E"
+            },
+            {
+              "value": "D",
+              "label": "D",
+              "env": "D"
+            },
+            {
+              "value": "C",
+              "label": "C",
+              "env": "C"
+            },
+            {
+              "value": "B",
+              "label": "B",
+              "env": "B"
+            },
+            {
+              "value": "A",
+              "label": "A",
+              "env": "A"
+            }
+          ]
+        },
+        {
+          "key": "mfg_unlocker",
+          "label": "MFG-Unlocker",
+          "env": "DARNER_MFG_UNLOCKER",
+          "about": "DLSS Multi Frame Generation on RTX 20/30/40 cards: the layer loads the MFG-Unlocker from mfg\\ beside it.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "1"
+            },
+            {
+              "value": "off",
+              "label": "Off"
+            }
+          ]
+        },
+        {
+          "key": "perf_overlay",
+          "label": "Performance overlay (F9)",
+          "env": "DARNER_PERF_OVERLAY",
+          "about": "Shows the F9 performance panel from the start.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "1"
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "env": "0"
+            }
+          ]
+        },
+        {
+          "key": "tearing",
+          "label": "Tearing (uncapped present)",
+          "env": "DARNER_NO_TEARING",
+          "about": "Off stops tearing presents.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "Allowed"
+            },
+            {
+              "value": "off",
+              "label": "Not allowed",
+              "env": "1"
+            }
+          ]
+        },
+        {
+          "key": "gpu_crash_diagnostics",
+          "label": "GPU crash diagnostics",
+          "env": "DARNER_D3D12_DRED",
+          "about": "Records where the GPU stopped when the driver resets (slower). Turn on to report a device-removed crash.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "1"
+            },
+            {
+              "value": "off",
+              "label": "Off"
+            }
+          ]
+        }
+      ]
+    },
+    "mandy": {
+      "label": "mandy",
+      "processName": "leonida",
+      "play": [
+        "run",
+        "{gameExe}",
+        "--execute",
+        "{consoleArgs}"
+      ],
+      "envPrefix": "LEONIDA",
+      "preload": {
+        "mode": "command",
+        "args": [
+          "first-start",
+          "{gameExe}"
+        ]
+      },
+      "nvProfile": [
+        "nv-profile",
+        "--mb",
+        "{heapMb}",
+        "--exe",
+        "{otherExes}"
+      ],
+      "progress": [
+        {
+          "pattern": "\\((\\d+) being made\\)",
+          "fields": [
+            "left"
+          ]
+        },
+        {
+          "pattern": "queued listed=(\\d+) queued=(\\d+)",
+          "fields": [
+            "listed",
+            "queued"
+          ]
+        },
+        {
+          "pattern": "pipelines: preload done",
+          "fields": [
+            "complete"
+          ]
+        }
+      ],
+      "mods": {
+        "offEnv": "LEONIDA_NO_MODS"
+      },
+      "defaultData": "leonida\\data",
+      "launchOptions": [
+        {
+          "key": "resolution",
+          "label": "Resolution",
+          "env": "LEONIDA_RESOLUTION",
+          "about": "Output size the game renders at, set at start.",
+          "choices": [
+            {
+              "value": "3840x2160",
+              "label": "3840 × 2160",
+              "env": "3840x2160"
+            },
+            {
+              "value": "2560x1440",
+              "label": "2560 × 1440",
+              "env": "2560x1440"
+            },
+            {
+              "value": "1920x1080",
+              "label": "1920 × 1080",
+              "env": "1920x1080"
+            },
+            {
+              "value": "1664x936",
+              "label": "1664 × 936",
+              "env": "1664x936"
+            },
+            {
+              "value": "1280x720",
+              "label": "1280 × 720",
+              "env": "1280x720"
+            }
+          ]
+        },
+        {
+          "key": "dlss_preset",
+          "label": "DLSS preset",
+          "env": "LEONIDA_DLSS_PRESET",
+          "about": "DLSS model preset (K is the layer's default).",
+          "choices": [
+            {
+              "value": "M",
+              "label": "M",
+              "env": "M"
+            },
+            {
+              "value": "L",
+              "label": "L",
+              "env": "L"
+            },
+            {
+              "value": "K",
+              "label": "K",
+              "env": "K"
+            },
+            {
+              "value": "J",
+              "label": "J",
+              "env": "J"
+            },
+            {
+              "value": "E",
+              "label": "E",
+              "env": "E"
+            },
+            {
+              "value": "D",
+              "label": "D",
+              "env": "D"
+            },
+            {
+              "value": "C",
+              "label": "C",
+              "env": "C"
+            },
+            {
+              "value": "B",
+              "label": "B",
+              "env": "B"
+            },
+            {
+              "value": "A",
+              "label": "A",
+              "env": "A"
+            }
+          ]
+        },
+        {
+          "key": "mfg_unlocker",
+          "label": "MFG-Unlocker",
+          "env": "LEONIDA_MFG_UNLOCKER",
+          "about": "DLSS Multi Frame Generation on RTX 20/30/40 cards: the layer loads the MFG-Unlocker from mfg\\ beside it.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "On",
+              "env": "1"
+            },
+            {
+              "value": "off",
+              "label": "Off"
+            }
+          ]
+        },
+        {
+          "key": "tearing",
+          "label": "Tearing (uncapped present)",
+          "env": "LEONIDA_NO_TEARING",
+          "about": "Off stops tearing presents.",
+          "choices": [
+            {
+              "value": "on",
+              "label": "Allowed"
+            },
+            {
+              "value": "off",
+              "label": "Not allowed",
+              "env": "1"
+            }
+          ]
+        },
+        {
+          "key": "gpu_crash_diagnostics",
+          "label": "GPU crash diagnostics",
+          "env": "LEONIDA_D3D12_DRED",
           "about": "Records where the GPU stopped when the driver resets (slower). Turn on to report a device-removed crash.",
           "choices": [
             {

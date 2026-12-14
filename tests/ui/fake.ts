@@ -194,6 +194,16 @@ export function fakeState() {
         case "plugin:dialog|open": { const o = a.options as { multiple?: boolean; filters?: { extensions: string[] }[] } | undefined; return o?.multiple ? ["D:\\dl\\nvngx_dlssnr.dll", "D:\\dl\\ReShade64.dll", "D:\\dl\\renodx-dlss5.addon64"] : o?.filters?.[0]?.extensions.includes("ini") ? "D:\\picked\\settings.ini" : o?.filters?.[0]?.extensions.includes("zip") ? ((state as unknown as { zipPick?: string }).zipPick ?? "D:\\dl\\vice-deck-1.0.0-rc.2.zip") : null; }
         case "update_inspect": return { zip: String(a.zip), version: "1.0.0-rc.2", current: "1.0.0-rc.1", newer: true, exeSha256: "ab".repeat(32), verified: !String(a.zip).includes("bad"), files: ["README.md", "VERSION.txt", "vice-deck.exe"] };
         case "update_apply": return null;
+        case "dxcache_view": {
+          const gone = (state as unknown as { dxGone?: string[] }).dxGone ?? [];
+          const groups = [
+            { prefix: "408d", files: 30, bytes: 4.1 * 2 ** 30, newest: 1765735080, kinds: ["vodka"], installs: ["VODKA v0.7.0"] },
+            { prefix: "0002", files: 11, bytes: 2.1 * 2 ** 30, newest: 1765735080, kinds: ["darner"], installs: ["Darner"] },
+            { prefix: "23e0", files: 3, bytes: 72 * 1024, newest: 1765569360, kinds: [], installs: [] },
+          ].filter((g) => !gone.includes(g.prefix));
+          return { dir: "C:\\Users\\me\\AppData\\Local\\NVIDIA\\DXCache", exists: true, groups };
+        }
+        case "dxcache_clear": { const st = state as unknown as { dxGone?: string[] }; st.dxGone = [...(st.dxGone ?? []), ...(a.prefixes as string[])]; return "Moved 11 files"; }
         case "default_settings_ini": return { path: "D:\\vodka\\data\\7952987A\\settings.ini", exists: (state as unknown as { iniExists?: boolean }).iniExists ?? true };
         case "set_schema_source": return 12;
         default: return null;

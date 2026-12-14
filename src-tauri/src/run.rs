@@ -86,7 +86,8 @@ pub struct RunEnded {
     pub perf: Option<crate::perf::Perf>,
 }
 
-/// The environment of spec 3.2: the parent's minus every LARP_* / VODKA_*, plus the launch's.
+/// The environment of spec 3.2: the parent's minus every LARP_* / VODKA_* (and the kind's own
+/// prefix), plus the launch's, named with the kind's prefix.
 pub fn build_env(
     cfg: &Config,
     root: &Root,
@@ -94,10 +95,11 @@ pub fn build_env(
     kind: &Kind,
     data_dir: &Path,
 ) -> Vec<(String, String)> {
+    let own = format!("{}_", kind.prefix().to_ascii_uppercase());
     let mut env: Vec<(String, String)> = std::env::vars()
         .filter(|(k, _)| {
             let u = k.to_ascii_uppercase();
-            !u.starts_with("LARP_") && !u.starts_with("VODKA_")
+            !u.starts_with("LARP_") && !u.starts_with("VODKA_") && !u.starts_with(&own)
         })
         .collect();
     let mut set = |k: &str, v: String| {
@@ -106,21 +108,27 @@ pub fn build_env(
             env.push((k.to_string(), v));
         }
     };
+    let var = |name: &str| kind.var(name).unwrap_or_default();
+    let mut set = |k: String, v: String| {
+        if !k.is_empty() {
+            set(&k, v)
+        }
+    };
     set(
-        "LARP_GAME_DIR",
+        var("GAME_DIR"),
         root.resolve(&cfg.game_dir).display().to_string(),
     );
     set(
-        "LARP_CACHE_DIR",
+        var("CACHE_DIR"),
         root.resolve(&inst.cache_dir).display().to_string(),
     );
-    set("LARP_DATA_DIR", data_dir.display().to_string());
+    set(var("DATA_DIR"), data_dir.display().to_string());
     if let Some(var) = &kind.bindings_env {
         let file = kind
             .bindings_file
             .clone()
             .unwrap_or_else(|| "bindings.ini".into());
-        set(var, data_dir.join(file).display().to_string());
+        set(var.clone(), data_dir.join(file).display().to_string());
     }
     let opt = |s: &str| {
         if s.trim().is_empty() {
@@ -129,30 +137,28 @@ pub fn build_env(
             root.resolve(s).display().to_string()
         }
     };
-    set("LARP_SHADER_REPLACE", opt(&inst.shader_replace));
-    set("LARP_DLSS_PATH", opt(&inst.dlss_path));
-    set("LARP_STREAMLINE_DIR", opt(&inst.streamline_dir));
-    set("LARP_SDL_PATH", opt(&inst.sdl_path));
+    set(var("SHADER_REPLACE"), opt(&inst.shader_replace));
+    set(var("DLSS_PATH"), opt(&inst.dlss_path));
+    set(var("STREAMLINE_DIR"), opt(&inst.streamline_dir));
+    set(var("SDL_PATH"), opt(&inst.sdl_path));
     // FSR and XeSS from the folders Get-FSR.cmd / Get-XeSS.cmd fill beside the exe.
     let exe_dir = root.resolve(&inst.exe).parent().map(Path::to_path_buf);
-    for (var, folder, file) in [
-        ("LARP_FSR_PATH", "fsr", "amd_fidelityfx_loader_dx12.dll"),
-        ("LARP_XESS_PATH", "xess", "libxess.dll"),
+    for (name, folder, file) in [
+        ("FSR_PATH", "fsr", "amd_fidelityfx_loader_dx12.dll"),
+        ("XESS_PATH", "xess", "libxess.dll"),
     ] {
-        if inst.kind == "larp" && var == "LARP_XESS_PATH" {
-            continue;
-        }
+        let Some(v) = kind.var(name) else { continue };
         if let Some(d) = exe_dir
             .as_ref()
             .map(|d| d.join(folder))
             .filter(|d| d.join(file).is_file())
         {
-            set(var, d.display().to_string());
+            set(v, d.display().to_string());
         }
     }
     for line in &inst.extra_env {
         if let Some((k, v)) = line.split_once('=') {
-            set(k.trim(), v.trim().to_string());
+            set(k.trim().to_string(), v.trim().to_string());
         }
     }
     env
@@ -599,6 +605,13 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         .unwrap_or(0);
     let data_dir = pp.data();
     let want_fps = cfg.show_fps && matches!(l.mode, Mode::Play | Mode::Preload);
+    // NVIDIA's shader cache before the start, to note which of its files this layer makes.
+    let dx_before = crate::dxcache::dir()
+        .filter(|_| l.mode != Mode::Config)
+        .map(|d| {
+            let s = crate::dxcache::snapshot(&d);
+            (d, s)
+        });
     let mut child = cmd
         .spawn()
         .with_context(|| tr!("io.starting", path = exe.display()))?;
@@ -670,6 +683,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
                 started_unix,
                 &data_dir,
                 &gpu,
+                &dx_before,
             );
             crate::log(
                 &state.root,
@@ -828,6 +842,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             started_unix,
             &data_dir,
             &gpu,
+            &dx_before,
         );
         crate::log(
             &state.root,
@@ -855,7 +870,23 @@ fn finish(
     started_unix: u64,
     data_dir: &Path,
     gpu: &[(f64, f64)],
+    dx_before: &Option<(PathBuf, crate::dxcache::Snap)>,
 ) -> RunEnded {
+    if let Some((dir, before)) = dx_before {
+        let after = crate::dxcache::snapshot(dir);
+        match crate::dxcache::record(&state.root.root, before, &after, &inst.kind, &inst.name) {
+            Ok(p) if !p.is_empty() => crate::log(
+                &state.root,
+                &format!(
+                    "shader cache: {} wrote {}",
+                    inst.name,
+                    p.into_iter().collect::<Vec<_>>().join(", ")
+                ),
+            ),
+            Ok(_) => {}
+            Err(e) => crate::log(&state.root, &format!("shader cache note FAILED: {e:#}")),
+        }
+    }
     // The layer's crash record, when it ended badly.
     let crash = if code.is_some_and(|c| c != 0) || code.is_none() {
         crate::output::read_crash_record(data_dir, pid, started_unix)
@@ -1314,6 +1345,122 @@ mod tests {
     }
 
     use super::*;
+
+    fn shipped() -> crate::kinds::Kinds {
+        serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap()
+    }
+
+    #[test]
+    fn each_layer_gets_its_folders_under_its_own_prefix() {
+        unsafe { std::env::set_var("DARNER_STRAY_TEST", "1") };
+        let t = tempfile::tempdir().unwrap();
+        let exe_dir = t.path().join("layer");
+        for f in ["fsr", "xess"] {
+            std::fs::create_dir_all(exe_dir.join(f)).unwrap();
+        }
+        std::fs::write(
+            exe_dir.join("fsr").join("amd_fidelityfx_loader_dx12.dll"),
+            "x",
+        )
+        .unwrap();
+        std::fs::write(exe_dir.join("xess").join("libxess.dll"), "x").unwrap();
+        let root = Root {
+            exe_dir: t.path().to_path_buf(),
+            root: t.path().to_path_buf(),
+            portable: true,
+        };
+        let cfg = Config {
+            game_dir: "D:\\Game".into(),
+            ..Default::default()
+        };
+        let kinds = shipped();
+        let env_of = |kind: &str, exe: &str| {
+            let inst = Install {
+                kind: kind.into(),
+                exe: exe_dir.join(exe).display().to_string(),
+                cache_dir: "C:\\cache".into(),
+                dlss_path: "C:\\dlss".into(),
+                extra_env: vec![format!("{}_THIN=1", kinds.kinds[kind].prefix())],
+                ..Default::default()
+            };
+            build_env(
+                &cfg,
+                &root,
+                &inst,
+                &kinds.kinds[kind],
+                Path::new("C:\\P\\data"),
+            )
+        };
+        let has = |env: &[(String, String)], k: &str| env.iter().any(|(ek, _)| ek == k);
+
+        let d = env_of("darner", "darner.exe");
+        for k in [
+            "DARNER_GAME_DIR",
+            "DARNER_CACHE_DIR",
+            "DARNER_DATA_DIR",
+            "DARNER_DLSS_PATH",
+        ] {
+            assert!(has(&d, k), "{k}");
+        }
+        assert!(has(&d, "DARNER_FSR_PATH") && has(&d, "DARNER_THIN"));
+        assert!(!has(&d, "DARNER_XESS_PATH"), "Darner has no XeSS variable");
+        assert!(
+            !has(&d, "DARNER_STRAY_TEST"),
+            "the parent's DARNER_* is dropped"
+        );
+        assert!(d.iter().all(|(k, _)| !k.starts_with("LARP_")));
+
+        let m = env_of("mandy", "leonida.exe");
+        assert!(has(&m, "LEONIDA_DATA_DIR") && has(&m, "LEONIDA_XESS_PATH"));
+        let x = env_of("minixs", "MiniXS.exe");
+        assert!(has(&x, "LARP_DATA_DIR") && has(&x, "LARP_XESS_PATH"));
+        let l = env_of("larp", "larp.exe");
+        assert!(
+            has(&l, "LARP_FSR_PATH") && !has(&l, "LARP_XESS_PATH"),
+            "as before"
+        );
+    }
+
+    #[test]
+    fn the_new_layers_options_and_commands_use_their_own_names() {
+        let k = shipped();
+        for (kind, prefix, preload) in [
+            ("minixs", "LARP", "env-exit"),
+            ("darner", "DARNER", "command"),
+            ("mandy", "LEONIDA", "command"),
+        ] {
+            let kd = &k.kinds[kind];
+            assert_eq!(kd.prefix(), prefix);
+            assert!(!kd.launch_options.is_empty());
+            for o in &kd.launch_options {
+                let e = o.env.as_deref().unwrap();
+                assert!(e.starts_with(&format!("{prefix}_")), "{kind}: {e}");
+            }
+            assert_eq!(kd.preload.as_ref().unwrap().mode, preload);
+            assert_eq!(kd.play[0], "run");
+            assert!(
+                kd.mods
+                    .as_ref()
+                    .unwrap()
+                    .off_env
+                    .as_deref()
+                    .unwrap()
+                    .starts_with(prefix)
+            );
+        }
+        assert_eq!(
+            k.kinds["darner"].preload.as_ref().unwrap().args,
+            ["preload", "{gameExe}"]
+        );
+        assert_eq!(
+            k.kinds["mandy"].preload.as_ref().unwrap().args,
+            ["first-start", "{gameExe}"]
+        );
+        assert_eq!(k.kinds["mandy"].default_data_parts(), ["leonida", "data"]);
+        assert_eq!(k.kinds["vodka"].default_data_parts(), ["larp", "data"]);
+        assert_eq!(k.kinds["vodka"].prefix(), "LARP");
+    }
+
     #[test]
     fn env_is_clean() {
         unsafe { std::env::set_var("LARP_STRAY", "1") };

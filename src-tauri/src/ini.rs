@@ -60,11 +60,7 @@ fn parse_comment(lines: &[String], info: &mut KeyInfo) {
             let mut effect = tail.to_string();
             if let Some(i) = tail.find(" wins over it") {
                 let head = &tail[..i];
-                if let Some(var) = head
-                    .split_whitespace()
-                    .last()
-                    .filter(|w| w.starts_with("LARP_") || w.starts_with("VODKA_"))
-                {
+                if let Some(var) = head.split_whitespace().last().filter(|w| is_layer_var(w)) {
                     info.env = Some(var.to_string());
                     effect = head[..head.len() - var.len()].trim().to_string();
                 }
@@ -184,6 +180,20 @@ pub fn diff(before: &str, after: &str) -> Vec<Change> {
         .collect()
 }
 
+/// A layer's environment variable as settings.ini's comments name it: `LARP_X`, `VODKA_X`,
+/// `DARNER_X`, `LEONIDA_X`... (capitals, digits and `_`, with a prefix before the first `_`).
+fn is_layer_var(w: &str) -> bool {
+    let Some((head, rest)) = w.split_once('_') else {
+        return false;
+    };
+    head.len() >= 3
+        && !rest.is_empty()
+        && head.chars().all(|c| c.is_ascii_uppercase())
+        && rest
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,6 +239,8 @@ mod tests {
         assert_eq!(keys[0].label, "Frame-rate cap");
         assert_eq!(keys[0].values, vec!["default", "20", "30", "40", "60"]);
         assert_eq!(keys[0].env.as_deref(), Some("LARP_FRAME_RATE"));
+        assert!(is_layer_var("DARNER_FRAME_RATE") && is_layer_var("LEONIDA_RT"));
+        assert!(!is_layer_var("Frames") && !is_layer_var("A_B") && !is_layer_var("LARP_"));
         assert_eq!(keys[0].takes_effect, "Takes effect at once");
         assert!(keys[1].takes_effect.contains("renderer's resources again"));
         assert!(keys[2].values.is_empty());

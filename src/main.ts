@@ -1522,6 +1522,36 @@ function viewTools(m: HTMLElement) {
       h("div", { class: "row", style: "margin-top:8px" }, btn(tr("ui.fileRows.open_scripts_folder"), () => api.open(v.dir))));
   }).catch((x) => dl.replaceChildren(h("p", { class: "bad" }, String(x))));
 
+  // NVIDIA's shader cache, by program: clear one layer's files and keep another's.
+  const dx = h("div", { id: "dxcache" });
+  const showDx = async () => {
+    dx.replaceChildren(h("div", { class: "spinner" }));
+    const v = await api.dxcacheView();
+    if (!v.groups.length) { dx.replaceChildren(h("p", { class: "muted" }, tr("ui.dxcache.none", { dir: v.dir }))); return; }
+    const mb = (b: number) => b >= 1 << 30 ? `${(b / (1 << 30)).toFixed(1)} GB` : `${Math.max(1, Math.round(b / (1 << 20)))} MB`;
+    const picks = new Set<string>();
+    const move = btn(tr("ui.dxcache.move"), async () => {
+      const chosen = v.groups.filter((g) => picks.has(g.prefix));
+      const n = chosen.reduce((a, g) => a + g.files, 0);
+      const size = mb(chosen.reduce((a, g) => a + g.bytes, 0));
+      const groups = chosen.map((g) => g.installs.length ? g.installs.join(", ") : g.prefix).join("; ");
+      if (!await ask(tr("ui.dxcache.confirm", { n: String(n), size, groups }), tr("ui.dxcache.move"))) return;
+      try { toast(await api.dxcacheClear([...picks])); } catch (e) { toast(String(e), true); }
+      await showDx();
+    }, "b", { id: "dxcache-move", disabled: true });
+    dx.replaceChildren(...v.groups.map((g) => {
+      const box = h("input", { type: "checkbox", "data-prefix": g.prefix }) as HTMLInputElement;
+      box.onchange = () => { if (box.checked) picks.add(g.prefix); else picks.delete(g.prefix); move.toggleAttribute("disabled", picks.size === 0); };
+      const who = g.installs.length ? tr("ui.dxcache.written_by", { who: g.installs.join(", ") }) : tr("ui.dxcache.unknown");
+      return h("label", { class: "checkline" }, h("div", { class: "row" }, box, h("b", { class: "mono" }, g.prefix),
+        h("span", { class: "small" }, tr("ui.dxcache.files", { files: String(g.files), size: mb(g.bytes), date: new Date(g.newest * 1000).toLocaleString() }))),
+        h("div", { class: g.installs.length ? "small" : "muted small" }, who));
+    }), h("div", { class: "row", style: "margin-top:8px" }, h("span", { class: "spacer" }), btn(tr("ui.modsDialog.open_folder"), () => api.open(v.dir)), move));
+  };
+  m.append(h("h3", {}, tr("ui.dxcache.title")), h("div", { class: "panel" },
+    h("div", { class: "row" }, h("span", { class: "muted small", style: "flex:1" }, tr("ui.dxcache.about")),
+      btn(tr("ui.dxcache.show"), () => { showDx().catch((e) => dx.replaceChildren(h("p", { class: "bad" }, String(e)))); }, "b primary", { id: "dxcache-show" })), dx));
+
   // Update from a release zip already downloaded: nothing goes online.
   m.append(h("h3", {}, tr("ui.update.title")), h("div", { class: "panel" },
     h("div", { class: "row" }, h("span", { class: "muted small", style: "flex:1" }, tr("ui.update.about", { version: S.version })),

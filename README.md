@@ -4,7 +4,7 @@
 
 **Launcher and save manager for the GTA VI PC translation layers.**
 
-Vice Deck runs **VODKA**, **larp** and their forks side by side, keeping each playthrough separate with its own saves and settings. It also handles everything surrounding a session, namely backups, the save archive, profiles, DLSS 5, mods, PC checks, crash explanations, and sync between PCs. At no point does it connect to the internet.
+Vice Deck runs **VODKA**, **larp**, **MiniXS**, **Darner**, **mandy** and their forks side by side, keeping each playthrough separate with its own saves and settings. It also handles everything surrounding a session, namely backups, the save archive, profiles, DLSS 5, mods, PC checks, crash explanations, and sync between PCs. At no point does it connect to the internet.
 
 ![The Play screen: player cards, and the selected player's Play panel with its layer, profile, mods and DLSS 5 switches](docs/play.png)
 
@@ -12,7 +12,7 @@ Vice Deck runs **VODKA**, **larp** and their forks side by side, keeping each pl
 
 - **Saves that follow you between PCs:** A player is shared through a folder that both PCs can see (OneDrive, Dropbox, Google Drive, a NAS, or a mapped drive). A lock keeps the player on one PC at a time, newer saves are brought in before you play, and a conflict asks which side to keep rather than overwriting either. Only saves travel, as each PC keeps its own layer, profile, and options.
 - **Every playthrough on its own:** Any number of players may be made, each with its own saves, settings profile and overrides, key bindings, mods, console, and launch options. Switching between playthroughs takes a single click, and nothing is shared unless you chose to share it.
-- **Any layer and any fork:** VODKA, larp, and builds of either run side by side, in any version. Given a folder, Vice Deck finds the layers within it and reads each one's own `settings.ini` to learn its settings. As such, it adapts to each layer (e.g. a resolution is set through `settings.ini` where the layer has that key, and through the launch environment where it does not).
+- **Any layer and any fork:** VODKA, larp, MiniXS, Darner, mandy, and builds of each run side by side, in any version, with each layer's settings named by its own prefix (`LARP_`, `DARNER_`, `LEONIDA_`). Given a folder, Vice Deck finds the layers within it and reads each one's own `settings.ini` to learn its settings. As such, it adapts to each layer (e.g. a resolution is set through `settings.ini` where the layer has that key, and through the launch environment where it does not).
 - **DLSS 5 in one switch:** DLSS 5 is turned on per player or per profile, with separate ReShade profiles that each keep their own presets, shaders, textures, and add-ons. The normal DLSS and Streamline files are left untouched.
 - **DLSS, FSR and frame generation in one switch:** Built-in profiles cover DLSS Quality with frame generation, FSR Quality with FSR frame generation, DLSS 5, a steady 30 fps, and a CPU-light setup, while the DLSS preset, MFG-Unlocker, ray tracing, V-sync, and resolution are launch options. Furthermore, the layer files check verifies the Agility SDK, DLSS, Streamline, FSR, XeSS, and SDL3 files by SHA-256.
 - **A crash debugger:** When the game stops, the log and the layer's crash record are matched against 19 known causes (i.e. a GPU driver reset or hang, a page file that is too small, running out of memory, damaged or missing game files, crashes in the driver or Frame Generation, and more), each with the steps that fix it.

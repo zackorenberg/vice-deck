@@ -33,7 +33,25 @@ pub struct Detected {
     pub known: bool,
 }
 
-const KINDS: [(&str, &str); 2] = [("vodka", "vodka.exe"), ("larp", "larp.exe")];
+/// Kind, its exe (lowercase) and the prefix of its environment variables.
+const KINDS: [(&str, &str, &str); 5] = [
+    ("vodka", "vodka.exe", "LARP"),
+    ("larp", "larp.exe", "LARP"),
+    ("minixs", "minixs.exe", "LARP"),
+    ("darner", "darner.exe", "DARNER"),
+    ("mandy", "leonida.exe", "LEONIDA"),
+];
+
+/// The prefix of a kind's environment variables (`LARP` unless the kind has its own).
+fn prefix_of(kind: &str) -> &'static str {
+    KINDS
+        .iter()
+        .find(|(k, _, _)| *k == kind)
+        .map_or("LARP", |(_, _, p)| p)
+}
+
+/// Folder names "Find installs next to the launcher" walks into.
+const FOLDER_STARTS: [&str; 6] = ["larp", "vodka", "minixs", "darner", "mandy", "leonida"];
 /// Folders never worth walking into (cargo output, caches, data, VCS, front ends).
 const SKIP: [&str; 16] = [
     "deps",
@@ -61,10 +79,14 @@ fn find_exes(dir: &Path, depth: usize, out: &mut Vec<(String, PathBuf)>) {
         let p = e.path();
         let name = e.file_name().to_string_lossy().to_lowercase();
         if p.is_dir() {
-            if depth > 0 && !SKIP.contains(&name.as_str()) && !name.ends_with("-cache") {
+            // `d3d12\` is the Agility SDK's folder beside an exe, except in a mandy checkout,
+            // where it is the runtime's own source tree (`d3d12\Cargo.toml`).
+            let walk = !SKIP.contains(&name.as_str())
+                || (name == "d3d12" && p.join("Cargo.toml").is_file());
+            if depth > 0 && walk && !name.ends_with("-cache") {
                 subdirs.push(p);
             }
-        } else if let Some((kind, _)) = KINDS.iter().find(|(_, exe)| *exe == name) {
+        } else if let Some((kind, _, _)) = KINDS.iter().find(|(_, exe, _)| *exe == name) {
             out.push((kind.to_string(), p));
         }
     }
@@ -127,19 +149,18 @@ fn has(dir: &Path, file: &str) -> bool {
     dir.join(file).is_file()
 }
 
-/// Settings the launcher sets itself (per player or from the install fields).
-const MANAGED: [&str; 11] = [
-    "LARP_GAME_DIR",
-    "LARP_GAME_EXE",
-    "LARP_CACHE_DIR",
-    "LARP_DATA_DIR",
-    "LARP_MNK_BINDINGS",
-    "LARP_SHADER_REPLACE",
-    "LARP_DLSS_PATH",
-    "LARP_STREAMLINE_DIR",
-    "LARP_SDL_PATH",
-    "LARP_CONSOLE_ARG",
-    "VODKA_CONSOLE_ARG",
+/// Settings the launcher sets itself (per player or from the install fields), after the prefix.
+const MANAGED: [&str; 10] = [
+    "GAME_DIR",
+    "GAME_EXE",
+    "CACHE_DIR",
+    "DATA_DIR",
+    "MNK_BINDINGS",
+    "SHADER_REPLACE",
+    "DLSS_PATH",
+    "STREAMLINE_DIR",
+    "SDL_PATH",
+    "CONSOLE_ARG",
 ];
 
 pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
@@ -161,6 +182,18 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
     } else {
         exe_dir.clone()
     };
+    // An older mandy checkout builds its runtime in `<mandy>\d3d12\target`: the checkout is mandy.
+    let repo = match repo.parent() {
+        Some(up)
+            if in_target
+                && repo
+                    .file_name()
+                    .is_some_and(|n| n.eq_ignore_ascii_case("d3d12")) =>
+        {
+            up.to_path_buf()
+        }
+        _ => repo,
+    };
     let layout = if in_target {
         "build"
     } else if has(&exe_dir, &format!("{kind}-env.cmd")) || exe_dir.join("cache").is_dir() {
@@ -170,6 +203,8 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
     };
     let mut found = vec![];
     let mut check = vec![];
+    let pre = prefix_of(kind);
+    let v = |name: &str| format!("{pre}_{name}");
 
     // The env script beside the exe (portable) or at the repo's top (build).
     // The repo's script describes its build; a portable folder has its own.
@@ -204,7 +239,7 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
     };
 
     let shader_replace = from_env(
-        "LARP_SHADER_REPLACE",
+        &v("SHADER_REPLACE"),
         &mut found,
         tr!("detect.shader_replace"),
     )
@@ -226,7 +261,7 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         r
     });
     let streamline =
-        from_env("LARP_STREAMLINE_DIR", &mut found, tr!("detect.streamline")).or_else(|| {
+        from_env(&v("STREAMLINE_DIR"), &mut found, tr!("detect.streamline")).or_else(|| {
             let r = first_dir(vec![exe_dir.join("streamline")], &|p| {
                 has(p, "sl.interposer.dll")
             });
@@ -235,7 +270,7 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
             }
             r
         });
-    let dlss = from_env("LARP_DLSS_PATH", &mut found, "DLSS").or_else(|| {
+    let dlss = from_env(&v("DLSS_PATH"), &mut found, "DLSS").or_else(|| {
         let mut cands = vec![exe_dir.join("dlss")];
         // A DLSS SDK unpacked next to the layers (dlss-310.9.16\bin\x64).
         if let Some(parent) = repo.parent() {
@@ -264,7 +299,7 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         }
         r
     });
-    let sdl = from_env("LARP_SDL_PATH", &mut found, "SDL").or_else(|| {
+    let sdl = from_env(&v("SDL_PATH"), &mut found, "SDL").or_else(|| {
         if has(&exe_dir, "SDL3.dll") {
             found.push(tr!("detect.sdl_sdl3_dll_beside_the_exe").to_string());
             Some(norm(&exe_dir))
@@ -275,7 +310,7 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
     // The cache: the script's, else cache\ beside the exe, else <repo>-cache next to the repo.
     // Inside a .larp-root tree is refused only by a source build; elsewhere it's just noted.
     let source = crate::run::is_source_build(exe);
-    let env_cache = from_env("LARP_CACHE_DIR", &mut found, tr!("detect.cache"));
+    let env_cache = from_env(&v("CACHE_DIR"), &mut found, tr!("detect.cache"));
     let env_cache = match env_cache {
         Some(c) if under_larp_root(Path::new(&c)).is_some() && !source => {
             check.push(tr!("detect.cache_is_inside_a_folder_holding", c = c));
@@ -315,9 +350,9 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         }
         Some(norm(&sib))
     });
-    let console = ["VODKA_CONSOLE_ARG", "LARP_CONSOLE_ARG"]
+    let console = ["VODKA_CONSOLE_ARG".to_string(), v("CONSOLE_ARG")]
         .iter()
-        .find_map(|k| env.get(*k))
+        .find_map(|k| env.get(k))
         .map(|v| {
             if v.contains("series-s") {
                 "series-s"
@@ -340,7 +375,10 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         .iter()
         .filter(|(k, _)| {
             let u = k.to_ascii_uppercase();
-            (u.starts_with("LARP_") || u.starts_with("VODKA_")) && !MANAGED.contains(&u.as_str())
+            let ours = ["LARP_", "VODKA_", &format!("{pre}_")]
+                .iter()
+                .find_map(|p| u.strip_prefix(*p).map(str::to_string));
+            ours.is_some_and(|rest| !MANAGED.contains(&rest.as_str()))
         })
         .map(|(k, v)| format!("{k}={v}"))
         .collect();
@@ -358,7 +396,7 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         check.push(tr!("detect.streamline_not_found_only_needed_for").to_string());
     }
     let game_dir = env
-        .get("LARP_GAME_DIR")
+        .get(&v("GAME_DIR"))
         .filter(|g| Path::new(g).join("game_scarlett_master.exe").is_file())
         .cloned()
         .or_else(|| {
@@ -406,7 +444,8 @@ pub fn detect(folder: &Path) -> Vec<Detected> {
         .collect()
 }
 
-/// The folders "Find installs next to the launcher" looks in: every `larp*` / `vodka*` folder
+/// The folders "Find installs next to the launcher" looks in: every `larp*` / `vodka*` /
+/// `minixs*` / `darner*` / `mandy*` / `leonida*` folder
 /// inside the launcher's own folder and beside it, and with `wider` also one level further up.
 pub fn candidate_dirs(exe_dir: &Path, wider: bool) -> Vec<PathBuf> {
     let mut bases = vec![exe_dir.to_path_buf()];
@@ -434,7 +473,7 @@ pub fn candidate_dirs(exe_dir: &Path, wider: bool) -> Vec<PathBuf> {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_lowercase();
-            if (n.starts_with("larp") || n.starts_with("vodka")) && !out.contains(&d) {
+            if FOLDER_STARTS.iter().any(|s| n.starts_with(s)) && !out.contains(&d) {
                 out.push(d);
             }
         }
@@ -559,5 +598,50 @@ mod tests {
                 assert!(!d.install.cache_dir.is_empty());
             }
         }
+    }
+
+    #[test]
+    fn minixs_darner_and_mandy_are_found_with_their_own_variables() {
+        let t = tempfile::tempdir().unwrap();
+        let top = t.path();
+        let x = top.join("MiniXS-2.2");
+        let d = top.join("Darner").join("bin");
+        let m = top.join("mandy").join("d3d12").join("target").join("diag");
+        for p in [&x, &d, &m] {
+            fs::create_dir_all(p).unwrap();
+        }
+        fs::write(x.join("MiniXS.exe"), "").unwrap();
+        fs::write(d.join("darner.exe"), "").unwrap();
+        fs::create_dir_all(d.join("dlss")).unwrap();
+        fs::write(d.join("dlss").join("nvngx_dlss.dll"), "").unwrap();
+        fs::write(
+            d.join("darner-env.cmd"),
+            "set \"DARNER_THIN=1\"\r\nset \"DARNER_DATA_DIR=C:\\x\"\r\nset \"LARP_RT=off\"\r\n",
+        )
+        .unwrap();
+        fs::write(m.join("leonida.exe"), "").unwrap();
+        fs::write(top.join("mandy").join("d3d12").join("Cargo.toml"), "").unwrap();
+        let mut found = detect(top);
+        found.sort_by(|a, b| a.install.kind.cmp(&b.install.kind));
+        let kinds: Vec<&str> = found.iter().map(|f| f.install.kind.as_str()).collect();
+        assert_eq!(kinds, ["darner", "mandy", "minixs"]);
+        let darner = &found[0].install;
+        assert!(darner.dlss_path.ends_with("dlss"));
+        assert!(darner.extra_env.contains(&"DARNER_THIN=1".to_string()));
+        assert!(
+            !darner
+                .extra_env
+                .iter()
+                .any(|e| e.starts_with("DARNER_DATA_DIR")),
+            "Vice Deck sets the data folder itself"
+        );
+        assert_eq!(found[1].layout, "build");
+        assert_eq!(
+            found[1].install.name, "mandy",
+            "the checkout, not its d3d12 folder"
+        );
+        assert!(found[1].install.cache_dir.ends_with("mandy-cache"));
+        let dirs = candidate_dirs(&top.join("launcher"), false);
+        assert!(dirs.contains(&top.join("MiniXS-2.2")) && dirs.contains(&top.join("mandy")));
     }
 }
