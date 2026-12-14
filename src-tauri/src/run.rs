@@ -486,20 +486,8 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
     if let Some(r) = under_larp_root(&pp.data()) {
         bail!(tr!("run.the_player_s_data_folder_is", a0 = r.display()));
     }
-    let mut resolution_in_ini = false;
     if l.mode == Mode::Play || l.mode == Mode::Preload {
-        let res = l.kind.choice(
-            &l.install.options,
-            &l.player.options,
-            crate::settings::RESOLUTION,
-        );
-        resolution_in_ini = crate::settings::write_before_launch(
-            &root,
-            &cfg,
-            &l.install,
-            &l.player,
-            res.as_deref(),
-        )?;
+        crate::settings::write_before_launch(&root, &cfg, &l.install, &l.player)?;
         if l.kind.bindings_env.is_some() {
             ensure_bindings(&players_root, &pp)?;
         }
@@ -527,16 +515,14 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             }
         }
         let (mut opt_env, game_args) = option_env(&l.kind, &l.install, &l.player, &pp.mods());
-        if resolution_in_ini {
-            // In settings.ini instead, where F10 can change it.
-            let var = l
-                .kind
-                .launch_options
-                .iter()
-                .find(|o| o.key == crate::settings::RESOLUTION)
-                .and_then(|o| o.env.clone());
-            opt_env.retain(|(k, _)| Some(k) != var.as_ref());
-        }
+        // Launch options always go as launch variables, never into settings.ini; an option
+        // this kind doesn't list is still passed under its own prefix (another kind's name).
+        let foreign = l.kind.foreign_options(
+            &state.kinds.lock().unwrap(),
+            &l.install.options,
+            &l.player.options,
+        );
+        opt_env.extend(foreign);
         let exe_dir = exe.parent().unwrap_or(Path::new(".")).display().to_string();
         for (k, v) in opt_env {
             let v = v.map(|v| v.replace("{exeDir}", &exe_dir));
@@ -1567,6 +1553,23 @@ mod tests {
         );
         assert_eq!(get("LARP_MODS_DIR"), Some(Some("C:\\P\\mods".into())));
         assert_eq!(get("LARP_RT"), None, "not chosen: untouched");
+        // A value the kind doesn't list is still passed as it is.
+        let mut odd = p.clone();
+        odd.options.insert("resolution".into(), "2048x1152".into());
+        let (env, _) = option_env(vodka, &inst, &odd, Path::new("x"));
+        assert!(env.contains(&("LARP_RESOLUTION".into(), Some("2048x1152".into()))));
+        // An option the kind doesn't list at all goes under its own prefix (VODKA's RT on Darner).
+        let all = shipped();
+        let mut rt = std::collections::BTreeMap::new();
+        rt.insert("rt".to_string(), "hardware".to_string());
+        rt.insert("ultrawide".to_string(), "default".to_string());
+        let f = all.kinds["darner"].foreign_options(&all, &std::collections::BTreeMap::new(), &rt);
+        assert_eq!(f, [("DARNER_RT".to_string(), Some("hardware".to_string()))]);
+        assert!(
+            all.kinds["vodka"]
+                .foreign_options(&all, &std::collections::BTreeMap::new(), &rt)
+                .is_empty()
+        );
         assert_eq!(game, vec!["-skipToIIS"]);
         p.mods = "off".into();
         let (env, _) = option_env(vodka, &inst, &p, Path::new("x"));

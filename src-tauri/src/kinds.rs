@@ -143,15 +143,72 @@ impl Kind {
                 .get(&o.key)
                 .filter(|v| !v.is_empty())
                 .or_else(|| install.get(&o.key).filter(|v| !v.is_empty()));
-            let Some(c) = pick.and_then(|v| o.choices.iter().find(|c| &c.value == v)) else {
-                continue;
-            };
-            if let Some(var) = &o.env {
-                env.push((var.clone(), c.env.clone()));
+            let Some(v) = pick else { continue };
+            match o.choices.iter().find(|c| &c.value == v) {
+                Some(c) => {
+                    if let Some(var) = &o.env {
+                        env.push((var.clone(), c.env.clone()));
+                    }
+                    args.extend(c.game_args.iter().cloned());
+                }
+                // A value the kind doesn't list is passed as it is: the layer decides.
+                None if v != "default" => {
+                    if let Some(var) = &o.env {
+                        env.push((var.clone(), Some(v.clone())));
+                    }
+                }
+                None => {}
             }
-            args.extend(c.game_args.iter().cloned());
         }
         (env, args)
+    }
+}
+
+impl Kind {
+    /// Launch options this kind doesn't list but another does (a profile's Resolution or RT on
+    /// any layer): passed anyway, the other kind's variable under this kind's prefix
+    /// (`LARP_RT` → `DARNER_RT`), with the other kind's value for that choice, else the value.
+    pub fn foreign_options(
+        &self,
+        all: &Kinds,
+        install: &BTreeMap<String, String>,
+        player: &BTreeMap<String, String>,
+    ) -> Vec<(String, Option<String>)> {
+        let mut keys: Vec<&String> = player.keys().chain(install.keys()).collect();
+        keys.sort();
+        keys.dedup();
+        let mut env = vec![];
+        for key in keys {
+            if self.launch_options.iter().any(|o| &o.key == key) {
+                continue;
+            }
+            let Some(v) = player
+                .get(key)
+                .filter(|v| !v.is_empty())
+                .or_else(|| install.get(key).filter(|v| !v.is_empty()))
+            else {
+                continue;
+            };
+            if v == "default" {
+                continue;
+            }
+            let found = all.kinds.values().find_map(|k| {
+                let o = k.launch_options.iter().find(|o| &o.key == key)?;
+                let var = o.env.as_ref()?;
+                let suffix = var.strip_prefix(&format!("{}_", k.prefix()))?.to_string();
+                let value = match o.choices.iter().find(|c| &c.value == v) {
+                    Some(c) => c.env.clone(),
+                    None => Some(v.clone()),
+                };
+                Some((suffix, value))
+            });
+            if let Some((suffix, value)) = found {
+                if let Some(var) = self.var(&suffix) {
+                    env.push((var, value));
+                }
+            }
+        }
+        env
     }
 }
 

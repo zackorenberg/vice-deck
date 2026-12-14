@@ -623,9 +623,16 @@ environment variable or adds a game argument after `--`:
   MFG-Unlocker (`LARP_MFG_UNLOCKER` = `mfg\MFGUnlocker.dll` beside the layer), Ray
   tracing (`LARP_RT`), Performance overlay (`LARP_PERF_OVERLAY`), Pipeline banner, V-sync,
   Tearing, Intro movies (`-skipToIIS`), GPU crash diagnostics (`LARP_D3D12_DRED`).
-- larp: the ones larp knows (Resolution, written into `settings.ini` on larp 1.3 and later so F10
-  can change it; DLSS preset, MFG-Unlocker, Ray tracing, Performance overlay,
-  Tearing, GPU crash diagnostics).
+- larp: the ones larp knows (Resolution, DLSS preset, MFG-Unlocker, Ray tracing, Performance
+  overlay, Tearing, GPU crash diagnostics).
+
+Launch options are always passed as launch variables, never written into `settings.ini`, even
+on a layer that also has the setting there (larp 1.3's Resolution: the variable then wins
+over F10 for that run). They are passed even when the layer may not support them:
+
+- a value the layer's list doesn't have is passed as it is;
+- an option the layer doesn't list at all (a profile's Ray tracing on Darner, say) is passed
+  under that layer's own prefix (`DARNER_RT`), with the value another layer kind gives it.
 
 A layer's options start at **Layer default** (nothing set). A player's start at **The
 layer's (…)**, showing what that is. A player's choice wins over the layer's. The values
