@@ -149,6 +149,10 @@ and **▶ Play**, plus any warnings, such as no install or the game exe not bein
 5. Starts the layer's `run` command. The **Running** screen shows the live log, a progress line
    with a rate and an estimated finish time while shaders build, and **Stop** / **Force stop**.
    Windows is kept awake during the run.
+6. While a game runs, **Live log** (next to Stop) turns the reading of its lines on or off. Off,
+   the log, progress and FPS on the Running screen pause and the launcher does no work per line.
+   The log file is still written in full, and when the game exits the launcher reads it for
+   errors and the session's FPS as usual. A warm-up (Tools) always shows its progress.
 
 ## After the game closes
 
@@ -373,6 +377,9 @@ Nothing is saved until you press **Save**.
   The layer's output goes straight to the session log file; the launcher reads no lines, sends
   no progress and redraws nothing until the game exits. Then it comes back, says "Reading the
   session log…", and does everything it does after any session (errors, saves, settings, sync).
+  Restoring the launcher's window during the game turns the live log on: it reads the log file
+  every second and shows its newest lines, progress and FPS. Minimizing it again turns it off.
+  Unticking **Live log** while the window is up keeps it off until you minimize and restore.
 - **Checks before Play:** which [PC checks](#pc-checks) run when you press Play. All are on
   except the three that need administrator rights (pagefile, NVIDIA profile, GPU scheduling).
   A check that fails shows "Before you play", with its fix, **Play anyway** and **Cancel**.

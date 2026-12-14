@@ -51,7 +51,7 @@ export type Preset = { id: string; name: string; about: string; values: Record<s
 export type FoundIni = { path: string; folder: string; modified: number; values: Record<string, string> };
 export type ReshadeProfile = { version: number; id: string; name: string; about: string; dir: string; presets: string[]; preset: string; shaders: number; textures: number; strength: string; style: string; fastStart: boolean; addons: { name: string; on: boolean; managed: boolean }[] };
 export type InstallView = { install: Install; problems: string[]; warnings: string[]; sharesCacheWith: string[]; hasSchema: boolean; dlss5: string };
-export type RunInfo = { pid: number; mode: string; installId: string; installName: string; playerId: string; started: string; log: string; command: string };
+export type RunInfo = { pid: number; mode: string; installId: string; installName: string; playerId: string; started: string; log: string; command: string; live: boolean };
 export type AppView = {
   version: string; root: string; exeDir: string; portable: boolean; config: Config; players: PlayerCard[]; profiles: Profile[]; reshadeProfiles: ReshadeProfile[];
   installs: InstallView[]; kinds: string[]; kindDefs: Record<string, Kind>; running: RunInfo | null; runningLayers: string[]; gameExeFound: boolean;
@@ -98,6 +98,7 @@ export const api = {
   schema: (installId: string) => invoke<Schema | null>("get_schema", { installId }),
   setSchemaSource: (installId: string, path: string) => invoke<number>("set_schema_source", { installId, path }),
   resolveSetting: (playerId: string, key: string, value: string | null, action: "keep" | "profile" | "discard") => invoke<void>("resolve_setting", { playerId, key, value, action }),
+  setLiveLog: (on: boolean) => invoke<void>("set_live_log", { on }),
   play: (playerId?: string, installId?: string) => invoke<RunInfo>("play", { playerId, installId }),
   tool: (tool: string, playerId?: string, installId?: string) => invoke<RunInfo>("tool", { tool, playerId, installId }),
   stop: (force: boolean) => invoke<void>("stop", { force }),

@@ -41,6 +41,9 @@ pub struct RunInfo {
     pub started: String,
     pub log: String,
     pub command: String,
+    /// The Running tab reads the layer's lines as they come (log, progress, FPS). Off: the
+    /// layer writes its log file and the launcher reads it when the game exits.
+    pub live: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -607,7 +610,11 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         started: now_iso(),
         log: log_path.display().to_string(),
         command: command_line.clone(),
+        live: !idle,
     };
+    state
+        .live_log
+        .store(!idle, std::sync::atomic::Ordering::Relaxed);
     *state.run.lock().unwrap() = Some(info.clone());
     crate::log(
         &root,
@@ -620,12 +627,24 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
     if idle {
         let (inst, player, mode) = (l.install.clone(), l.player.clone(), l.mode);
         let pid = info.pid;
+        let kind = l.kind.clone();
         std::thread::spawn(move || {
             let _awake = crate::procs::KeepAwake::hold();
             let started = Instant::now();
             let _ = app.emit("run-idle", true);
             show_window(&app, false);
+            // Reads the log file only while the live log is on (the window restored, or the
+            // Running tab's switch).
+            let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            {
+                let (app, state, done, path) =
+                    (app.clone(), state.clone(), done.clone(), log_path.clone());
+                std::thread::spawn(move || {
+                    tail_file(&app, &state, &kind, want_fps, started, &path, &done)
+                });
+            }
             let code = child.wait().ok().and_then(|s| s.code());
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
             let elapsed = started.elapsed().as_secs();
             show_window(&app, true);
             let _ = app.emit("run-idle", false);
@@ -704,48 +723,21 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
     std::thread::spawn(move || {
         let _awake = crate::procs::KeepAwake::hold();
         let started = Instant::now();
-        let ansi = Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]").unwrap();
-        let rules: Vec<(Regex, Vec<String>)> = kind
-            .progress
-            .iter()
-            .filter_map(|r| Regex::new(&r.pattern).ok().map(|re| (re, r.fields.clone())))
-            .collect();
-        let done_line = kind
-            .preload
-            .as_ref()
-            .map(|p| p.done_line.clone())
-            .unwrap_or_default();
-        let settle = kind.preload.as_ref().map(|p| p.settle_seconds).unwrap_or(0);
         let watch_stop =
             l_mode == Mode::Preload && kind.preload.as_ref().is_some_and(|p| p.mode == "watch-log");
+        let settle = kind.preload.as_ref().map(|p| p.settle_seconds).unwrap_or(0);
+        // Only a game's live log can be turned off; a warm-up's progress always shows.
+        let can_pause = l_mode == Mode::Play;
+        let mut paused = false;
+        let mut live = Live::new(&kind, want_fps, started);
         let mut log = fs::File::create(&log_path).ok();
         let mut tail: VecDeque<String> = VecDeque::new();
-        let mut prog = Progress {
-            left: None,
-            done: None,
-            total: None,
-            queued: None,
-            complete: false,
-            elapsed_secs: 0,
-            rate: None,
-            eta_secs: None,
-            fps: None,
-            frame_ms: None,
-        };
-        let mut scan = Scan {
-            want_fps,
-            ..Default::default()
-        };
-        let mut samples: VecDeque<(Instant, u64)> = VecDeque::new();
-        let mut done_at: Option<Instant> = None;
         let mut stop_sent = false;
-        let mut last_emit = Instant::now() - Duration::from_secs(60);
-        let mut last_sent: Option<Progress> = None;
         loop {
+            let on = !can_pause || state.live_log.load(std::sync::atomic::Ordering::Relaxed);
             // Wake often only while there is something to time: making pipelines, or a pending
             // close after the completion line. Otherwise wait for the next line.
-            let busy = (!prog.complete && (prog.left.is_some() || prog.done.is_some()))
-                || (watch_stop && done_at.is_some() && !stop_sent);
+            let busy = (on && live.busy()) || (watch_stop && live.done_at.is_some() && !stop_sent);
             let wait = if busy {
                 Duration::from_secs(1)
             } else {
@@ -757,120 +749,26 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             };
             if let Some(line) = line {
-                let clean = ansi.replace_all(&line, "").to_string();
+                let clean = live.clean(&line);
                 if let Some(f) = log.as_mut() {
                     let _ = writeln!(f, "{clean}");
                 }
-                if scan.line(&clean) {
-                    prog.fps = scan.fps.fps;
-                    prog.frame_ms = scan.fps.frame_ms;
+                if on {
+                    live.line(&clean);
+                    let _ = app.emit("run-line", clean.clone());
+                } else {
+                    paused = true;
                 }
-                for (re, fields) in &rules {
-                    if let Some(c) = re.captures(&clean) {
-                        for (i, name) in fields.iter().enumerate() {
-                            let n = c.get(i + 1).and_then(|m| m.as_str().parse::<u64>().ok());
-                            match name.as_str() {
-                                "left" => prog.left = n,
-                                "done" => prog.done = n,
-                                "total" => prog.total = n,
-                                "queued" => prog.queued = n,
-                                "complete" => prog.complete = true,
-                                _ => {}
-                            }
-                        }
-                    }
-                }
-                // In play the layer never prints a completion line: "(0 being made)" is the end of
-                // loading. New pipelines later (a new area) start the count again.
-                match prog.left {
-                    Some(0) if !prog.complete => prog.complete = true,
-                    Some(l) if l > 0 && prog.complete && done_at.is_none() => {
-                        prog.complete = false;
-                        samples.clear();
-                    }
-                    _ => {}
-                }
-                if !done_line.is_empty() && clean.contains(&done_line) && done_at.is_none() {
-                    done_at = Some(Instant::now());
-                    prog.complete = true;
-                }
-                tail.push_back(clean.clone());
+                tail.push_back(clean);
                 if tail.len() > 2000 {
                     tail.pop_front();
                 }
-                let _ = app.emit("run-line", clean);
             }
-            // Rate over the last 5 minutes: from falling "left" or rising "done".
-            let now = Instant::now();
-            let metric = prog.done.or(prog.left.map(|l| u64::MAX - l));
-            if prog.complete {
-                // Loading is over: no rate or ETA to keep.
-                samples.clear();
-                prog.rate = None;
-                prog.eta_secs = None;
-            } else if let Some(m) = metric {
-                if samples
-                    .back()
-                    .is_none_or(|s| now.duration_since(s.0) >= Duration::from_secs(5))
-                {
-                    samples.push_back((now, m));
-                }
-                while samples
-                    .front()
-                    .is_some_and(|s| now.duration_since(s.0) > Duration::from_secs(300))
-                {
-                    samples.pop_front();
-                }
-                if let (Some(a), Some(b)) = (samples.front(), samples.back()) {
-                    let secs = b.0.duration_since(a.0).as_secs_f64();
-                    if secs >= 20.0 && b.1 >= a.1 {
-                        let per_min = (b.1 - a.1) as f64 / secs * 60.0;
-                        prog.rate = Some(per_min);
-                        let remaining = match (prog.left, prog.done, prog.total) {
-                            (Some(l), _, _) if prog.done.is_none() => Some(l),
-                            (_, Some(d), Some(t)) => Some(t.saturating_sub(d)),
-                            _ => None,
-                        };
-                        prog.eta_secs = remaining
-                            .filter(|_| per_min > 0.0)
-                            .map(|r| (r as f64 / per_min * 60.0) as u64);
-                    }
-                }
-            }
-            // Send progress when it changed; the elapsed time alone only every 30 s.
-            let changed = last_sent.as_ref().is_none_or(|l| {
-                (
-                    l.left,
-                    l.done,
-                    l.total,
-                    l.queued,
-                    l.complete,
-                    l.rate.map(|r| r as u64),
-                    l.eta_secs,
-                    l.fps.map(|f| (f * 10.0) as u64),
-                    l.frame_ms.map(|f| (f * 10.0) as u64),
-                ) != (
-                    prog.left,
-                    prog.done,
-                    prog.total,
-                    prog.queued,
-                    prog.complete,
-                    prog.rate.map(|r| r as u64),
-                    prog.eta_secs,
-                    prog.fps.map(|f| (f * 10.0) as u64),
-                    prog.frame_ms.map(|f| (f * 10.0) as u64),
-                )
-            });
-            if (changed && now.duration_since(last_emit) >= Duration::from_secs(1))
-                || now.duration_since(last_emit) >= Duration::from_secs(30)
-            {
-                prog.elapsed_secs = started.elapsed().as_secs();
-                let _ = app.emit("run-progress", prog.clone());
-                last_sent = Some(prog.clone());
-                last_emit = now;
+            if on {
+                live.tick(&app);
             }
             if watch_stop && !stop_sent {
-                if let Some(t) = done_at {
+                if let Some(t) = live.done_at {
                     if t.elapsed() >= Duration::from_secs(settle) {
                         stop_sent = true;
                         let _ = app.emit(
@@ -899,7 +797,15 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         let code = status.and_then(|s| s.code());
         drop(log);
         let elapsed = started.elapsed().as_secs();
-        let tail_text = tail.iter().cloned().collect::<Vec<_>>().join("\n");
+        // Lines skipped while the live log was off are read from the file for the summary.
+        let (tail_text, scan) = if paused {
+            read_log(&log_path, want_fps)
+        } else {
+            (
+                tail.iter().cloned().collect::<Vec<_>>().join("\n"),
+                live.scan,
+            )
+        };
         *state.run.lock().unwrap() = None;
         let ended = finish(
             &state,
@@ -1120,6 +1026,216 @@ pub fn is_alive(pid: u32) -> bool {
 }
 
 /// Minimize (false) or bring back (true) the launcher window.
+/// What the live log reads from the layer's lines: pipeline progress, FPS, and a warm-up's
+/// completion line; progress goes to the Running tab at most once a second.
+struct Live {
+    ansi: Regex,
+    rules: Vec<(Regex, Vec<String>)>,
+    done_line: String,
+    prog: Progress,
+    scan: Scan,
+    samples: VecDeque<(Instant, u64)>,
+    done_at: Option<Instant>,
+    last_emit: Instant,
+    last_sent: Option<Progress>,
+    started: Instant,
+}
+
+impl Live {
+    fn new(kind: &Kind, want_fps: bool, started: Instant) -> Live {
+        Live {
+            ansi: Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]").unwrap(),
+            rules: kind
+                .progress
+                .iter()
+                .filter_map(|r| Regex::new(&r.pattern).ok().map(|re| (re, r.fields.clone())))
+                .collect(),
+            done_line: kind
+                .preload
+                .as_ref()
+                .map(|p| p.done_line.clone())
+                .unwrap_or_default(),
+            prog: Progress {
+                left: None,
+                done: None,
+                total: None,
+                queued: None,
+                complete: false,
+                elapsed_secs: 0,
+                rate: None,
+                eta_secs: None,
+                fps: None,
+                frame_ms: None,
+            },
+            scan: Scan {
+                want_fps,
+                ..Default::default()
+            },
+            samples: VecDeque::new(),
+            done_at: None,
+            last_emit: Instant::now() - Duration::from_secs(60),
+            last_sent: None,
+            started,
+        }
+    }
+
+    fn clean(&self, line: &str) -> String {
+        self.ansi.replace_all(line, "").to_string()
+    }
+
+    /// Pipelines are being made: the rate and ETA want a tick every second.
+    fn busy(&self) -> bool {
+        !self.prog.complete && (self.prog.left.is_some() || self.prog.done.is_some())
+    }
+
+    fn line(&mut self, clean: &str) {
+        let prog = &mut self.prog;
+        if self.scan.line(clean) {
+            prog.fps = self.scan.fps.fps;
+            prog.frame_ms = self.scan.fps.frame_ms;
+        }
+        for (re, fields) in &self.rules {
+            if let Some(c) = re.captures(clean) {
+                for (i, name) in fields.iter().enumerate() {
+                    let n = c.get(i + 1).and_then(|m| m.as_str().parse::<u64>().ok());
+                    match name.as_str() {
+                        "left" => prog.left = n,
+                        "done" => prog.done = n,
+                        "total" => prog.total = n,
+                        "queued" => prog.queued = n,
+                        "complete" => prog.complete = true,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        // In play the layer never prints a completion line: "(0 being made)" is the end of
+        // loading. New pipelines later (a new area) start the count again.
+        match prog.left {
+            Some(0) if !prog.complete => prog.complete = true,
+            Some(l) if l > 0 && prog.complete && self.done_at.is_none() => {
+                prog.complete = false;
+                self.samples.clear();
+            }
+            _ => {}
+        }
+        if !self.done_line.is_empty() && clean.contains(&self.done_line) && self.done_at.is_none() {
+            self.done_at = Some(Instant::now());
+            prog.complete = true;
+        }
+    }
+
+    fn tick(&mut self, app: &AppHandle) {
+        let prog = &mut self.prog;
+        let samples = &mut self.samples;
+        // Rate over the last 5 minutes: from falling "left" or rising "done".
+        let now = Instant::now();
+        let metric = prog.done.or(prog.left.map(|l| u64::MAX - l));
+        if prog.complete {
+            // Loading is over: no rate or ETA to keep.
+            samples.clear();
+            prog.rate = None;
+            prog.eta_secs = None;
+        } else if let Some(m) = metric {
+            if samples
+                .back()
+                .is_none_or(|s| now.duration_since(s.0) >= Duration::from_secs(5))
+            {
+                samples.push_back((now, m));
+            }
+            while samples
+                .front()
+                .is_some_and(|s| now.duration_since(s.0) > Duration::from_secs(300))
+            {
+                samples.pop_front();
+            }
+            if let (Some(a), Some(b)) = (samples.front(), samples.back()) {
+                let secs = b.0.duration_since(a.0).as_secs_f64();
+                if secs >= 20.0 && b.1 >= a.1 {
+                    let per_min = (b.1 - a.1) as f64 / secs * 60.0;
+                    prog.rate = Some(per_min);
+                    let remaining = match (prog.left, prog.done, prog.total) {
+                        (Some(l), _, _) if prog.done.is_none() => Some(l),
+                        (_, Some(d), Some(t)) => Some(t.saturating_sub(d)),
+                        _ => None,
+                    };
+                    prog.eta_secs = remaining
+                        .filter(|_| per_min > 0.0)
+                        .map(|r| (r as f64 / per_min * 60.0) as u64);
+                }
+            }
+        }
+        // Send progress when it changed; the elapsed time alone only every 30 s.
+        let key = |p: &Progress| {
+            (
+                p.left,
+                p.done,
+                p.total,
+                p.queued,
+                p.complete,
+                p.rate.map(|r| r as u64),
+                p.eta_secs,
+                p.fps.map(|f| (f * 10.0) as u64),
+                p.frame_ms.map(|f| (f * 10.0) as u64),
+            )
+        };
+        let changed = self.last_sent.as_ref().is_none_or(|l| key(l) != key(prog));
+        if (changed && now.duration_since(self.last_emit) >= Duration::from_secs(1))
+            || now.duration_since(self.last_emit) >= Duration::from_secs(30)
+        {
+            prog.elapsed_secs = self.started.elapsed().as_secs();
+            let _ = app.emit("run-progress", prog.clone());
+            self.last_sent = Some(prog.clone());
+            self.last_emit = now;
+        }
+    }
+}
+
+/// A minimized game writes its own log file. While the live log is on, its new lines are read
+/// every second: parsed as a live run's are, and the last 400 of each read shown.
+fn tail_file(
+    app: &AppHandle,
+    state: &Arc<AppState>,
+    kind: &Kind,
+    want_fps: bool,
+    started: Instant,
+    path: &Path,
+    done: &std::sync::atomic::AtomicBool,
+) {
+    use std::io::{Read, Seek, SeekFrom};
+    use std::sync::atomic::Ordering::Relaxed;
+    let mut live = Live::new(kind, want_fps, started);
+    let mut pos = 0u64;
+    let mut rest: Vec<u8> = vec![];
+    while !done.load(Relaxed) {
+        std::thread::sleep(Duration::from_secs(1));
+        if !state.live_log.load(Relaxed) {
+            continue;
+        }
+        let Ok(mut f) = fs::File::open(path) else {
+            continue;
+        };
+        let mut buf = vec![];
+        if f.seek(SeekFrom::Start(pos)).is_err() || f.read_to_end(&mut buf).is_err() {
+            continue;
+        }
+        pos += buf.len() as u64;
+        rest.extend_from_slice(&buf);
+        let mut lines = vec![];
+        while let Some(i) = rest.iter().position(|&b| b == b'\n') {
+            let raw: Vec<u8> = rest.drain(..=i).collect();
+            let clean = live.clean(String::from_utf8_lossy(&raw).trim_end_matches(['\r', '\n']));
+            live.line(&clean);
+            lines.push(clean);
+        }
+        if !lines.is_empty() {
+            let from = lines.len().saturating_sub(400);
+            let _ = app.emit("run-lines", lines.split_off(from));
+        }
+        live.tick(app);
+    }
+}
+
 fn show_window(app: &AppHandle, show: bool) {
     if let Some(w) = app.get_webview_window("main") {
         if show {

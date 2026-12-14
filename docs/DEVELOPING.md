@@ -11,7 +11,7 @@ Requirements: Rust (stable), Node 22, and the WebView2 runtime.
 npx --yes pnpm@10 install --frozen-lockfile
 npx --yes pnpm@10 tauri build     # exe: src-tauri\target\release\playthrough-launcher.exe
 cd src-tauri; cargo test          # 56 tests: saves, sync, detection, checks, crashes, options, mods, DLSS 5, ReShade profiles
-npx --yes pnpm@10 test:ui         # 33 UI tests in Edge over a fake back end
+npx --yes pnpm@10 test:ui         # 34 UI tests in Edge over a fake back end
 ```
 
 The UI tests (`tests/ui`, `playwright.config.ts`) start the Vite dev server and open

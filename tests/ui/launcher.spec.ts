@@ -226,6 +226,27 @@ test.describe("Play", () => {
     await expect(page.locator("main")).toContainText("Exit code -2147483645 (0x80000003)");
   });
 
+  test("the live log can be turned off and on while playing", async ({ page }) => {
+    await page.locator("button", { hasText: "Play as Zac" }).click();
+    await expect(page.locator("#log")).toBeVisible();
+    await page.locator("#live-log").uncheck();
+    expect((await calls(page, "set_live_log")).at(-1)!.args).toEqual({ on: false });
+    await expect(page.locator("#log")).toHaveCount(0);
+    await expect(page.locator("#live-off")).toBeVisible();
+    await page.locator("#live-log").check();
+    await expect(page.locator("#log")).toBeVisible();
+    // A minimized game: the switch brings its log file's lines in.
+    await emit(page, "run-idle", true);
+    await expect(page.locator("#runpanel")).toContainText("idle until the game exits");
+    await page.locator("#live-log").check();
+    expect((await calls(page, "set_live_log")).at(-1)!.args).toEqual({ on: true });
+    await emit(page, "run-lines", ["line one", "line two"]);
+    await expect(page.locator("#log")).toContainText("line two");
+    // The back end says it was turned off (the window minimized again).
+    await emit(page, "run-live", false);
+    await expect(page.locator("#log")).toHaveCount(0);
+  });
+
   test("a shader preparation run ends with its counts and warnings", async ({ page }) => {
     await nav(page, "Tools");
     await page.locator("#prepare button", { hasText: "Full" }).click();
@@ -271,7 +292,7 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.12.5");
+  await expect(page.locator("#version")).toHaveText("v0.12.6");
   await nav(page, "Installs");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");
@@ -467,5 +488,11 @@ test("ReShade profiles: made, linked to a settings profile, shaders added, folde
   await page.locator("#profile-duplicate").click();
   const dup = (await calls(page, "save_profile")).at(-1)!.args as { profile: { id: string; name: string; reshade?: string } };
   expect([dup.profile.id, dup.profile.name, dup.profile.reshade]).toEqual(["high-2", "High 2", "dlss-5"]);
+  // The profile's launch options fold stays open when an option in it changes.
+  await page.locator("#pl-more summary").click();
+  const first = page.locator("#pl-more select").first();
+  await first.selectOption({ index: 1 });
+  await expect(page.locator("#pl-more")).toHaveAttribute("open", "");
+  await expect(page.locator("#pl-more select").first()).toBeVisible();
   await expect(page.locator("h3").filter({ hasText: "Profile: High 2" })).toBeVisible();
 });

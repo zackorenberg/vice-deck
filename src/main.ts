@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as pick, save as pickSave } from "@tauri-apps/plugin-dialog";
 import { api, AppView, Check, CheckInfo, Detected, Install, InstallFiles, KeyInfo, LaunchOption, ModFile, Player, PlayerCard, Preset, Profile, Progress, ReshadeProfile, RunEnded, Schema, SyncStatus } from "./api";
 
@@ -16,6 +17,11 @@ let editingInstall: Install | null = null;
 let idle = false;
 /** The game exited and the launcher is reading its log (after an idle run). */
 let readingLog = false;
+/** The game's live log (Running tab: its lines, progress, FPS); off = nothing reads them until it exits. */
+let liveOn = true;
+/** Turned off with the switch while the window was up: restoring or focusing it doesn't turn it on again. */
+let liveOffByHand = false;
+let idleSince = 0;
 let checkInfos: CheckInfo[] = [];
 const checkResults: Record<string, Check> = {};
 let filesResult: InstallFiles | null = null;
@@ -159,9 +165,33 @@ const startRun = async (f: () => Promise<unknown>) => {
   progress = null;
   idle = false;
   readingLog = false;
+  liveOn = true;
+  liveOffByHand = false;
   view = "running";
   await refresh();
 };
+
+async function setLive(on: boolean, byHand = false) {
+  liveOffByHand = byHand && !on;
+  liveOn = on;
+  await api.setLiveLog(on);
+  if (view === "running") render();
+}
+
+/** A game started minimized: restoring the window turns the live log on, minimizing it again turns it off. */
+async function followWindow() {
+  if (!S?.running || !idle || Date.now() - idleSince < 3000) return;
+  let min: boolean;
+  try { min = await getCurrentWindow().isMinimized(); } catch { return; }
+  if (min && liveOn) { liveOffByHand = false; await setLive(false); }
+  else if (!min && !liveOn && !liveOffByHand) await setLive(true);
+}
+try {
+  const w = getCurrentWindow();
+  void w.onResized(() => void followWindow()).catch(() => undefined);
+  void w.onFocusChanged(() => void followWindow()).catch(() => undefined);
+} catch { /* no window API (UI tests) */ }
+document.addEventListener("visibilitychange", () => void followWindow());
 
 function viewPlayers(m: HTMLElement) {
   const cur = current();
@@ -203,8 +233,13 @@ function viewPlayers(m: HTMLElement) {
 
 const LARP_FOLDER_ABOUT = "After each session, copy this player's saves into larp's own folder (%LOCALAPPDATA%\\larp\\data), so larp started on its own continues this playthrough. What was there moves to %LOCALAPPDATA%\\larp\\_to_delete first, and saves made there outside the launcher are archived into this player before the next Play.";
 
-/** The Play panel's folded launch options stay open across the re-render a change causes. */
-let launchOptsOpen = false;
+/** Folds (<details>) that are open, by name: a fold stays open across the re-render that a change
+ * made inside it causes. Every fold goes through fold(). */
+const openFolds = new Set<string>();
+function fold(name: string, attrs: Attrs, summary: string, ...body: Kid[]) {
+  return h("details", { ...attrs, "data-fold": name, open: openFolds.has(name), ontoggle: (e: Event) => { if ((e.target as HTMLDetailsElement).open) openFolds.add(name); else openFolds.delete(name); } },
+    h("summary", {}, summary), ...body);
+}
 
 /** The current player's Play panel: the choices that matter before a run, each saved as it's
  *  changed, then the buttons. Everything here is also in the player's ⋯ dialog. */
@@ -280,8 +315,8 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
     h("label", { class: "check" }, h("input", { type: "checkbox", id: "q-fps", checked: S.config.showFps ?? true, onchange: (e: Event) => launcherOpt("showFps", (e.target as HTMLInputElement).checked) }), h("span", {}, "Show FPS and frame time")),
     h("label", { class: "check" }, h("input", { type: "checkbox", id: "q-minimize", checked: S.config.minimizeWhilePlaying ?? false, onchange: (e: Event) => launcherOpt("minimizeWhilePlaying", (e.target as HTMLInputElement).checked) }), h("span", {}, "Minimize the launcher"))),
     h("span", {}, "for every player; also under Options & paths")));
-  const more = rest.length ? h("details", { class: "more-opts", id: "q-more", open: launchOptsOpen, ontoggle: (e: Event) => (launchOptsOpen = (e.target as HTMLDetailsElement).open) },
-    h("summary", {}, `Launch options${changed ? ` (${changed} set for ${p.name})` : ""}`),
+  const more = rest.length ? fold("play-launch-options", { class: "more-opts", id: "q-more" },
+    `Launch options${changed ? ` (${changed} set for ${p.name})` : ""}`,
     h("div", { class: "quick" }, ...rest.map((o) => quick(o.label,
       sel(`q-opt-${o.key}`, p.options[o.key] ?? "", [["", `${above(o.key)[0]} (${choiceLabel(o, above(o.key)[1]) ?? "layer default"})`], ...o.choices.map((c) => [c.value, c.label] as [string, string])], (v) => setOpt(o.key, v), o.about))))) : null;
   return h("div", { class: "panel play" },
@@ -1208,8 +1243,8 @@ function profileLinks(profile: Profile, inst: Install | undefined): HTMLElement 
           return run(() => save({ reshade: v, options: o }));
         }),
         h("span", { class: "muted small" }, "a player's own choice wins; the install's DLSS 5 setting isn't used"))),
-    others.length ? h("details", { class: "more-opts" },
-      h("summary", {}, `Launch options${Object.keys(profile.options ?? {}).filter((k) => k !== "dlss5").length ? " (some set)" : ""}`),
+    others.length ? fold("profile-launch-options", { class: "more-opts", id: "pl-more" },
+      `Launch options${Object.keys(profile.options ?? {}).filter((k) => k !== "dlss5").length ? " (some set)" : ""}`,
       h("div", { class: "quick" }, ...others.map((o) => h("label", { class: "q" }, h("span", { class: "ql" }, o.label),
         sel(`pl-opt-${o.key}`, profile.options?.[o.key] ?? "", [["", "Not set (the install's)"], ...o.choices.map((c) => [c.value, c.label] as [string, string])], (v) => setOpt(o.key, v), o.about))))) : null,
     h("p", { class: "muted small", style: "margin-bottom:0" }, "Order at Play: the layer's default, then the install, then this profile, then the player's own choices."));
@@ -1439,8 +1474,8 @@ function viewRunning(m: HTMLElement) {
   }
   m.append(h("h2", {}, `${r.mode}: ${r.installName}`),
     h("p", { class: "muted small" }, r.command),
-    runPanel(),
-    h("pre", { class: "log", id: "log" }, logLines.slice(-400).join("\n")));
+    runPanel());
+  if (liveOn || r.mode !== "play") m.append(h("pre", { class: "log", id: "log" }, logLines.slice(-400).join("\n")));
   setTimeout(() => {
     const el = document.getElementById("log");
     if (el) el.scrollTop = el.scrollHeight;
@@ -1454,13 +1489,18 @@ function runPanel() {
   const total = p?.total ?? p?.queued ?? null;
   const left = p?.left ?? (p?.total != null && p.done != null ? p.total - p.done : null);
   const frac = total && left !== null && !p?.complete ? Math.max(0, Math.min(1, 1 - left / total)) : null;
-  if (idle || readingLog) {
+  const liveSwitch = r.mode === "play" && !readingLog
+    ? h("label", { class: "check", title: "Off: the game's lines aren't read while it runs (less CPU); the log file is still written and read when it exits." },
+      h("input", { type: "checkbox", id: "live-log", checked: liveOn, onchange: (e: Event) => run(() => setLive((e.target as HTMLInputElement).checked, true)) }),
+      h("span", {}, "Live log"))
+    : null;
+  if ((idle && !liveOn) || readingLog) {
     return h("div", { class: "panel", id: "runpanel" },
       h("div", { class: "row" }, h("span", {}, readingLog ? "The game has exited. Reading the session log…" : "Minimized while playing: the launcher is idle until the game exits."),
-        h("span", { class: "spacer" }),
+        h("span", { class: "spacer" }), liveSwitch,
         readingLog ? null : btn("Stop", async () => { await api.stop(false); return "Asked the game to close."; }),
         readingLog ? null : btn("Force stop", async () => { if (await ask("Terminate the layer now?")) await api.stop(true); }, "b danger")),
-      readingLog ? h("div", { class: "spinner" }) : h("p", { class: "muted small" }, "No log or progress is shown while you play. Saves, backups and errors are handled when it ends."));
+      readingLog ? h("div", { class: "spinner" }) : h("p", { class: "muted small" }, "No log or progress is shown while you play; restore this window or tick Live log to see them. Saves, backups and errors are handled when it ends."));
   }
   const fps = S.config.showFps !== false && p?.fps ? h("span", { class: "fps", id: "fps" }, `${p.fps.toFixed(0)} FPS · ${p.frameMs?.toFixed(1) ?? "?"} ms`) : null;
   return h("div", { class: "panel", id: "runpanel" },
@@ -1469,10 +1509,11 @@ function runPanel() {
         : left !== null ? h("span", {}, `· ${left} pipelines left`) : null,
       !p?.complete && p?.rate ? h("span", { class: "muted" }, `· ${p.rate.toFixed(0)}/min`) : null,
       !p?.complete && p?.etaSecs ? h("span", {}, `· ETA ${mins(p.etaSecs)}`) : null,
-      h("span", { class: "spacer" }),
+      h("span", { class: "spacer" }), liveSwitch,
       btn("Stop", async () => { await api.stop(false); return "Asked the game to close. If it is still running in 45 s, use Force stop."; }),
       btn("Force stop", async () => { if (await ask("Terminate the layer now? Work already finished stays in the cache.")) await api.stop(true); }, "b danger")),
     frac !== null ? h("div", { class: "bar", style: "margin-top:8px" }, h("div", { style: `width:${(frac * 100).toFixed(1)}%` })) : null,
+    r.mode === "play" && !liveOn ? h("p", { class: "muted small", id: "live-off" }, "Live log off: the game's lines aren't read while it runs, so the log, progress and FPS here are paused. The log file is still written, and saves, errors and the session's FPS are read when the game exits.") : null,
     r.mode !== "play" ? h("p", { class: "muted small" }, "The first minutes are slow (the largest compute and ray-tracing pipelines come first), so an early ETA is pessimistic. Do not use the game window a warm-up opens.") : null);
 }
 
@@ -1530,9 +1571,26 @@ void listen<string>("run-line", (ev) => {
     if (atEnd) el.scrollTop = el.scrollHeight;
   }
 });
+/** A minimized game's log file, read while the live log is on: the newest lines of each read. */
+void listen<string[]>("run-lines", (ev) => {
+  logLines.push(...ev.payload);
+  if (logLines.length > 4000) logLines.splice(0, logLines.length - 3000);
+  const el = document.getElementById("log");
+  if (el) {
+    const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    el.textContent = logLines.slice(-400).join("\n");
+    if (atEnd) el.scrollTop = el.scrollHeight;
+  }
+});
+void listen<boolean>("run-live", (ev) => {
+  if (liveOn === ev.payload) return;
+  liveOn = ev.payload;
+  if (view === "running" && S?.running) render();
+});
 void listen<boolean>("run-idle", (ev) => {
   idle = ev.payload;
   readingLog = !ev.payload;
+  if (ev.payload) { liveOn = false; liveOffByHand = false; idleSince = Date.now(); }
   const panel = document.getElementById("runpanel");
   if (view === "running" && S?.running && panel) panel.replaceWith(runPanel());
 });

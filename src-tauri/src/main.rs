@@ -39,6 +39,8 @@ pub struct AppState {
     pub kinds: Mutex<kinds::Kinds>,
     pub errors: Mutex<errors::ErrorDb>,
     pub run: Mutex<Option<run::RunInfo>>,
+    /// The running game's live log is on (see `RunInfo::live`).
+    pub live_log: std::sync::atomic::AtomicBool,
     /// Held during any save operation (backup, archive, restore, import).
     pub busy: Mutex<()>,
 }
@@ -1324,6 +1326,18 @@ fn tool(
     ))
 }
 
+/// The Running tab's Live log switch (and the window being restored or minimized during a
+/// minimized game). Off: nothing reads the game's lines until it exits.
+#[tauri::command]
+fn set_live_log(app: tauri::AppHandle, st: S, on: bool) -> R<()> {
+    st.live_log.store(on, std::sync::atomic::Ordering::Relaxed);
+    if let Some(r) = st.run.lock().unwrap().as_mut() {
+        r.live = on;
+    }
+    let _ = tauri::Emitter::emit(&app, "run-live", on);
+    Ok(())
+}
+
 #[tauri::command]
 fn stop(st: S, force: bool) -> R<()> {
     let Some(r) = st.run.lock().unwrap().clone() else {
@@ -2107,6 +2121,7 @@ fn main() {
         kinds: Mutex::new(kinds),
         errors: Mutex::new(errs),
         run: Mutex::new(None),
+        live_log: std::sync::atomic::AtomicBool::new(true),
         busy: Mutex::new(()),
     });
     recover_sync(state.clone());
@@ -2115,6 +2130,7 @@ fn main() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             get_state,
+            set_live_log,
             save_paths,
             save_install,
             remove_install,

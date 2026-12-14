@@ -110,8 +110,8 @@ h4 { margin: 12px 0 4px; }
 .panel.play .qrow { display: flex; gap: 6px; align-items: center; }
 .panel.play .qrow select { flex: 1; min-width: 0; }
 .panel.play .q .bad { font-size: 12px; }
-.panel.play details.more-opts { margin: 6px 0; }
-.panel.play details.more-opts summary { cursor: pointer; opacity: .85; }
+details.more-opts { margin: 6px 0; }
+details.more-opts summary { cursor: pointer; opacity: .85; }
 .b.small { padding: 3px 8px; font-size: 12px; }
 
 .getting-started .step { padding: 4px 0; }

@@ -39,7 +39,7 @@ export function fakeState() {
     lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, syncLarpFolder: false, options: {}, mods: "",
   };
   const state: AppView = {
-    version: "0.12.5", root: "C:\\L", exeDir: "C:\\L", portable: true,
+    version: "0.12.6", root: "C:\\L", exeDir: "C:\\L", portable: true,
     config: {
       installs: [{ id: "vodka-070", name: "VODKA 0.7.0", kind: "vodka", exe: "D:\\vodka\\vodka.exe", cacheDir: "D:\\cache", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [], options: { resolution: "2560x1440" } }],
       defaultInstall: "vodka-070", gameDir: "D:\\game", gameExeName: "game_scarlett_master.exe", playersRoot: "players", backupKeep: 10, currentPlayer: "zac",
@@ -70,7 +70,7 @@ export function fakeState() {
     installFiles: [{ name: "ViceHook.dll", enabled: true, bytes: 204800, kind: "dll", loadedByLayer: true }, { name: "fov.asi", enabled: false, bytes: 4096, kind: "asi", loadedByLayer: false }],
     playerFiles: [], alsoLoaded: [], notes: ["VISE is installed beside the exe. It loads through its own xinput1_4.dll, not through these folders, so Mods: None doesn't stop it; use the switch here."], vise: "on",
   };
-  const run = (mode: string): RunInfo => ({ pid: 4242, mode, installId: "vodka-070", installName: "VODKA 0.7.0", playerId: "zac", started: "", log: "C:\\L\\run.log", command: "vodka.exe run" });
+  const run = (mode: string): RunInfo => ({ pid: 4242, mode, installId: "vodka-070", installName: "VODKA 0.7.0", playerId: "zac", started: "", log: "C:\\L\\run.log", command: "vodka.exe run", live: true });
   let beforePlay: Check[] = [];
   const dlss5Files = new Set<string>();
 
@@ -135,6 +135,7 @@ export function fakeState() {
         case "dlss5_remove": dlss5Files.clear(); return "The DLSS 5 folder was moved to _to_delete.";
         case "archive_view": return { player: { ...player }, items: [], slots: [{ name: "slot0", version: 3, info: null }], backups: [["backup-1.zip", 1000, false]], chapters: [], unmatched: [], libraryDir: "C:\\L\\lib", backupsDir: "C:\\L\\bk", savesDir: "C:\\L\\saves" };
         case "stop": return null;
+        case "set_live_log": if (state.running) state.running.live = a.on as boolean; return null;
         case "error_db": return { entries: [] };
         case "open_path": return null;
         case "get_schema": return { installId: "vodka-070", exeSha256: "", source: "", sections: ["picture"], keys: [{ key: "frame_rate", section: "picture", label: "Frame-rate cap", description: "Cap.", values: ["default", "30", "60"], valuesText: "", takesEffect: "At once.", env: null, templateValue: "default" }] };
