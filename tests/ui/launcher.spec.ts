@@ -271,7 +271,7 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.12.4");
+  await expect(page.locator("#version")).toHaveText("v0.12.5");
   await nav(page, "Installs");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");
@@ -455,4 +455,17 @@ test("ReShade profiles: made, linked to a settings profile, shaders added, folde
   expect((await calls(page, "reshade_add")).at(-1)!.args.what).toBe("addons");
   await page.locator('[data-addon="renodx-dlss5.addon64"] input').uncheck();
   expect((await calls(page, "reshade_set_addon")).at(-1)!.args).toEqual({ id: "dlss-5", name: "renodx-dlss5.addon64", on: false });
+  // Nothing shared: no shared-folder buttons. Duplicating opens the copy.
+  await expect(page.getByRole("button", { name: /shared/i })).toHaveCount(0);
+  page.once("dialog", (d) => d.accept("DLSS 5 night"));
+  await page.locator("#rs-duplicate").click();
+  expect((await calls(page, "reshade_duplicate")).at(-1)!.args).toEqual({ id: "dlss-5", name: "DLSS 5 night" });
+  await expect(page.locator("h3").filter({ hasText: "ReShade profile: DLSS 5 night" })).toBeVisible();
+  // A settings profile duplicates with its values, options and ReShade link.
+  await page.locator(".split .list").getByRole("button", { name: "High" }).click();
+  page.once("dialog", (d) => d.accept("High 2"));
+  await page.locator("#profile-duplicate").click();
+  const dup = (await calls(page, "save_profile")).at(-1)!.args as { profile: { id: string; name: string; reshade?: string } };
+  expect([dup.profile.id, dup.profile.name, dup.profile.reshade]).toEqual(["high-2", "High 2", "dlss-5"]);
+  await expect(page.locator("h3").filter({ hasText: "Profile: High 2" })).toBeVisible();
 });

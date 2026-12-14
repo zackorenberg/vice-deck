@@ -762,6 +762,13 @@ async function renderEditor(el: HTMLElement) {
     h("input", { placeholder: "Search", value: settingsSearch, oninput: (e: Event) => { settingsSearch = (e.target as HTMLInputElement).value; filter(); } }),
     target.kind === "profile" && profile ? btn("Make default", async () => { await api.saveProfile(profile, true); await refresh(); }) : null,
     target.kind === "profile" && profile ? btn("Rename", async () => { const n = prompt("Name", profile.name); if (n) { await api.saveProfile({ ...profile, name: n, values }, false); await refresh(); } }) : null,
+    target.kind === "profile" && profile ? btn("Duplicate", async () => {
+      const n = prompt("Name of the copy", `${profile.name} copy`);
+      if (!n) return;
+      const c = await api.saveProfile({ ...profile, id: "", name: n, values: { ...values }, options: { ...(profile.options ?? {}) } }, false);
+      settingsTarget = { kind: "profile", id: c.id };
+      await refresh();
+    }, "b", { id: "profile-duplicate" }) : null,
     target.kind === "profile" && profile ? btn("Delete", async () => { if (await ask(`Delete profile ${profile.name}? (moved to _to_delete)`)) { await api.deleteProfile(profile.id); settingsTarget = null; await refresh(); } }, "b danger") : null));
   if (target.kind === "profile" && profile) el.append(profileLinks(profile, inst));
   for (const section of schema.sections) {
@@ -1279,17 +1286,17 @@ function reshadeEditor(el: HTMLElement, id: string) {
   const r = S.reshadeProfiles?.find((x) => x.id === id);
   if (!r) { el.append(h("p", { class: "muted" }, "Not found.")); return; }
   const usedBy = S.profiles.filter((p) => p.reshade === id).map((p) => p.name);
-  const add = (what: string, shared: boolean, ext?: string[]) => async () => {
+  const add = (what: string, ext?: string[]) => async () => {
     const files = await pickFiles(ext);
     if (!files.length) return;
-    const m = await api.reshadeAdd(id, what, files, shared);
+    const m = await api.reshadeAdd(id, what, files);
     await refresh();
     return m;
   };
-  const addFolder = (what: string, shared: boolean) => async () => {
+  const addFolder = (what: string) => async () => {
     const f = await pickFolder();
     if (!f) return;
-    const m = await api.reshadeAdd(id, what, [f], shared);
+    const m = await api.reshadeAdd(id, what, [f]);
     await refresh();
     return m;
   };
@@ -1298,6 +1305,7 @@ function reshadeEditor(el: HTMLElement, id: string) {
   el.append(h("div", { class: "row", style: "margin:10px 0" },
     h("h3", { style: "margin:0" }, `ReShade profile: ${r.name}`), h("span", { class: "spacer" }),
     btn("Rename", async () => { const n = prompt("Name", r.name); if (n) { await api.reshadeRename(id, n); await refresh(); } }),
+    btn("Duplicate", async () => { const n = prompt("Name of the copy", `${r.name} copy`); if (n) { const c = await api.reshadeDuplicate(id, n); settingsTarget = { kind: "reshade", id: c.id }; await refresh(); } }, "b", { id: "rs-duplicate" }),
     btn("Export…", async () => { const to = await pickSave({ defaultPath: `${r.id}.zip`, filters: [{ name: "zip", extensions: ["zip"] }] }); if (to) { await api.reshadeExport(id, to); return `Saved ${to}`; } }),
     btn("Remove", async () => { if (await ask(`Move the ReShade profile ${r.name} to _to_delete?${usedBy.length ? ` ${usedBy.join(", ")} use it.` : ""}`)) { await api.reshadeRemove(id); settingsTarget = null; await refresh(); } }, "b danger")),
     h("p", { class: "muted small" }, r.about),
@@ -1312,32 +1320,28 @@ function reshadeEditor(el: HTMLElement, id: string) {
           ...(r.presets.includes(r.preset) ? [] : [h("option", { value: "", selected: true }, r.preset || "none yet")]),
           ...r.presets.map((p) => h("option", { value: p, selected: p === r.preset }, p)))
         : h("span", { class: "muted small" }, "None yet: ReShade makes ReShadePreset.ini when you turn an effect on in the game."),
-      btn("Import a preset…", add("preset", false, ["ini"]))),
+      btn("Import a preset…", add("preset", ["ini"]))),
     h("label", { class: "check", style: "margin-top:8px" },
       h("input", { type: "checkbox", id: "rs-fast", checked: r.fastStart, onchange: (e: Event) => run(async () => { await api.reshadeSetFastStart(id, (e.target as HTMLInputElement).checked); await refresh(); }) }),
       h("span", {}, "Load only the preset's effects (faster start)")),
     h("p", { class: "muted small" }, "With a big shader pack, ReShade compiling every effect at each start can take a minute or more. Until the game draws its first DLSS frame, the DLSS 5 add-on shows \"NR needs the Streamline setting\"; that goes away by itself once you're in the game. Off: every effect is loaded, so any can be turned on in the overlay without a reload."),
     h("h3", {}, "Shaders and textures"),
-    h("p", { class: "small" }, "Third-party shaders (.fx, .fxh) and the textures they load. Add files, a folder, or a shader pack's zip: its Shaders and Textures folders go where they belong. The shared folders are searched after this profile's own, for packs every profile uses. A file already there goes to _to_delete first."),
+    h("p", { class: "small" }, "Third-party shaders (.fx, .fxh) and the textures they load. Add files, a folder, or a shader pack's zip: its Shaders and Textures folders go where they belong. They're this profile's alone: no other profile sees them. A file already there goes to _to_delete first."),
     h("div", { class: "row" },
-      btn("Add shaders…", add("shaders", false, ["fx", "fxh", "zip"]), "b", { id: "rs-add-shaders" }),
-      btn("Add a shader folder…", addFolder("shaders", false)),
-      btn("Add textures…", add("textures", false)),
+      btn("Add shaders…", add("shaders", ["fx", "fxh", "zip"]), "b", { id: "rs-add-shaders" }),
+      btn("Add a shader folder…", addFolder("shaders")),
+      btn("Add textures…", add("textures")),
       btn("Open folder", open(id, ""), "b", { id: "rs-open" }),
       btn("Shaders", open(id, "shaders"), "b small"),
       btn("Textures", open(id, "textures"), "b small")),
-    h("div", { class: "row", style: "margin-top:8px" }, h("span", { class: "muted small" }, "Shared:"),
-      btn("Add shaders to shared…", add("shaders", true, ["fx", "fxh", "zip"])),
-      btn("Add textures to shared…", add("textures", true)),
-      btn("Open shared folder", open("_shared", ""), "b small")),
     h("h3", {}, "Add-ons"),
-    h("p", { class: "small" }, "ReShade add-ons (.addon64) this profile loads, such as a DLSS 5 feed or texture-loading add-on. The DLSS 5 add-on is copied in from the install before each run (marked \"from the install\"); untick it to leave it out of this profile. Texture mods that are game mods (.dll, .asi) go under Mods."),
+    h("p", { class: "small" }, "ReShade add-ons (.addon64) this profile loads, such as a DLSS 5 feed or texture-loading add-on. At the profile's first DLSS 5 run, the add-ons beside ReShade in the install (the DLSS 5 add-on among them) are copied in once, as a fresh install has them (marked \"from the install\"). After that they're this profile's own: runs never replace them. Untick one to leave it out. Texture mods that are game mods (.dll, .asi) go under Mods."),
     h("div", { id: "rs-addons" }, ...(r.addons.length ? r.addons.map((a) => h("label", { class: "check", "data-addon": a.name },
       h("input", { type: "checkbox", checked: a.on, onchange: (e: Event) => run(async () => { await api.reshadeSetAddon(id, a.name, (e.target as HTMLInputElement).checked); await refresh(); }) }),
       h("span", {}, a.name), a.managed ? h("span", { class: "muted small" }, " from the install") : null))
-      : [h("p", { class: "muted small" }, "None yet. The DLSS 5 add-on is copied in at the next DLSS 5 run.")])),
+      : [h("p", { class: "muted small" }, "None yet. The install's add-ons (the DLSS 5 add-on among them) are copied in at this profile's first DLSS 5 run.")])),
     h("div", { class: "row" },
-      btn("Add add-ons…", add("addons", false, ["addon64", "addon", "zip"]), "b", { id: "rs-add-addons" }),
+      btn("Add add-ons…", add("addons", ["addon64", "addon", "zip"]), "b", { id: "rs-add-addons" }),
       btn("Open add-ons folder", open(id, "addons"), "b small")));
 }
 

@@ -39,7 +39,7 @@ export function fakeState() {
     lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, syncLarpFolder: false, options: {}, mods: "",
   };
   const state: AppView = {
-    version: "0.12.4", root: "C:\\L", exeDir: "C:\\L", portable: true,
+    version: "0.12.5", root: "C:\\L", exeDir: "C:\\L", portable: true,
     config: {
       installs: [{ id: "vodka-070", name: "VODKA 0.7.0", kind: "vodka", exe: "D:\\vodka\\vodka.exe", cacheDir: "D:\\cache", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [], options: { resolution: "2560x1440" } }],
       defaultInstall: "vodka-070", gameDir: "D:\\game", gameExeName: "game_scarlett_master.exe", playersRoot: "players", backupKeep: 10, currentPlayer: "zac",
@@ -166,6 +166,13 @@ export function fakeState() {
         case "reshade_create": case "reshade_from_dlss5": {
           const id = String(a.name).toLowerCase().replace(/[^a-z0-9]+/g, "-");
           const r: ReshadeProfile = { version: 1, id, name: String(a.name), about: "", dir: `C:\\L\\reshade-profiles\\${id}`, presets: ["ReShadePreset.ini"], preset: "ReShadePreset.ini", shaders: 0, textures: 0, strength: "1", style: "0", fastStart: true, addons: [{ name: "renodx-dlss5.addon64", on: true, managed: true }] };
+          state.reshadeProfiles.push(r);
+          return r;
+        }
+        case "reshade_duplicate": {
+          const src = state.reshadeProfiles.find((x) => x.id === a.id)!;
+          const id = String(a.name).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+          const r: ReshadeProfile = { ...src, id, name: String(a.name), dir: `C:\\L\\reshade-profiles\\${id}`, addons: src.addons.map((x) => ({ ...x })) };
           state.reshadeProfiles.push(r);
           return r;
         }

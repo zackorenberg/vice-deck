@@ -1011,6 +1011,11 @@ fn reshade_from_dlss5(st: S, player_id: String, name: String) -> R<reshade::View
 }
 
 #[tauri::command]
+fn reshade_duplicate(st: S, id: String, name: String) -> R<reshade::View> {
+    e(reshade::duplicate(&st.root.root, &id, &name))
+}
+
+#[tauri::command]
 fn reshade_rename(st: S, id: String, name: String) -> R<()> {
     e(reshade::rename(&st.root.root, &id, &name))
 }
@@ -1023,9 +1028,9 @@ fn reshade_remove(st: S, id: String) -> R<()> {
 }
 
 #[tauri::command]
-fn reshade_add(st: S, id: String, what: String, files: Vec<String>, shared: bool) -> R<String> {
+fn reshade_add(st: S, id: String, what: String, files: Vec<String>) -> R<String> {
     let files: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
-    let n = e(reshade::add(&st.root.root, &id, &what, &files, shared))?;
+    let n = e(reshade::add(&st.root.root, &id, &what, &files))?;
     Ok(format!("{n} files added"))
 }
 
@@ -1049,14 +1054,10 @@ fn reshade_export(st: S, id: String, to: String) -> R<()> {
     e(reshade::export(&st.root.root, &id, Path::new(&to)))
 }
 
-/// The folder to open for a profile: the profile itself, its Shaders/Textures, or the shared ones.
+/// The folder to open for a profile: the profile itself, or its Shaders, Textures or Addons.
 #[tauri::command]
 fn reshade_folder(st: S, id: String, sub: String) -> R<String> {
-    let base = if id == reshade::SHARED {
-        reshade::root_dir(&st.root.root).join(reshade::SHARED)
-    } else {
-        reshade::dir(&st.root.root, &id)
-    };
+    let base = reshade::dir(&st.root.root, &id);
     let d = match sub.as_str() {
         "" => base,
         "shaders" => base.join("Shaders"),
@@ -2132,6 +2133,7 @@ fn main() {
             reshade_list,
             reshade_create,
             reshade_from_dlss5,
+            reshade_duplicate,
             reshade_rename,
             reshade_remove,
             reshade_add,

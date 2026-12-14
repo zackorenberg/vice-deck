@@ -1,8 +1,10 @@
 //! ReShade profiles: a named ReShade setup in its own folder, `reshade-profiles\<id>\`, that a
 //! DLSS 5 run points ReShade at (`RESHADE_BASE_PATH_OVERRIDE`). It holds `ReShade.ini` (ReShade's
 //! settings and the DLSS 5 add-on's tuning), presets, `Shaders\` and `Textures\`. ReShade's own
-//! dll and the add-on stay in `dlss5\reshade\`; the DLSS 5 model stays in `dlss5\`.
-//! `reshade-profiles\_shared\Shaders` and `Textures` are searched after a profile's own.
+//! dll stays in `dlss5\reshade\`; the DLSS 5 model stays in `dlss5\`. Everything else is the
+//! profile's own: its inis, presets, shaders, textures, add-ons (copied in from the install once,
+//! at its first run, as a fresh ReShade install would have them) and ReShade's shader cache.
+//! Nothing is shared between profiles.
 //! Nothing is deleted: a removed profile or a replaced file goes to `_to_delete`.
 
 use anyhow::{Context, Result, bail};
@@ -12,7 +14,11 @@ use std::path::{Path, PathBuf};
 
 use crate::dlss5::ini_set;
 
-pub const SHARED: &str = "_shared";
+/// The shared shader folder of 0.12.0 to 0.12.4; its files are copied into every profile once
+/// and the folder goes to `_to_delete`.
+const OLD_SHARED: &str = "_shared";
+/// The add-ons copied in from the install when the profile first ran (`managed.txt` before 0.12.5).
+const FROM_INSTALL: &str = "from-install.txt";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -38,8 +44,8 @@ pub struct View {
     pub style: String,
     /// ReShade compiles only the effects the preset turns on (SkipLoadingDisabledEffects=1).
     pub fast_start: bool,
-    /// The profile's add-ons (`Addons\`): file name without `.off`, on, and whether it is the
-    /// DLSS 5 add-on the launcher keeps in step with the install's copy.
+    /// The profile's add-ons (`Addons\`): file name without `.off`, on, and whether it was
+    /// copied in from the install at the profile's first run.
     pub addons: Vec<Addon>,
 }
 
@@ -82,38 +88,138 @@ fn list_addons(d: &Path, managed: &[String]) -> Vec<Addon> {
     v
 }
 
-/// The DLSS 5 add-on and any other add-on beside ReShade in the install's folder are copied
-/// into each profile's `Addons\` before a run (a newer one replaces the old, which goes to
-/// `_to_delete`), unless the profile turned that add-on off.
-fn sync_addons(root: &Path, from: &Path, to: &Path) -> Result<Vec<String>> {
+/// A profile's first run: the add-ons beside ReShade in the install (the DLSS 5 add-on among
+/// them), each with its own settings file if it has one, are copied into the profile's
+/// `Addons\`, as a fresh install has them. After that they are the profile's own: a run never
+/// copies or replaces them again.
+fn seed_addons(from: &Path, to: &Path) -> Result<()> {
     fs::create_dir_all(to)?;
+    if to.join(FROM_INSTALL).exists() {
+        return Ok(());
+    }
+    let old = to.join("managed.txt");
+    if old.is_file() {
+        fs::rename(&old, to.join(FROM_INSTALL))?;
+        return Ok(());
+    }
     let mut names = vec![];
-    let Ok(rd) = fs::read_dir(from) else {
-        return Ok(names);
-    };
-    for e in rd.flatten() {
-        let src = e.path();
-        let name = e.file_name().to_string_lossy().into_owned();
-        if !src.is_file() || !is_addon_name(&name) {
-            continue;
-        }
-        names.push(name.clone());
-        if to.join(format!("{name}{OFF}")).exists() {
-            continue;
-        }
-        let dest = to.join(&name);
-        let same = match (fs::metadata(&src), fs::metadata(&dest)) {
-            (Ok(a), Ok(b)) => a.len() == b.len() && a.modified().ok() <= b.modified().ok(),
-            _ => false,
-        };
-        if !same {
-            if dest.exists() {
-                crate::util::move_to_delete(root, &dest)?;
+    if let Ok(rd) = fs::read_dir(from) {
+        for e in rd.flatten() {
+            let src = e.path();
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !src.is_file() || !is_addon_name(&name) {
+                continue;
             }
-            fs::copy(&src, &dest)?;
+            if !to.join(&name).exists() && !to.join(format!("{name}{OFF}")).exists() {
+                fs::copy(&src, to.join(&name))?;
+            }
+            if let Some(stem) = src.file_stem() {
+                let ini = from.join(format!("{}.ini", stem.to_string_lossy()));
+                let dest = to.join(ini.file_name().unwrap());
+                if ini.is_file() && !dest.exists() {
+                    fs::copy(&ini, &dest)?;
+                }
+            }
+            names.push(name);
         }
     }
-    Ok(names)
+    fs::write(to.join(FROM_INSTALL), names.join("\r\n"))?;
+    Ok(())
+}
+
+/// Files copied from `from` into `to` where `to` has none of that name yet.
+fn copy_missing(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for e in fs::read_dir(from)?.flatten() {
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        if src.is_dir() {
+            copy_missing(&src, &dst)?;
+        } else if !dst.exists() {
+            fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
+}
+
+/// Profiles made before 0.12.5: the shared shader folder's files go into every profile (a
+/// profile's own file of the same name wins, as it did when both were searched), then the
+/// shared folder to `_to_delete`; add-on files put beside ReShade.ini go into `Addons\`.
+pub fn migrate(root: &Path) -> Result<()> {
+    let rd = root_dir(root);
+    let ids: Vec<String> = fs::read_dir(&rd)
+        .map(|r| {
+            r.flatten()
+                .filter(|e| e.path().join("profile.json").is_file())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    let shared = rd.join(OLD_SHARED);
+    if shared.is_dir() {
+        for id in &ids {
+            for sub in ["Shaders", "Textures"] {
+                if shared.join(sub).is_dir() {
+                    copy_missing(&shared.join(sub), &dir(root, id).join(sub))?;
+                }
+            }
+        }
+        crate::util::move_to_delete(root, &shared)?;
+    }
+    for id in &ids {
+        let d = dir(root, id);
+        for e in fs::read_dir(&d)?.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if e.path().is_file() && is_addon_name(n.trim_end_matches(OFF)) {
+                fs::create_dir_all(d.join("Addons"))?;
+                let to = d.join("Addons").join(&n);
+                if to.exists() {
+                    crate::util::move_to_delete(root, &e.path())?;
+                } else {
+                    fs::rename(e.path(), to)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A copy of a profile under a new name: every file of it, except ReShade's log and cache.
+pub fn duplicate(root: &Path, id: &str, name: &str) -> Result<View> {
+    if name.trim().is_empty() {
+        bail!("Give the ReShade profile a name.");
+    }
+    let src = dir(root, id);
+    let old: Meta = serde_json::from_str(
+        &fs::read_to_string(src.join("profile.json")).context("reading profile.json")?,
+    )?;
+    let new = new_id(root, name);
+    let d = dir(root, &new);
+    fs::create_dir_all(&d)?;
+    for e in fs::read_dir(&src)?.flatten() {
+        let n = e.file_name().to_string_lossy().to_lowercase();
+        if n == "reshade.log" || n == "cache" || n == "profile.json" {
+            continue;
+        }
+        if e.path().is_dir() {
+            crate::util::copy_tree(&e.path(), &d.join(e.file_name()))?;
+        } else {
+            fs::copy(e.path(), d.join(e.file_name()))?;
+        }
+    }
+    fs::write(
+        d.join("profile.json"),
+        serde_json::to_string_pretty(&Meta {
+            version: 1,
+            id: new.clone(),
+            name: name.trim().into(),
+            about: if old.about.is_empty() {
+                format!("A copy of {}", old.name)
+            } else {
+                old.about
+            },
+        })?,
+    )?;
+    view(root, &new)
 }
 
 /// Turn one of a profile's add-ons on or off (a `.off` ending, which ReShade skips).
@@ -181,7 +287,9 @@ fn is_preset(p: &Path) -> bool {
 
 /// The add-ons the last run copied in from the install (`Addons\managed.txt`).
 fn managed_names(d: &Path) -> Vec<String> {
-    fs::read_to_string(d.join("Addons").join("managed.txt"))
+    let a = d.join("Addons");
+    fs::read_to_string(a.join(FROM_INSTALL))
+        .or_else(|_| fs::read_to_string(a.join("managed.txt")))
         .map(|t| {
             t.lines()
                 .map(|l| l.trim().to_string())
@@ -225,6 +333,7 @@ pub fn view(root: &Path, id: &str) -> Result<View> {
 }
 
 pub fn list(root: &Path) -> Vec<View> {
+    let _ = migrate(root);
     let mut v: Vec<View> = fs::read_dir(root_dir(root))
         .map(|rd| {
             rd.flatten()
@@ -241,7 +350,7 @@ fn new_id(root: &Path, name: &str) -> String {
     let base = crate::util::slugify(name);
     let mut id = base.clone();
     let mut n = 2;
-    while dir(root, &id).exists() || id == SHARED {
+    while dir(root, &id).exists() || id == OLD_SHARED || id == "_staging" {
         id = format!("{base}-{n}");
         n += 1;
     }
@@ -273,8 +382,6 @@ pub fn create(root: &Path, name: &str, about: &str, from: Option<&Path>) -> Resu
     let d = dir(root, &id);
     fs::create_dir_all(d.join("Shaders"))?;
     fs::create_dir_all(d.join("Textures"))?;
-    fs::create_dir_all(root_dir(root).join(SHARED).join("Shaders"))?;
-    fs::create_dir_all(root_dir(root).join(SHARED).join("Textures"))?;
     if let Some(src) = from {
         if !src.join("ReShade.ini").is_file() {
             bail!("No ReShade.ini in {}", src.display());
@@ -413,26 +520,21 @@ pub fn rename(root: &Path, id: &str, name: &str) -> Result<()> {
 }
 
 pub fn remove(root: &Path, id: &str) -> Result<PathBuf> {
-    if id == SHARED || id.is_empty() {
+    if id.starts_with('_') || id.is_empty() {
         bail!("That folder can't be removed here.");
     }
     crate::util::move_to_delete(root, &dir(root, id))
 }
 
-/// Copy files or folders into a profile's `Shaders`, `Textures` or the profile folder itself
-/// (`preset`), or into the shared folders (`shared` true). A file already there goes to
-/// `_to_delete` first.
-pub fn add(root: &Path, id: &str, what: &str, files: &[PathBuf], shared: bool) -> Result<usize> {
-    let base = if shared {
-        root_dir(root).join(SHARED)
-    } else {
-        dir(root, id)
-    };
+/// Copy files or folders into a profile's `Shaders`, `Textures`, `Addons` or the profile folder
+/// itself (`preset`). A file already there goes to `_to_delete` first.
+pub fn add(root: &Path, id: &str, what: &str, files: &[PathBuf]) -> Result<usize> {
+    let base = dir(root, id);
     let to = match what {
         "shaders" => base.join("Shaders"),
         "textures" => base.join("Textures"),
-        "preset" if !shared => base.clone(),
-        "addons" if !shared => base.join("Addons"),
+        "preset" => base.clone(),
+        "addons" => base.join("Addons"),
         _ => bail!("Unknown kind of file: {what}"),
     };
     fs::create_dir_all(&to)?;
@@ -542,30 +644,32 @@ pub fn set_preset(root: &Path, id: &str, file: &str) -> Result<()> {
 }
 
 /// Before a run: the lines this launcher keeps in the profile's ReShade.ini, and nothing else.
-/// `addons` is where ReShade's add-on for DLSS 5 is; `model` the DLSS 5 model.
+/// `addons` is the install's ReShade folder (the add-ons a first run copies in); `model` the
+/// DLSS 5 model.
 pub fn prepare(root: &Path, id: &str, addons: &Path, model: &Path) -> Result<PathBuf> {
     let d = dir(root, id);
     if !d.join("profile.json").is_file() {
         bail!("The ReShade profile \"{id}\" is gone. Pick another for this settings profile.");
     }
-    let shared = root_dir(root).join(SHARED);
+    let _ = migrate(root);
     let p = d.join("ReShade.ini");
     let mut t = fs::read_to_string(&p).unwrap_or_default();
     let old = t.clone();
-    // ReShade loads add-ons from one folder: the profile's own, with the install's (the DLSS 5
-    // add-on among them) copied in.
-    let own = d.join("Addons");
-    let managed = sync_addons(root, addons, &own)?;
-    fs::write(own.join("managed.txt"), managed.join("\r\n"))?;
+    // ReShade loads add-ons from one folder: the profile's own.
+    seed_addons(addons, &d.join("Addons"))?;
     t = ini_set(&t, "ADDON", "LoadFromDllMain", None);
     t = ini_set(&t, "ADDON", "AddonPath", Some(".\\Addons"));
-    let paths = |sub: &str| format!(".\\{sub}\\**,{}\\**", shared.join(sub).display());
-    t = ini_set(&t, "GENERAL", "EffectSearchPaths", Some(&paths("Shaders")));
+    // Only the profile's own shaders and textures, and its own compiled-shader cache (ReShade's
+    // default is one folder in %TEMP% for every game and setup).
+    t = ini_set(&t, "GENERAL", "EffectSearchPaths", Some(".\\Shaders\\**"));
+    t = ini_set(&t, "GENERAL", "TextureSearchPaths", Some(".\\Textures\\**"));
+    let cache = d.join("Cache");
+    fs::create_dir_all(&cache)?;
     t = ini_set(
         &t,
         "GENERAL",
-        "TextureSearchPaths",
-        Some(&paths("Textures")),
+        "IntermediateCachePath",
+        Some(&cache.display().to_string()),
     );
     if ini_get(&t, "GENERAL", "PresetPath").is_none() {
         t = ini_set(&t, "GENERAL", "PresetPath", Some(".\\ReShadePreset.ini"));
@@ -619,7 +723,7 @@ mod tests {
         // Adding a preset selects it; a file already there is parked, not lost.
         let np = t.path().join("Look.ini");
         fs::write(&np, b"Techniques=b").unwrap();
-        add(&root, "dlss-5", "preset", &[np], false).unwrap();
+        add(&root, "dlss-5", "preset", &[np]).unwrap();
         assert_eq!(view(&root, "dlss-5").unwrap().preset, "Look.ini");
         assert!(root.join("_to_delete").read_dir().unwrap().count() == 1);
         // Before a run: the add-on folder, search paths and the model; other settings stay.
@@ -633,7 +737,18 @@ mod tests {
         let ini = fs::read_to_string(d.join("ReShade.ini")).unwrap();
         assert!(!ini.contains("LoadFromDllMain"), "{ini}");
         assert!(ini.contains("AddonPath=.\\Addons"));
-        assert!(ini.contains("EffectSearchPaths=.\\Shaders\\**,"));
+        assert!(
+            ini.lines().any(|l| l == "EffectSearchPaths=.\\Shaders\\**"),
+            "{ini}"
+        );
+        assert!(
+            ini.lines()
+                .any(|l| l == "TextureSearchPaths=.\\Textures\\**")
+        );
+        assert!(ini.contains(&format!(
+            "IntermediateCachePath={}",
+            d.join("Cache").display()
+        )));
         assert!(
             ini.contains("NRIntensity=1.4")
                 && ini.contains("NRRuntimePath=D:\\v\\dlss5\\nvngx_dlssnr.dll")
@@ -642,28 +757,25 @@ mod tests {
         assert_eq!(list(&root).len(), 2);
         remove(&root, "dlss-5-2").unwrap();
         assert_eq!(list(&root).len(), 1);
-        assert!(remove(&root, SHARED).is_err());
+        assert!(remove(&root, "_shared").is_err());
 
-        // Add-ons: the install's are copied in and listed as managed; one of the profile's own
-        // is added, turned off and on; a turned-off managed one isn't copied back.
+        // Add-ons: the install's are copied in at the first run (with their settings file) and
+        // listed as from the install; one of the profile's own is added, turned off and on.
+        // Later runs never copy the install's again.
         let inst = t.path().join("inst");
         fs::create_dir_all(&inst).unwrap();
         fs::write(inst.join("renodx-dlss5.addon64"), b"renodx").unwrap();
-        prepare(&root, "dlss-5", &inst, Path::new("m.dll")).unwrap();
+        fs::write(inst.join("renodx-dlss5.ini"), b"[x]").unwrap();
+        // dlss-5 already ran above with an install folder that had none.
+        let fresh = create(&root, "Fresh", "", None).unwrap().meta.id;
+        prepare(&root, &fresh, &inst, Path::new("m.dll")).unwrap();
+        let fa = dir(&root, &fresh).join("Addons");
+        assert!(fa.join("renodx-dlss5.addon64").is_file() && fa.join("renodx-dlss5.ini").is_file());
         let own = t.path().join("dlss5-feed.addon64");
         fs::write(&own, b"feed").unwrap();
-        add(&root, "dlss-5", "addons", &[own], false).unwrap();
-        assert!(
-            add(
-                &root,
-                "dlss-5",
-                "addons",
-                &[t.path().join("Look.ini")],
-                false
-            )
-            .is_err()
-        );
-        let a = view(&root, "dlss-5").unwrap().addons;
+        add(&root, &fresh, "addons", &[own]).unwrap();
+        assert!(add(&root, &fresh, "addons", &[t.path().join("Look.ini")]).is_err());
+        let a = view(&root, &fresh).unwrap().addons;
         assert_eq!(a.len(), 2);
         assert!(
             a.iter()
@@ -673,18 +785,60 @@ mod tests {
             a.iter()
                 .any(|x| x.name == "dlss5-feed.addon64" && !x.managed)
         );
-        set_addon(&root, "dlss-5", "renodx-dlss5.addon64", false).unwrap();
-        prepare(&root, "dlss-5", &inst, Path::new("m.dll")).unwrap();
-        let addons = dir(&root, "dlss-5").join("Addons");
-        assert!(!addons.join("renodx-dlss5.addon64").exists());
-        set_addon(&root, "dlss-5", "renodx-dlss5.addon64", true).unwrap();
-        assert!(addons.join("renodx-dlss5.addon64").is_file());
+        set_addon(&root, &fresh, "renodx-dlss5.addon64", false).unwrap();
+        fs::write(inst.join("renodx-dlss5.addon64"), b"renodx, newer").unwrap();
+        prepare(&root, &fresh, &inst, Path::new("m.dll")).unwrap();
+        assert!(!fa.join("renodx-dlss5.addon64").exists());
+        set_addon(&root, &fresh, "renodx-dlss5.addon64", true).unwrap();
+        assert_eq!(
+            fs::read(fa.join("renodx-dlss5.addon64")).unwrap(),
+            b"renodx"
+        );
+        assert!(
+            dir(&root, "dlss-5")
+                .join("Addons")
+                .join(FROM_INSTALL)
+                .is_file()
+        );
+        assert!(
+            !dir(&root, "dlss-5")
+                .join("Addons")
+                .join("renodx-dlss5.addon64")
+                .exists()
+        );
 
-        // Export and import again; a shader pack zip lands in the shared folders.
+        // A duplicate holds its own copy of every file but the log and cache.
+        fs::write(dir(&root, &fresh).join("ReShade.log"), b"log").unwrap();
+        let dup = duplicate(&root, &fresh, "Fresh 2").unwrap();
+        let dd = dir(&root, &dup.meta.id);
+        assert_eq!(dup.addons.len(), 2);
+        assert!(!dd.join("ReShade.log").exists() && !dd.join("Cache").exists());
+        fs::write(dd.join("Shaders").join("only-here.fx"), b"fx").unwrap();
+        assert_eq!(view(&root, &fresh).unwrap().shaders, 0);
+
+        // Before 0.12.5: a shared folder and an add-on put beside ReShade.ini.
+        let sh = root_dir(&root).join("_shared").join("Shaders");
+        fs::create_dir_all(&sh).unwrap();
+        fs::write(sh.join("a.fx"), b"shared").unwrap();
+        fs::write(sh.join("s.fx"), b"shared").unwrap();
+        fs::write(dir(&root, "dlss-5").join("loose.addon64"), b"a").unwrap();
+        list(&root);
+        assert!(!root_dir(&root).join("_shared").exists());
+        let ds = dir(&root, "dlss-5").join("Shaders");
+        assert_eq!(fs::read(ds.join("a.fx")).unwrap(), b"fx");
+        assert_eq!(fs::read(ds.join("s.fx")).unwrap(), b"shared");
+        assert!(
+            dir(&root, "dlss-5")
+                .join("Addons")
+                .join("loose.addon64")
+                .is_file()
+        );
+
+        // Export and import again; a shader pack zip lands in the profile's own folders.
         let z = t.path().join("dlss-5.zip");
         export(&root, "dlss-5", &z).unwrap();
         let again = create(&root, "Copy", "", Some(&z)).unwrap();
-        assert_eq!((again.shaders, again.preset.as_str()), (1, "Look.ini"));
+        assert_eq!((again.shaders, again.preset.as_str()), (2, "Look.ini"));
         let pack = t.path().join("pack");
         fs::create_dir_all(pack.join("x").join("Shaders")).unwrap();
         fs::create_dir_all(pack.join("x").join("Textures")).unwrap();
@@ -702,13 +856,7 @@ mod tests {
             .unwrap();
             w.finish().unwrap();
         }
-        assert_eq!(add(&root, "copy", "shaders", &[pz], true).unwrap(), 2);
-        assert!(
-            root_dir(&root)
-                .join(SHARED)
-                .join("Textures")
-                .join("t.png")
-                .is_file()
-        );
+        assert_eq!(add(&root, "copy", "shaders", &[pz]).unwrap(), 2);
+        assert!(dir(&root, "copy").join("Textures").join("t.png").is_file());
     }
 }

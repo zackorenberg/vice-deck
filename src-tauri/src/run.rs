@@ -476,8 +476,20 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             r.display()
         );
     }
+    let mut resolution_in_ini = false;
     if l.mode == Mode::Play || l.mode == Mode::Preload {
-        crate::settings::write_before_launch(&root, &cfg, &l.install, &l.player)?;
+        let res = l.kind.choice(
+            &l.install.options,
+            &l.player.options,
+            crate::settings::RESOLUTION,
+        );
+        resolution_in_ini = crate::settings::write_before_launch(
+            &root,
+            &cfg,
+            &l.install,
+            &l.player,
+            res.as_deref(),
+        )?;
         if l.kind.bindings_env.is_some() {
             ensure_bindings(&players_root, &pp)?;
         }
@@ -504,7 +516,17 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
                 Err(x) => crate::log(&root, &format!("reading larp's own folder failed: {x:#}")),
             }
         }
-        let (opt_env, game_args) = option_env(&l.kind, &l.install, &l.player, &pp.mods());
+        let (mut opt_env, game_args) = option_env(&l.kind, &l.install, &l.player, &pp.mods());
+        if resolution_in_ini {
+            // In settings.ini instead, where F10 can change it.
+            let var = l
+                .kind
+                .launch_options
+                .iter()
+                .find(|o| o.key == crate::settings::RESOLUTION)
+                .and_then(|o| o.env.clone());
+            opt_env.retain(|(k, _)| Some(k) != var.as_ref());
+        }
         let exe_dir = exe.parent().unwrap_or(Path::new(".")).display().to_string();
         for (k, v) in opt_env {
             let v = v.map(|v| v.replace("{exeDir}", &exe_dir));
