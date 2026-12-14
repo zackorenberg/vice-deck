@@ -71,6 +71,10 @@ export type ArchiveView = { player: Player; items: ArchiveItem[]; slots: Slot[];
 export type Script = { file: string; about: string; usage: string | null; takesFolder: boolean };
 export type ScriptPlan = { file: string; script: string; program: string; command: string; dir: string };
 
+/** Which checks have been run on this PC (for Getting started): "pc" and "layer". */
+export const checked = (what: "pc" | "layer") => localStorage.getItem(`vd.checked.${what}`) === "1";
+function markChecked(what: "pc" | "layer") { localStorage.setItem(`vd.checked.${what}`, "1"); }
+
 export const api = {
   listScripts: () => invoke<{ dir: string; scripts: Script[] }>("list_scripts"),
   scriptPlan: (file: string, args: string[]) => invoke<ScriptPlan>("script_plan", { file, args }),
@@ -137,9 +141,9 @@ export const api = {
   syncHistory: (playerId: string) => invoke<HistoryItem[]>("sync_history", { playerId }),
   saveLauncherOptions: (a: { showFps: boolean; minimizeWhilePlaying: boolean; checksBeforePlay: Record<string, boolean> }) => invoke<void>("save_launcher_options", a),
   checkList: () => invoke<CheckInfo[]>("pc_check_list"),
-  checks: (ids: string[], installId?: string, beforePlay?: boolean) => invoke<Check[]>("pc_checks", { ids, installId, beforePlay }),
+  checks: (ids: string[], installId?: string, beforePlay?: boolean) => invoke<Check[]>("pc_checks", { ids, installId, beforePlay }).then((r) => { if (!beforePlay && r.length) markChecked("pc"); return r; }),
   fix: (id: string, installId?: string) => invoke<string>("pc_fix", { id, installId }),
-  installFiles: (installId?: string) => invoke<InstallFiles>("install_files", { installId }),
+  installFiles: (installId?: string) => invoke<InstallFiles>("install_files", { installId }).then((r) => { markChecked("layer"); return r; }),
   mods: (playerId: string, installId?: string) => invoke<ModsView>("mods_view", { playerId, installId }),
   modSetEnabled: (scope: string, playerId: string, name: string, on: boolean) => invoke<void>("mods_set_enabled", { scope, playerId, name, on }),
   modsAdd: (scope: string, playerId: string, files: string[]) => invoke<string[]>("mods_add", { scope, playerId, files }),

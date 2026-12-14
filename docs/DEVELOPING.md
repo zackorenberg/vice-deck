@@ -76,7 +76,7 @@ into the interface and the back end reads it with `include_str!`, so it ships in
 
 ## Code layout
 
-- **`src-tauri/src/saves.rs`:** a port of `save-manager\saves.ps1`.
+- **`src-tauri/src/saves.rs`:** a port of `save-manager\saves.ps1` (kept in `legacy\save-manager\`, with the Python GUI in `legacy\save-manager-gui\`; neither is built or shipped).
   - The header is at the start of blob 0: title UTF-16 at 0x28, slot at 0x128, percent as an
     f32 at 0x158.
   - A save's identity is the SHA-256 of blob 0.

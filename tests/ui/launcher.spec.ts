@@ -340,7 +340,7 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.14.2");
+  await expect(page.locator("#version")).toHaveText("v0.15.0");
   await nav(page, "Layers");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");
@@ -438,7 +438,16 @@ test("mods: VISE has its own switch, and what changes loading is said", async ({
   await expect(page.locator("#mods-vise")).toContainText("Off");
 });
 
-test("getting started shows only until the game folder, an install and a player are set", async ({ page }) => {
+test("getting started shows until the game folder, a layer and a player are set and the checks have run", async ({ page }) => {
+  // Everything is set up but the checks: step 5 sends to Tools.
+  const step5 = page.locator("#getting-started .step").nth(4);
+  await expect(step5).toContainText("Perform PC and layer checks");
+  await step5.getByRole("button", { name: "Tools" }).click();
+  await expect(page.locator("main")).toHaveAttribute("data-view", "tools");
+  await page.locator("#run-all-checks").click();
+  await page.locator("#check-files").click();
+  await expect(page.locator('[data-component="DLSS"]')).toBeVisible();
+  await nav(page, "Play");
   await expect(page.locator("#getting-started")).toHaveCount(0);
   await page.evaluate(() => (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke("fake_set", { gameExeFound: false }));
   await nav(page, "Tools");

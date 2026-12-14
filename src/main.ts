@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as pick, save as pickSave } from "@tauri-apps/plugin-dialog";
-import { api, Perf, AppView, Check, CheckInfo, Detected, Install, InstallFiles, KeyInfo, LaunchOption, ModFile, Player, PlayerCard, Preset, Profile, Progress, ReshadeProfile, RunEnded, Schema, SyncStatus } from "./api";
+import { api, checked, Perf, AppView, Check, CheckInfo, Detected, Install, InstallFiles, KeyInfo, LaunchOption, ModFile, Player, PlayerCard, Preset, Profile, Progress, ReshadeProfile, RunEnded, Schema, SyncStatus } from "./api";
 import { t as tr } from "./i18n";
 
 type View = "players" | "settings" | "installs" | "paths" | "tools" | "trouble" | "running";
@@ -373,8 +373,9 @@ function gettingStarted(): HTMLElement | null {
     [S.config.installs.length > 0, tr("ui.gettingStarted.add_a_layer_install_vodka_or"), tr("ui.gettingStarted.installs"), go("installs")],
     [S.players.length > 0, tr("ui.gettingStarted.make_a_player_for_your_playthrough"), tr("ui.gettingStarted.new_player"), () => newPlayer()],
     [S.players.some((c) => c.saves > 0), tr("ui.gettingStarted.bring_in_saves_you_already_have"), tr("ui.gettingStarted.options_paths"), go("paths")],
+    [checked("pc") && checked("layer"), tr("ui.gettingStarted.perform_checks"), tr("ui.gettingStarted.tools"), go("tools")],
   ];
-  if (steps.slice(0, 3).every(([done]) => done)) return null;
+  if ([0, 1, 2, 4].every((i) => steps[i][0])) return null;
   return h("div", { class: "panel getting-started", id: "getting-started" },
     h("h3", { style: "margin:0 0 6px" }, tr("ui.gettingStarted.getting_started")),
     h("p", { class: "muted small" }, tr("ui.gettingStarted.then_select_the_player_and_press")),

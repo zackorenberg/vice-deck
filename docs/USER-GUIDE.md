@@ -104,6 +104,13 @@ A player's folder `players\<id>\`:
 4. **Settings → + From a settings.ini…** turns an existing `settings.ini` into a profile.
    **Read schema from a settings.ini…** gives each layer its key names, descriptions and
    allowed values.
+5. **Perform PC and layer checks.** Tools → **Run all** under PC checks, then **Check layer
+   files**. Adding a layer already checks its files and offers the checks that need
+   administrator rights; the **Getting started** panel on Play keeps this step open until both
+   have run on this PC.
+
+The save managers the launcher grew out of (`saves.ps1` and the Python window) are in the
+source repository's `legacy\` folder; see its `README.md`. The launcher doesn't need them.
 
 ## Players
 
