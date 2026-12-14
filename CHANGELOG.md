@@ -1,13 +1,15 @@
 # Changelog
 
-Every build that was handed out has its own version, numbered 0.Minor.Revision: a feature or
-other change raises Minor, a bug fix on that build raises Revision. Versions before 0.8.0 were
+Every build that was handed out has its own version, numbered Major.Minor.Revision: a feature or
+other change raises Minor, a bug fix on that build raises Revision; `-rc.N` marks a release
+candidate, handed out for testing before that version. Versions before 0.8.0 were
 given afterwards: those builds still call
 themselves 0.1.0 inside (window, VERSION.txt), so tell them apart by commit. Each version is a
 git tag (`v0.4.0` …) on its commit.
 
 | Version | Commit | Branch | What changed |
 |---|---|---|---|
+| 1.0.0-rc.1 | (this tag) | main | Release candidate for 1.0.0. **Sync shares each player's whole save library**, not only the live slots: a union by save hash, exchanged on Play (under the lock), on exit (before the lock is released) and with Sync now (only inward while another PC plays); Share sends it and Join brings it in; an entry still arriving waits. **Tools → Update → Update from a zip...**: pick a release zip you downloaded (nothing goes online); its `vice-deck.exe` must match the SHA-256 in its `VERSION.txt`, then its program files are put in place (the replaced ones move to `_to_delete\update-<time>\`) and Vice Deck restarts; refused while a game runs. Fix: the frame-rate verdict read the GPU counter only for the first 30 s or so, and judged the frame limit by the last one asked for; it now reads the busiest GPU engine (every program on it, as Task Manager does) and uses the limit in effect at each report, and shows no GPU/CPU split when the load couldn't be read. |
 | 0.15.2 | (this tag) | main | Fix: every key in a layer's `settings.ini` gets a field in Settings, with no exceptions: keys above the first `[section]` now show (under "Top of the file"), and a key that doesn't take `default` (free text, or a range without it) shows and keeps the value in the layer's own file instead of having `default` written over it before a launch. |
 | 0.15.1 | (this tag) | main | Fix: **Read schema from a settings.ini…** reads the layer's own `settings.ini` first (`data\7952987A\` beside its exe when that folder exists, else `%LOCALAPPDATA%\larp\data\7952987A\`, as the layers decide), and opens the file picker there only when the layer hasn't written one yet (it does on its first run). |
 | 0.15.0 | (this tag) | main | **Getting started** has a fifth step, "Perform PC and layer checks", that opens Tools and stays open until the PC checks and the layer files check have run on this PC (adding a layer already checks its files). Source only: `legacy\` holds the save managers the launcher grew out of, `save-manager\` (`saves.ps1`, `save-manager.cmd`, README) and `save-manager-gui\` (its Python files and `save-manager-gui.cmd`), with no saves, data, logs or paths from the PC they were written on. Neither is built into or shipped with Vice Deck. |

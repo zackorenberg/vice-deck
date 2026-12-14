@@ -24,9 +24,10 @@ mod settings;
 mod setup;
 mod store;
 mod sync;
+mod update;
 mod util;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use chapters::Chapters;
 use model::{Player, PlayerPaths, Profile};
 use serde::Serialize;
@@ -1122,6 +1123,35 @@ struct DefaultIni {
 }
 
 /// The settings.ini in the layer's own default data folder (the layer writes it on first run).
+#[tauri::command]
+fn update_inspect(zip: String) -> R<update::Info> {
+    e(update::inspect(Path::new(&zip), env!("CARGO_PKG_VERSION")))
+}
+
+/// Puts a checked release zip's files in place, starts the new exe and closes this one.
+#[tauri::command]
+fn update_apply(app: tauri::AppHandle, st: S, zip: String) -> R<()> {
+    if let Some(r) = st.run.lock().unwrap().clone() {
+        return Err(tr!(
+            "main.is_running_close_the_game_first",
+            running = r.install_name
+        )
+        .to_string());
+    }
+    let exe = e(update::apply(
+        Path::new(&zip),
+        &st.root.exe_dir,
+        env!("CARGO_PKG_VERSION"),
+        &util::now_stamp(),
+    ))?;
+    e(std::process::Command::new(&exe)
+        .current_dir(&st.root.exe_dir)
+        .spawn()
+        .with_context(|| tr!("io.starting", path = exe.display())))?;
+    app.exit(0);
+    Ok(())
+}
+
 #[tauri::command]
 fn default_settings_ini(st: S, install_id: String) -> R<Option<DefaultIni>> {
     let cfg = st.cfg.lock().unwrap().clone();
@@ -2273,6 +2303,8 @@ fn main() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             list_scripts,
+            update_inspect,
+            update_apply,
             default_settings_ini,
             script_plan,
             run_script,

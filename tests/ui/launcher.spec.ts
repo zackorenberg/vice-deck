@@ -340,7 +340,7 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.15.2");
+  await expect(page.locator("#version")).toHaveText("v1.0.0-rc.1");
   await nav(page, "Layers");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");
@@ -592,4 +592,19 @@ test("every key in the layer's settings.ini has a field, and one without a defau
   const main = page.locator("main");
   await expect(main).toContainText("Top of the file (no section)");
   await expect(main.locator(".key", { hasText: "free_text" }).locator("input")).toHaveValue("a,b,c");
+});
+
+test("an update comes only from a picked zip, checked first, and a bad one can't be applied", async ({ page }) => {
+  await nav(page, "Tools");
+  await page.locator("#update-pick").click();
+  await expect(page.locator(".modal h3")).toHaveText("Update 1.0.0-rc.1 to 1.0.0-rc.2");
+  await expect(page.locator("#update-check")).toHaveClass(/good/);
+  await page.locator("#update-apply").click();
+  expect((await calls(page, "update_apply"))[0].args.zip).toBe("D:\\dl\\vice-deck-1.0.0-rc.2.zip");
+  await page.locator(".modal button", { hasText: "Cancel" }).click();
+  await page.evaluate(() => (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke("fake_set", { zipPick: "D:\\dl\\bad.zip" }));
+  await page.locator("#update-pick").click();
+  await expect(page.locator("#update-check")).toHaveClass(/bad/);
+  await expect(page.locator("#update-apply")).toBeDisabled();
+  expect(await calls(page, "update_apply")).toHaveLength(1);
 });

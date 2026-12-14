@@ -72,12 +72,15 @@ connects to the internet.
   separate ReShade profiles. See
   [Settings profiles](docs/USER-GUIDE.md#settings-profiles-and-overrides).
 - **Troubleshooting.** A crash or a failed start is matched against known causes, with steps.
-- **Sync between PCs (optional).** See [Sync between PCs](docs/USER-GUIDE.md#sync-between-pcs).
+- **Sync between PCs (optional).** Live saves and each player's whole save library. See
+  [Sync between PCs](docs/USER-GUIDE.md#sync-between-pcs).
+- **Update from a zip.** Pick a release zip you downloaded; it's checked, put in place and
+  started. See [Updating](docs/USER-GUIDE.md#updating-to-a-new-version).
 - **larp's own save folder (optional).** Per player, keep `%LOCALAPPDATA%\larp\data` in step,
   so larp started on its own continues the same playthrough.
 
-The launcher has no updater, no telemetry and no downloads; the download scripts it ships are
-separate, and run only when you run them.
+The launcher never goes online: no update check, no telemetry and no downloads (it updates only
+from a zip you pick). The download scripts it ships are separate, and run only when you run them.
 
 ## Getting started
 

@@ -10,7 +10,7 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\bump-version.ps1 -Version 0.7.0
 #>
-param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version)
+param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$')][string]$Version)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $git = git -C $repo rev-parse -q --verify "refs/tags/v$Version" 2>$null

@@ -107,6 +107,8 @@ export const api = {
   reshadeExport: (id: string, to: string) => invoke<void>("reshade_export", { id, to }),
   reshadeFolder: (id: string, sub: string) => invoke<string>("reshade_folder", { id, sub }),
   schema: (installId: string) => invoke<Schema | null>("get_schema", { installId }),
+  updateInspect: (zip: string) => invoke<UpdateInfo>("update_inspect", { zip }),
+  updateApply: (zip: string) => invoke<void>("update_apply", { zip }),
   defaultSettingsIni: (installId: string) => invoke<{ path: string; exists: boolean } | null>("default_settings_ini", { installId }),
   setSchemaSource: (installId: string, path: string) => invoke<number>("set_schema_source", { installId, path }),
   resolveSetting: (playerId: string, key: string, value: string | null, action: "keep" | "profile" | "discard") => invoke<void>("resolve_setting", { playerId, key, value, action }),
@@ -155,3 +157,5 @@ export const api = {
   dlss5Remove: (playerId: string) => invoke<string>("dlss5_remove", { playerId }),
   modsAddReshade: (scope: string, playerId: string, dll: string, addons: string[]) => invoke<string[]>("mods_add_reshade", { scope, playerId, dll, addons }),
 };
+
+export type UpdateInfo = { zip: string; version: string; current: string; newer: boolean; exeSha256: string; verified: boolean; files: string[] };

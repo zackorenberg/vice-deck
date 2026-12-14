@@ -1,6 +1,6 @@
 [package]
 name = "vice-deck"
-version = "0.15.2"
+version = "1.0.0-rc.1"
 edition = "2024"
 
 [workspace]

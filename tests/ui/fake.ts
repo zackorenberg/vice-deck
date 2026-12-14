@@ -39,7 +39,7 @@ export function fakeState() {
     lastSummary: "", pinnedBackups: [], notes: {}, pinnedSaves: [], syncId: "", copyToSaveManager: false, syncLarpFolder: false, options: {}, mods: "",
   };
   const state: AppView = {
-    version: "0.15.2", root: "C:\\L", exeDir: "C:\\L", portable: true,
+    version: "1.0.0-rc.1", root: "C:\\L", exeDir: "C:\\L", portable: true,
     config: {
       installs: [{ id: "vodka-070", name: "VODKA 0.7.0", kind: "vodka", exe: "D:\\vodka\\vodka.exe", cacheDir: "D:\\cache", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", console: "", extraEnv: [], options: { resolution: "2560x1440" } }],
       defaultInstall: "vodka-070", gameDir: "D:\\game", gameExeName: "game_scarlett_master.exe", playersRoot: "players", backupKeep: 10, currentPlayer: "zac",
@@ -191,7 +191,9 @@ export function fakeState() {
         case "reshade_set_fast_start": state.reshadeProfiles.find((x) => x.id === a.id)!.fastStart = a.on as boolean; return null;
         case "reshade_remove": state.reshadeProfiles = state.reshadeProfiles.filter((x) => x.id !== a.id); return null;
         case "reshade_folder": return `C:\\L\\reshade-profiles\\${a.id}${a.sub ? `\\${a.sub}` : ""}`;
-        case "plugin:dialog|open": { const o = a.options as { multiple?: boolean; filters?: { extensions: string[] }[] } | undefined; return o?.multiple ? ["D:\\dl\\nvngx_dlssnr.dll", "D:\\dl\\ReShade64.dll", "D:\\dl\\renodx-dlss5.addon64"] : o?.filters?.[0]?.extensions.includes("ini") ? "D:\\picked\\settings.ini" : null; }
+        case "plugin:dialog|open": { const o = a.options as { multiple?: boolean; filters?: { extensions: string[] }[] } | undefined; return o?.multiple ? ["D:\\dl\\nvngx_dlssnr.dll", "D:\\dl\\ReShade64.dll", "D:\\dl\\renodx-dlss5.addon64"] : o?.filters?.[0]?.extensions.includes("ini") ? "D:\\picked\\settings.ini" : o?.filters?.[0]?.extensions.includes("zip") ? ((state as unknown as { zipPick?: string }).zipPick ?? "D:\\dl\\vice-deck-1.0.0-rc.2.zip") : null; }
+        case "update_inspect": return { zip: String(a.zip), version: "1.0.0-rc.2", current: "1.0.0-rc.1", newer: true, exeSha256: "ab".repeat(32), verified: !String(a.zip).includes("bad"), files: ["README.md", "VERSION.txt", "vice-deck.exe"] };
+        case "update_apply": return null;
         case "default_settings_ini": return { path: "D:\\vodka\\data\\7952987A\\settings.ini", exists: (state as unknown as { iniExists?: boolean }).iniExists ?? true };
         case "set_schema_source": return 12;
         default: return null;

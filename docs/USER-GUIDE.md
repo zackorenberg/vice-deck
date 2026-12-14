@@ -44,7 +44,21 @@ Release packages from `scripts\make-release.ps1` include `portable.flag`.
 ## Updating to a new version
 
 A release zip holds only the program and its documents (`vice-deck.exe`, `portable.flag`,
-`README.md`, `CHANGELOG.md`, `VERSION.txt`, `docs\`, `scripts\`), never data. So:
+`README.md`, `CHANGELOG.md`, `VERSION.txt`, `docs\`, `scripts\`), never data.
+
+**From 1.0.0-rc.1: Tools → Update → Update from a zip...** Download the release zip yourself
+(Vice Deck never goes online), then pick it there.
+
+1. The zip is read without unpacking it. Its `vice-deck.exe` must match the SHA-256 written in
+   its own `VERSION.txt`; if it doesn't, the update can't go ahead (download it again). The
+   dialog shows both versions and warns when the zip isn't newer.
+2. **Update to <version> and restart** puts the zip's program files beside `vice-deck.exe`.
+   Each file it replaces moves to `_to_delete\update-<time>\`, so going back is copying those
+   back. Your own `portable.flag` stays. Anything else in the zip (such as a `players\` folder)
+   is ignored, and nothing outside the program files is touched.
+3. Vice Deck closes and starts the new version. It refuses while a game is running.
+
+**By hand** (any version):
 
 1. Close the launcher (and the game).
 2. Unzip the new release **into the launcher's folder**, replacing the files it asks about.
@@ -727,13 +741,22 @@ Sync is **optional and off** until you choose a sync folder.
      again on one of them.
   5. Brings in newer saves from the other PC, if there are any. Your current saves are backed
      up and archived first.
-- **On exit:** the saves are sent as a new **snapshot**, and the lock is removed.
+  6. Exchanges the player's **save library** (see below).
+- **On exit:** the saves are sent as a new **snapshot**, the save library is exchanged, and the
+  lock is removed.
   - If no saves changed, the session is still recorded in the history.
   - If the folder can't be reached at that moment, the snapshot waits on this PC and the lock
     stays. The other PC can't start this player until the snapshot is sent, either at the next
     launch or with **Sync now**.
 - **When the launcher starts:** it sends anything left from an earlier run and clears this
   PC's leftover lock, as long as no game is running.
+- **The save library** (every save the player's archive holds, not just what's in the slots)
+  is shared too, as a union: each PC adds the saves the other hasn't got, by save hash, and
+  nothing in it is ever changed or removed. It's exchanged on Play (under the lock), on exit
+  (before the lock is released), and with **Sync now**; while another PC is playing, Sync now
+  only brings saves in. **Share** sends the whole library; **Join** brings the shared one in, and
+  this PC's own goes out after its first session. A library save still arriving through the
+  cloud app (a file missing, or its data not matching its hash) waits for the next exchange.
 
 ### States shown on the card
 
@@ -801,6 +824,8 @@ The snapshot this PC's saves came from is marked "this PC's saves".
       saves.zip              the saves folder
       manifest.json          written last: parents, PC, session start and end,
                              zip size and SHA-256, each slot's hash, title and %
+    library\<saved time>_<slot>_<hash>\
+                             one save of the player's library, as in players\<id>\library
   _to_delete\                old snapshots (beyond the newest 30) end up here
 ```
 

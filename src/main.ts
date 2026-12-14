@@ -1521,6 +1521,29 @@ function viewTools(m: HTMLElement) {
         : [h("p", { class: "muted" }, tr("ui.downloads.none", { dir: v.dir }))]),
       h("div", { class: "row", style: "margin-top:8px" }, btn(tr("ui.fileRows.open_scripts_folder"), () => api.open(v.dir))));
   }).catch((x) => dl.replaceChildren(h("p", { class: "bad" }, String(x))));
+
+  // Update from a release zip already downloaded: nothing goes online.
+  m.append(h("h3", {}, tr("ui.update.title")), h("div", { class: "panel" },
+    h("div", { class: "row" }, h("span", { class: "muted small", style: "flex:1" }, tr("ui.update.about", { version: S.version })),
+      btn(tr("ui.update.pick"), updateFromZip, "b primary", { id: "update-pick" }))));
+}
+
+async function updateFromZip() {
+  const zip = await pickFile(undefined, ["zip"]);
+  if (!zip) return;
+  const u = await api.updateInspect(zip);
+  const go = btn(tr("ui.update.apply", { version: u.version }), async () => {
+    go.setAttribute("disabled", "");
+    try { await api.updateApply(zip); } catch (e) { go.removeAttribute("disabled"); toast(String(e), true); }
+  }, "b primary", { id: "update-apply", disabled: !u.verified || S.running != null });
+  modal(h("h3", { style: "margin-top:0" }, tr("ui.update.dialog_title", { from: u.current, to: u.version })),
+    h("p", { id: "update-check", class: u.verified ? "good" : "bad" }, u.verified ? tr("ui.update.verified") : tr("ui.update.not_verified")),
+    u.newer ? null : h("p", { class: "warn", id: "update-older" }, tr("ui.update.not_newer", { version: u.version, current: u.current })),
+    S.running ? h("p", { class: "bad" }, tr("ui.update.running")) : null,
+    h("p", { class: "small" }, tr("ui.update.what_happens")),
+    h("div", { class: "muted small mono" }, u.files.join(", ")),
+    h("div", { class: "muted small mono" }, tr("ui.update.sha", { sha: u.exeSha256 })),
+    h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.ask.cancel"), closeModal), go));
 }
 
 // ---------- troubleshooting ----------
