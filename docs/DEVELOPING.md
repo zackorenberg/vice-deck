@@ -10,7 +10,7 @@ Requirements: Rust (stable), Node 22, and the WebView2 runtime.
 ```powershell
 npx --yes pnpm@10 install --frozen-lockfile
 npx --yes pnpm@10 tauri build     # exe: src-tauri\target\release\vice-deck.exe
-cd src-tauri; cargo test          # 79 tests: saves, sync, updates, detection, checks, crashes, options, mods, DLSS 5, ReShade profiles
+cd src-tauri; cargo test          # 80 tests: saves, sync, updates, detection, checks, crashes, options, mods, DLSS 5, ReShade profiles
 npx --yes pnpm@10 test:ui         # 41 UI tests in Edge over a fake back end
 ```
 

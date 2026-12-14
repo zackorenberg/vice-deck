@@ -796,6 +796,7 @@
   "ui.renderEditor.make_default": "Make default",
   "ui.renderEditor.name": "Name",
   "ui.renderEditor.name_of_the_copy": "Name of the copy",
+  "ui.renderEditor.pick_layer_settings_ini": "This layer has no data folder of its own that Vice Deck knows: pick the settings.ini in its data folder (data\\7952987A\\settings.ini).",
   "ui.renderEditor.no_default_settings_ini": "No settings.ini at {path} yet: the layer writes it the first time it runs. Pick one instead.",
   "ui.renderEditor.no_profile_chosen": " (no profile chosen)",
   "ui.renderEditor.no_settings_schema_for_this_install": "No settings schema for this layer yet. Point to a settings.ini this layer version wrote (button above), or play once: the launcher reads the file the layer writes.",

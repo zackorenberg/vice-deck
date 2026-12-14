@@ -791,7 +791,7 @@ async function renderEditor(el: HTMLElement) {
       const d = await api.defaultSettingsIni(settingsInstall);
       let f = d?.exists ? d.path : null;
       if (!f) {
-        if (d) toast(tr("ui.renderEditor.no_default_settings_ini", { path: d.path }));
+        toast(d ? tr("ui.renderEditor.no_default_settings_ini", { path: d.path }) : tr("ui.renderEditor.pick_layer_settings_ini"));
         f = await pickFile(d?.path.replace(/[\\/][^\\/]*$/, ""), ["ini"]);
       }
       if (!f) return;

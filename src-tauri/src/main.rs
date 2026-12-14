@@ -1128,7 +1128,30 @@ fn layer_default_data(
     if beside.is_dir() {
         return Some(beside);
     }
+    if parts.is_empty() {
+        return None;
+    }
     local_app_data.map(|l| parts.iter().fold(l, |p, s| p.join(s)))
+}
+
+/// The kind's default data folder under %LOCALAPPDATA% when it is that layer's own; empty when
+/// it is shared with other kinds and named after another (VODKA's default is larp's own
+/// `larp\data`, whose settings.ini larp writes): the user then picks the layer's file.
+fn own_default_data(kinds: &kinds::Kinds, kind: &str) -> Vec<String> {
+    let Some(k) = kinds.kinds.get(kind) else {
+        return vec![];
+    };
+    let parts = k.default_data_parts();
+    let shared = kinds
+        .kinds
+        .iter()
+        .any(|(n, o)| n != kind && o.default_data_parts() == parts);
+    let named_after_it = parts.first().is_some_and(|p| p.eq_ignore_ascii_case(kind));
+    if shared && !named_after_it {
+        vec![]
+    } else {
+        parts
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -1211,23 +1234,15 @@ fn default_settings_ini(st: S, install_id: String) -> R<Option<DefaultIni>> {
     let lad = std::env::var_os("LOCALAPPDATA")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from);
-    let parts = st
-        .kinds
-        .lock()
-        .unwrap()
-        .kinds
-        .get(&inst.kind)
-        .map(|k| k.default_data_parts())
-        .unwrap_or_else(|| vec!["larp".into(), "data".into()]);
-    Ok(
-        layer_default_data(&st.root.resolve(&inst.exe), lad, &parts).map(|d| {
-            let p = d.join(store::TITLE_ID).join("settings.ini");
-            DefaultIni {
-                exists: p.is_file(),
-                path: p.display().to_string(),
-            }
-        }),
-    )
+    let parts = own_default_data(&st.kinds.lock().unwrap(), &inst.kind);
+    let exe = st.root.resolve(&inst.exe);
+    Ok(layer_default_data(&exe, lad, &parts).map(|d| {
+        let p = d.join(store::TITLE_ID).join("settings.ini");
+        DefaultIni {
+            exists: p.is_file(),
+            path: p.display().to_string(),
+        }
+    }))
 }
 
 #[tauri::command]
@@ -1964,6 +1979,15 @@ mod default_data_tests {
             layer_default_data(&t.path().join("x").join("larp.exe"), None, &larp),
             None
         );
+        // VODKA shares larp's folder, so its settings.ini there is larp's: none is suggested.
+        let k: kinds::Kinds =
+            serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap();
+        assert!(own_default_data(&k, "vodka").is_empty());
+        assert_eq!(own_default_data(&k, "larp"), larp);
+        assert_eq!(own_default_data(&k, "darner"), ["darner", "data"]);
+        assert_eq!(own_default_data(&k, "minixs"), ["victory", "data"]);
+        let other = t.path().join("v2").join("vodka.exe");
+        assert_eq!(layer_default_data(&other, lad.clone(), &[]), None);
     }
 }
 

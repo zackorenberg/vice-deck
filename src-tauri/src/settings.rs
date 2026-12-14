@@ -124,7 +124,10 @@ pub fn write_before_launch(
 ) -> Result<bool> {
     let pp = PlayerPaths::new(&cfg.players_root(root), &player.id);
     let mut schema = load(root, inst);
-    if schema.is_none() && pp.settings_ini().is_file() {
+    // The player's settings.ini is taken as this layer's list only when a layer wrote it: the
+    // player's data folder is shared by every layer, and a file the launcher wrote from another
+    // layer's list (still the same as settings.launcher.ini) would give this one that layer's keys.
+    if schema.is_none() && pp.settings_ini().is_file() && !written_by_launcher(&pp) {
         schema = set_source(root, inst, &pp.settings_ini()).ok();
     }
     let Some(schema) = schema else {
@@ -151,6 +154,16 @@ pub fn write_before_launch(
     atomic_write(&pp.settings_ini(), text.as_bytes(), false)?;
     atomic_write(&pp.settings_launcher_ini(), text.as_bytes(), false)?;
     Ok(in_ini)
+}
+
+fn written_by_launcher(pp: &PlayerPaths) -> bool {
+    match (
+        read_text(&pp.settings_ini()),
+        read_text(&pp.settings_launcher_ini()),
+    ) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
 }
 
 /// Keys the game changed while playing (F10), compared with what the launcher wrote.
@@ -241,6 +254,47 @@ mod tests {
                 .unwrap()
                 .contains("resolution = default")
         );
+    }
+
+    #[test]
+    fn a_new_layer_does_not_take_the_list_the_launcher_wrote_for_another() {
+        let t = tempfile::tempdir().unwrap();
+        let root = Root {
+            exe_dir: t.path().into(),
+            root: t.path().into(),
+            portable: true,
+        };
+        let cfg = Config::default();
+        let mk = |id: &str| {
+            let x = t.path().join(id).join("vodka.exe");
+            std::fs::create_dir_all(x.parent().unwrap()).unwrap();
+            std::fs::write(&x, id).unwrap();
+            Install {
+                id: id.into(),
+                kind: "vodka".into(),
+                exe: x.display().to_string(),
+                ..Default::default()
+            }
+        };
+        let (a, b) = (mk("a"), mk("b"));
+        let player = Player {
+            id: "p".into(),
+            ..Default::default()
+        };
+        let pp = PlayerPaths::new(&cfg.players_root(&root), "p");
+        std::fs::create_dir_all(pp.title()).unwrap();
+        // Layer a's list came from larp's file; the launcher writes the player's file from it.
+        let larp = t.path().join("larp.ini");
+        std::fs::write(&larp, LARP).unwrap();
+        set_source(&root, &a, &larp).unwrap();
+        assert!(write_before_launch(&root, &cfg, &a, &player, Some("1920x1080")).unwrap());
+        // Layer b has no list yet: it doesn't inherit a's (and larp's Resolution key).
+        assert!(!write_before_launch(&root, &cfg, &b, &player, Some("1920x1080")).unwrap());
+        assert!(load(&root, &b).is_none());
+        // Once a layer itself wrote the file, it is taken.
+        std::fs::write(pp.settings_ini(), VODKA).unwrap();
+        assert!(!write_before_launch(&root, &cfg, &b, &player, Some("1920x1080")).unwrap());
+        assert!(load(&root, &b).is_some_and(|s| !s.keys.iter().any(|k| k.key == RESOLUTION)));
     }
 
     #[test]

@@ -118,9 +118,12 @@ A player's folder `players\<id>\`:
 4. **Settings → + From a settings.ini…** turns an existing `settings.ini` into a profile.
    **Read schema from a settings.ini…** gives each layer its key names, descriptions and
    allowed values. It reads the layer's own `settings.ini` first: in `data\7952987A\` beside
-   the layer's exe when that `data` folder exists (a portable layer), else in
-   `%LOCALAPPDATA%\larp\data\7952987A\`. The layer writes that file the first time it runs;
-   until then, you pick one.
+   the layer's exe when that `data` folder exists (a portable layer), else in the layer's own
+   folder under `%LOCALAPPDATA%` (`larp\data` for larp, `victory\data` for MiniXS,
+   `darner\data` for Darner, `leonida\data` for mandy). VODKA has no folder there of its own
+   (`larp\data` is larp's, and the `settings.ini` in it is larp's), so for a VODKA without a
+   `data` folder beside its exe you always pick the file, in the data folder that VODKA uses.
+   The layer writes that file the first time it runs; until then, you pick one.
 5. **Perform PC and layer checks.** Tools → **Run all** under PC checks, then **Check layer
    files**. Adding a layer already checks its files and offers the checks that need
    administrator rights; the **Getting started** panel on Play keeps this step open until both
