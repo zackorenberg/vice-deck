@@ -226,6 +226,21 @@ test.describe("Play", () => {
     await expect(page.locator("main")).toContainText("Exit code -2147483645 (0x80000003)");
   });
 
+  test("the end of a game run shows its average, median and 1% low FPS and what held it back", async ({ page }) => {
+    await page.locator("button", { hasText: "Play as Zac" }).click();
+    await page.evaluate(() => { (window as unknown as { __fake: { state: { running: unknown } } }).__fake.state.running = null; });
+    await emit(page, "run-ended", {
+      mode: "play", playerId: "zac", code: 0, elapsedSecs: 700, summary: "0 h 11 min, backup made, 0 new saves archived", backup: null, archived: 0,
+      settingsChanges: [], log: "C:\\L\\run.log", notes: [], shaderSummary: null, crash: null, errors: [],
+      perf: { avgFps: 28.49, medianFps: 29.3, low1Fps: 12.3, frames: 19083, secs: 669.8, bound: "cpu", gpuBusy: 71.2, gpuShare: 12, cpuShare: 80, cappedShare: 8 },
+    });
+    const perf = page.locator("#perf");
+    await expect(perf.locator(".stat-v")).toHaveText(["28", "29", "12"]);
+    await expect(perf.locator("#perf-bound")).toContainText("Mostly CPU-bound");
+    await expect(perf.locator("#perf-bound")).toContainText("GPU 71% busy on average");
+    await expect(perf.locator("#perf-bound")).toContainText("CPU-bound 80%");
+  });
+
   test("the live log can be turned off and on while playing", async ({ page }) => {
     await page.locator("button", { hasText: "Play as Zac" }).click();
     await expect(page.locator("#log")).toBeVisible();
@@ -292,7 +307,7 @@ test.describe("Find installs next to the launcher", () => {
 });
 
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
-  await expect(page.locator("#version")).toHaveText("v0.13.0");
+  await expect(page.locator("#version")).toHaveText("v0.14.0");
   await nav(page, "Layers");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   await expect(row.locator(".ok")).toHaveText("OK");

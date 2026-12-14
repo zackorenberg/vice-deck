@@ -13,6 +13,7 @@ mod larpdir;
 mod model;
 mod mods;
 mod output;
+mod perf;
 mod presets;
 mod procs;
 mod reshade;

@@ -82,6 +82,8 @@ pub struct RunEnded {
     pub shader_summary: Option<String>,
     /// Other things seen in the output worth telling (retired replacement shaders...).
     pub notes: Vec<String>,
+    /// Frame rate and what held it back, for a game run.
+    pub perf: Option<crate::perf::Perf>,
 }
 
 /// The environment of spec 3.2: the parent's minus every LARP_* / VODKA_*, plus the launch's.
@@ -417,6 +419,7 @@ pub struct Scan {
     pub want_fps: bool,
     pub fps: crate::output::Fps,
     pub shaders: crate::output::ShaderStats,
+    pub frames: crate::perf::Frames,
 }
 
 impl Scan {
@@ -430,6 +433,7 @@ impl Scan {
         {
             self.shaders.ingest(l);
         }
+        self.frames.ingest(l);
         self.want_fps && self.fps.ingest(l)
     }
 }
@@ -630,6 +634,8 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             let started = Instant::now();
             let _ = app.emit("run-idle", true);
             show_window(&app, false);
+            let gpu_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let gpu = crate::perf::sample_gpu(pid, gpu_stop.clone());
             // Reads the log file only while the live log is on (the window restored, or the
             // Running tab's switch).
             let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -642,6 +648,8 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             }
             let code = child.wait().ok().and_then(|s| s.code());
             done.store(true, std::sync::atomic::Ordering::Relaxed);
+            gpu_stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            let gpu = gpu.lock().unwrap().clone();
             let elapsed = started.elapsed().as_secs();
             show_window(&app, true);
             let _ = app.emit("run-idle", false);
@@ -661,6 +669,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
                 pid,
                 started_unix,
                 &data_dir,
+                &gpu,
             );
             crate::log(
                 &state.root,
@@ -727,6 +736,12 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         let mut log = fs::File::create(&log_path).ok();
         let mut tail: VecDeque<String> = VecDeque::new();
         let mut stop_sent = false;
+        let gpu_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let gpu = if l_mode == Mode::Play {
+            Some(crate::perf::sample_gpu(pid, gpu_stop.clone()))
+        } else {
+            None
+        };
         loop {
             let on = !can_pause || state.live_log.load(std::sync::atomic::Ordering::Relaxed);
             // Wake often only while there is something to time: making pipelines, or a pending
@@ -785,6 +800,8 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         }
         let status = child.wait().ok();
         let code = status.and_then(|s| s.code());
+        gpu_stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        let gpu = gpu.map(|g| g.lock().unwrap().clone()).unwrap_or_default();
         drop(log);
         let elapsed = started.elapsed().as_secs();
         // Lines skipped while the live log was off are read from the file for the summary.
@@ -810,6 +827,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             pid,
             started_unix,
             &data_dir,
+            &gpu,
         );
         crate::log(
             &state.root,
@@ -836,6 +854,7 @@ fn finish(
     pid: u32,
     started_unix: u64,
     data_dir: &Path,
+    gpu: &[(f64, f64)],
 ) -> RunEnded {
     // The layer's crash record, when it ended badly.
     let crash = if code.is_some_and(|c| c != 0) || code.is_none() {
@@ -867,6 +886,11 @@ fn finish(
             None
         },
         notes: scan.shaders.notes(),
+        perf: if mode == Mode::Play {
+            scan.frames.summary(gpu)
+        } else {
+            None
+        },
     };
     if mode != Mode::Play {
         ended.summary = tr!(
@@ -926,6 +950,11 @@ fn finish(
         },
         archived = ended.archived
     ));
+    if let Some(p) = &ended.perf {
+        ended
+            .summary
+            .push_str(&tr!("run.perf_in_summary", perf = crate::perf::line(p)));
+    }
     if let Some(n) = sync_note {
         ended.summary.push_str(&format!(". {n}"));
     }

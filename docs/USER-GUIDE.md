@@ -6,6 +6,7 @@ The full manual. For an overview, see the [README](../README.md).
 
 1. [Running it](#running-it)
 2. [Where files go](#where-files-go)
+   - [Updating to a new version](#updating-to-a-new-version)
 3. [First setup](#first-setup)
 4. [Players](#players)
 5. [Playing](#playing)
@@ -39,6 +40,25 @@ stored relative, so you can move the folder or copy it to another drive.
 Without `portable.flag`, everything goes to `%APPDATA%\playthrough-launcher` (the folder keeps the launcher's first name, so an upgrade finds its data).
 
 Release packages from `scripts\make-release.ps1` include `portable.flag`.
+
+## Updating to a new version
+
+A release zip holds only the program and its documents (`vice-deck.exe`, `portable.flag`,
+`README.md`, `CHANGELOG.md`, `VERSION.txt`, `docs\`, `scripts\`), never data. So:
+
+1. Close the launcher (and the game).
+2. Unzip the new release **into the launcher's folder**, replacing the files it asks about.
+   Your players, saves, profiles, ReShade profiles, layers and settings are untouched: none of
+   them are in the zip.
+3. Start `vice-deck.exe`. If the release ships newer `layer_kinds.json` or `errors.json`
+   defaults, it puts them in place and keeps yours as `<name>.v<N>.bak`; `chapters.json` the
+   same way.
+
+From 0.12.x: the exe is now `vice-deck.exe`; the old `playthrough-launcher.exe` can be deleted.
+To try a new version first, unzip it into a new folder and copy `config.json`, `players\`,
+`profiles\`, `reshade-profiles\` and `schemas\` across; both copies then work apart (don't use them
+for the same synced player at once). Going back to an older version is the same unzip; data
+written by a newer version is read by an older one where its format didn't change.
 
 ## Where files go
 
@@ -170,7 +190,15 @@ For a Play session, the launcher does the following:
 4. **Matches errors.** The exit code and the end of the log are checked against `errors.json`,
    and matching troubleshooting entries are shown.
 5. **Syncs.** For a synced player, it sends the saves and releases the lock.
-6. **Records the session.** A line goes into `history.jsonl`, and the card shows a summary.
+6. **Frame rate.** The **Frame rate** panel shows the average, median and 1% low FPS, from the
+   layer's own frame-time reports (every five seconds, with each report's median, 95th and 99th
+   percentile; the run's figures pool them). 1% low means 99 % of frames were at least this
+   fast. It also says what held the frame rate back most of the time: **GPU-bound** when the
+   GPU's 3D engine was 90 % or more busy for the layer (Windows' GPU counters, read every two
+   seconds), **CPU-bound** below that (the game, the layer or the CPU set the pace), or **at the
+   game's frame limit** when the frame time sat at the interval the game asked for. The same
+   line ends the run's summary.
+7. **Records the session.** A line goes into `history.jsonl`, and the card shows a summary.
 
 ## Settings profiles and overrides
 

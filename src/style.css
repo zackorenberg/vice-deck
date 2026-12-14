@@ -119,3 +119,7 @@ details.more-opts summary { cursor: pointer; opacity: .85; }
 .getting-started .step.done { opacity: .6; }
 .getting-started .step.done .n { background: rgba(80,180,120,.35); }
 .panel.play .qcol, .quick-host .qcol { display: flex; flex-direction: column; gap: 2px; }
+/* End-of-run frame rate */
+.stats { display: flex; gap: 12px; flex-wrap: wrap; margin: 4px 0 10px; }
+.stat { min-width: 110px; padding: 8px 12px; border-radius: 8px; background: var(--panel2); }
+.stat-v { font-size: 26px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }

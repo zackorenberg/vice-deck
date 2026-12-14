@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as pick, save as pickSave } from "@tauri-apps/plugin-dialog";
-import { api, AppView, Check, CheckInfo, Detected, Install, InstallFiles, KeyInfo, LaunchOption, ModFile, Player, PlayerCard, Preset, Profile, Progress, ReshadeProfile, RunEnded, Schema, SyncStatus } from "./api";
+import { api, Perf, AppView, Check, CheckInfo, Detected, Install, InstallFiles, KeyInfo, LaunchOption, ModFile, Player, PlayerCard, Preset, Profile, Progress, ReshadeProfile, RunEnded, Schema, SyncStatus } from "./api";
 import { t as tr } from "./i18n";
 
 type View = "players" | "settings" | "installs" | "paths" | "tools" | "trouble" | "running";
@@ -1537,11 +1537,25 @@ setInterval(() => {
   if (el && el.textContent !== t) el.textContent = t;
 }, 10000);
 
+/** The run's frame rate and what held it back. */
+function perfPanel(p: Perf) {
+  const stat = (label: string, v: number) => h("div", { class: "stat" }, h("div", { class: "stat-v" }, v.toFixed(0)), h("div", { class: "muted small" }, label));
+  const pct = (v: number) => ({ pct: v.toFixed(0) });
+  const shares = [p.gpuShare >= 1 && tr("ui.perf.share_gpu", pct(p.gpuShare)), p.cpuShare >= 1 && tr("ui.perf.share_cpu", pct(p.cpuShare)), p.cappedShare >= 1 && tr("ui.perf.share_capped", pct(p.cappedShare))].filter(Boolean).join(" · ");
+  return h("div", { class: "panel", id: "perf" },
+    h("h3", { style: "margin-top:0" }, tr("ui.perf.title")),
+    h("div", { class: "stats" }, stat(tr("ui.perf.avg"), p.avgFps), stat(tr("ui.perf.median"), p.medianFps), stat(tr("ui.perf.low1"), p.low1Fps)),
+    h("p", { id: "perf-bound" }, h("b", {}, tr(`ui.perf.bound.${p.bound}`)), p.gpuBusy != null ? ` · ${tr("ui.perf.gpu_busy", { pct: p.gpuBusy.toFixed(0) })}` : "", shares ? h("div", { class: "muted small" }, shares) : null),
+    h("p", { class: "muted small" }, tr("ui.perf.about", { frames: p.frames, mins: mins(Math.round(p.secs)) })));
+}
+
 function endedPanel(e: RunEnded) {
   const player = S.players.find((c) => c.player.id === e.playerId)?.player;
   const panel = h("div", {},
     h("div", { class: "panel" }, h("p", {}, e.summary), e.shaderSummary ? h("p", { id: "shader-summary" }, e.shaderSummary) : null,
-      ...(e.notes ?? []).map((n) => h("p", { class: "warn small" }, `⚠ ${n}`)),
+      ...(e.notes ?? []).map((n) => h("p", { class: "warn small" }, `⚠ ${n}`))),
+    e.perf ? perfPanel(e.perf) : null,
+    h("div", { class: "panel" },
       h("p", { class: "muted small" }, tr("ui.endedPanel.exit_code", { v0: e.code ?? "?", v1: e.code != null && e.code < 0 ? ` (0x${(e.code >>> 0).toString(16).toUpperCase()})` : "" })), btn(tr("ui.endedPanel.open_log"), () => api.open(e.log))),
     ...e.errors.map(errorPanel),
     e.crash ? h("div", { class: "panel", id: "crash" }, h("h3", { style: "margin-top:0" }, tr("ui.endedPanel.the_layer_s_crash_record")), h("pre", { class: "log small" }, e.crash),
@@ -1554,7 +1568,7 @@ function endedPanel(e: RunEnded) {
       row.append(
         btn(tr("ui.endedPanel.keep_for_this_player"), async () => { await api.resolveSetting(player.id, c.key, c.after, "keep"); done(tr("ui.endedPanel.kept_for_the_player")); }),
         btn(tr("ui.endedPanel.save_to_profile"), async () => { await api.resolveSetting(player.id, c.key, c.after, "profile"); done(tr("ui.endedPanel.saved_to_the_profile")); }),
-        btn(tr("ui.endedPanel.discard"), async () => { await api.resolveSetting(player.id, c.key, c.after, "discard"); done("discarded"); }));
+        btn(tr("ui.endedPanel.discard"), async () => { await api.resolveSetting(player.id, c.key, c.after, "discard"); done(tr("ui.endedPanel.discarded")); }));
       box.append(row);
     }
     panel.append(box);

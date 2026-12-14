@@ -40,6 +40,9 @@ connects to the internet.
 - **PC checks with fix buttons.** GPU and driver, page file, the NVIDIA shader cache, the GPU
   the layer runs on, GPU scheduling, controller remappers, overlays, memory and disk, each with
   a fix where one exists.
+- **Frame rate report after every run.** Average, median and 1% low FPS from the layer's own
+  frame times, and whether the run was mostly GPU-bound, CPU-bound or at the game's frame
+  limit, from Windows' GPU counters for the layer.
 - **Shader warm-up.** Preload after a driver update, or prepare shaders in full, balanced or
   fast mode, with progress, ETA and a live FPS readout while playing.
 - **Mods.** Per-layer and per-player mods folders, on and off by renaming, ReShade and VISE.

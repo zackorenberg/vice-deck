@@ -11,3 +11,5 @@ MSI Afterburner
 {target} v{n}
 data\ttdb\graphics\ttdb_graphics.ttpf
 /^-NoProfile /
+ui.perf.bound.*
+/GPU Engine\(pid_/
