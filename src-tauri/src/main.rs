@@ -6,16 +6,20 @@ mod i18n;
 mod chapters;
 mod caps;
 mod detect;
+mod discover;
 mod dlss5;
 mod dxcache;
 mod errors;
 mod ini;
 mod kinds;
+mod layerdata;
 mod larpdir;
 mod model;
 mod mods;
 mod output;
 mod perf;
+mod portable;
+mod pipelines;
 mod presets;
 mod procs;
 mod reshade;
@@ -668,6 +672,229 @@ fn save_launcher_options(
     e(cfg.save(&st.root))
 }
 
+/// The lines passed to every layer (Options & paths → For every layer).
+#[tauri::command]
+fn save_global_env(st: S, lines: Vec<store::GlobalVar>) -> R<()> {
+    let mut cfg = st.cfg.lock().unwrap();
+    cfg.global_env = lines
+        .into_iter()
+        .map(|mut g| {
+            g.line = g.line.trim().to_string();
+            g
+        })
+        .filter(|g| g.line.contains('=') && !g.line.starts_with('='))
+        .collect();
+    e(cfg.save(&st.root))
+}
+
+/// What the layer page shows beside the layer's own fields.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LayerPage {
+    /// The layer's own data folder and whether its untouched settings.ini is there.
+    data_dir: String,
+    reference: Option<String>,
+    other_inis: Vec<layerdata::IniFile>,
+    /// The layer's env.ini (beside its exe) and what it sets: it wins over Vice Deck's values.
+    env_ini: Option<String>,
+    env_ini_values: BTreeMap<String, String>,
+    /// Options found before (without looking again).
+    found: Option<discover::Found>,
+    /// Pipelines in the library this layer doesn't know yet (pipeline-library kinds).
+    library_missing: usize,
+    library_pipelines: usize,
+}
+
+#[tauri::command]
+fn layer_page(st: S, install_id: String) -> R<LayerPage> {
+    let cfg = st.cfg.lock().unwrap().clone();
+    let inst = cfg.install(&install_id).cloned().ok_or(tr!("main.add_an_install_first"))?;
+    let lib = st
+        .kinds
+        .lock()
+        .unwrap()
+        .kinds
+        .get(&inst.kind)
+        .is_some_and(|k| k.pipeline_library);
+    let reference = layerdata::reference_ini(&st.root, &inst);
+    let env_ini = layerdata::env_ini(&st.root, &inst);
+    Ok(LayerPage {
+        data_dir: st.root.layer_data(&inst).display().to_string(),
+        reference: reference.is_file().then(|| reference.display().to_string()),
+        other_inis: layerdata::other_inis(&st.root, &inst),
+        env_ini_values: env_ini.as_deref().map(discover::env_ini_values).unwrap_or_default(),
+        env_ini: env_ini.map(|p| p.display().to_string()),
+        found: discover::cached(&st.root, &inst),
+        library_missing: if lib { pipelines::missing(&st.root, &inst) } else { 0 },
+        library_pipelines: if lib { pipelines::library(&st.root).pipelines } else { 0 },
+    })
+}
+
+/// Looks for the options a layer has (its docs, its exe, its help); kept per exe.
+#[tauri::command]
+async fn discover_options(
+    st: State<'_, Arc<AppState>>,
+    install_id: String,
+    again: bool,
+) -> R<discover::Found> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let cfg = st.cfg.lock().unwrap().clone();
+        let inst = cfg.install(&install_id).cloned().ok_or(tr!("main.add_an_install_first"))?;
+        let kind = st.kinds.lock().unwrap().kinds.get(&inst.kind).cloned().unwrap_or_default();
+        e(discover::find(&st.root, &inst, &kind, again))
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+#[tauri::command]
+fn pipeline_library(st: S) -> pipelines::Library {
+    pipelines::library(&st.root)
+}
+
+/// Copies the pipeline library into a layer's cache.
+#[tauri::command]
+async fn pipeline_seed(st: State<'_, Arc<AppState>>, install_id: String) -> R<usize> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let cfg = st.cfg.lock().unwrap().clone();
+        let inst = cfg.install(&install_id).cloned().ok_or(tr!("main.add_an_install_first"))?;
+        let n = e(pipelines::seed(&st.root, &inst))?;
+        log(&st.root, &format!("pipeline library copied into {}: {n} new", inst.name));
+        Ok(n)
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+/// Adds what every layer found so far to the library (normally done after each run).
+#[tauri::command]
+async fn pipeline_collect_all(st: State<'_, Arc<AppState>>) -> R<usize> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let cfg = st.cfg.lock().unwrap().clone();
+        let kinds = st.kinds.lock().unwrap().clone();
+        let mut n = 0;
+        for i in &cfg.installs {
+            if kinds.kinds.get(&i.kind).is_some_and(|k| k.pipeline_library) {
+                n += e(pipelines::collect(&st.root, i))?;
+            }
+        }
+        Ok(n)
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+#[tauri::command]
+async fn portable_plan(st: State<'_, Arc<AppState>>) -> R<portable::Plan> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let cfg = st.cfg.lock().unwrap().clone();
+        Ok(portable::plan(&st.root, &cfg))
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+/// Makes a portable copy; `portable-progress` events say how far it is.
+#[tauri::command]
+async fn portable_make(
+    app: tauri::AppHandle,
+    st: State<'_, Arc<AppState>>,
+    req: portable::Request,
+) -> R<String> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let cfg = st.cfg.lock().unwrap().clone();
+        let mut last = std::time::Instant::now();
+        let mut tick = |p: portable::Progress| {
+            if last.elapsed().as_millis() >= 200 || p.done == p.total {
+                last = std::time::Instant::now();
+                let _ = tauri::Emitter::emit(&app, "portable-progress", p);
+            }
+        };
+        let _g = st.busy.lock().unwrap();
+        e(portable::make(&st.root, &cfg, &req, &mut tick)).map(|p| p.display().to_string())
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+/// Copies of a component's file found on this PC (Frame Warp's DLL).
+#[tauri::command]
+async fn find_component_files(st: State<'_, Arc<AppState>>, component: String) -> R<Vec<setup::FoundFile>> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let cfg = st.cfg.lock().unwrap().clone();
+        Ok(setup::find_component(&st.root, &cfg.installs, &component))
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+/// Puts a file where the layer looks for the component.
+#[tauri::command]
+fn import_component_file(st: S, install_id: String, component: String, path: String) -> R<String> {
+    let cfg = st.cfg.lock().unwrap().clone();
+    let inst = cfg.install(&install_id).cloned().ok_or(tr!("main.add_an_install_first"))?;
+    let dest = e(setup::import_component_file(&inst, &st.root, &component, Path::new(&path)))?;
+    log(&st.root, &format!("{component} file for {}: {}", inst.name, dest.display()));
+    Ok(dest.display().to_string())
+}
+
+/// Replaces the copies beside the exe that differ from the chosen folder's files.
+#[tauri::command]
+fn replace_file_copies(st: S, install_id: String, component: String) -> R<usize> {
+    let cfg = st.cfg.lock().unwrap().clone();
+    let inst = cfg.install(&install_id).cloned().ok_or(tr!("main.add_an_install_first"))?;
+    e(setup::replace_copies(&inst, &st.root, &component))
+}
+
+/// A run's frame-rate details (kept beside its log).
+#[tauri::command]
+fn perf_details(log: String) -> R<Option<perf::Details>> {
+    let p = PathBuf::from(log).with_extension("perf.json");
+    Ok(util::read_json(&p).ok())
+}
+
+/// One past session with its frame-rate details, for Saves → Sessions.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Session {
+    log: String,
+    time: String,
+    details: perf::Details,
+}
+
+#[tauri::command]
+fn perf_sessions(st: S, player_id: String) -> R<Vec<Session>> {
+    let cfg = st.cfg.lock().unwrap().clone();
+    let pp = model::PlayerPaths::new(&cfg.players_root(&st.root), &player_id);
+    let mut v: Vec<Session> = std::fs::read_dir(pp.logs())
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.to_string_lossy().ends_with(".perf.json"))
+                .filter_map(|p| {
+                    let details: perf::Details = util::read_json(&p).ok()?;
+                    let name = p.file_name()?.to_string_lossy().into_owned();
+                    let log = p.with_file_name(name.trim_end_matches(".perf.json").to_string() + ".log");
+                    Some(Session {
+                        time: name.trim_start_matches("run-").trim_end_matches(".perf.json").to_string(),
+                        log: log.display().to_string(),
+                        details,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort_by(|a, b| b.time.cmp(&a.time));
+    v.truncate(50);
+    Ok(v)
+}
+
 #[tauri::command]
 fn save_install(
     app: tauri::AppHandle,
@@ -683,9 +910,23 @@ fn save_install(
         &mut install.streamline_dir,
         &mut install.sdl_path,
         &mut install.dlss5_dir,
+        &mut install.data_dir,
+        &mut install.own_log,
     ] {
         *f = st.root.store(f);
     }
+    for v in install.file_dirs.values_mut() {
+        *v = st.root.store(v);
+    }
+    install.file_dirs.retain(|_, v| !v.trim().is_empty());
+    install.file_copy.retain(|_, v| !v.trim().is_empty());
+    install.found_env.retain(|k, v| !k.trim().is_empty() && !v.trim().is_empty());
+    for m in install.ini_values.values_mut() {
+        m.retain(|_, v| !v.trim().is_empty());
+    }
+    install.ini_values.retain(|_, m| !m.is_empty());
+    install.args = install.args.iter().flat_map(|a| run::split_args(a)).collect();
+    install.game_args = install.game_args.iter().flat_map(|a| run::split_args(a)).collect();
     install.extra_env.retain(|l| !l.trim().is_empty());
     let problems = run::validate_install(&st.root, &st.kinds.lock().unwrap(), &install);
     if !problems.is_empty() {
@@ -1498,7 +1739,12 @@ fn tool(
     let cp = console_parts(&st, &kind, &install, &console_value(&player, &install));
     let console = cp.console.clone();
     let (mode, args, extra_env) = match tool.as_str() {
-        "preload" => {
+        "reference" => (
+            run::Mode::Reference,
+            run::expand(&kind.play, &cfg, &st.root, &console),
+            vec![],
+        ),
+        t if t == "preload" || t.starts_with("preload:") => {
             let pre = kind
                 .preload
                 .clone()
@@ -1515,11 +1761,18 @@ fn tool(
             } else {
                 &kind.play
             };
-            (
-                run::Mode::Preload,
-                run::expand(template, &cfg, &st.root, &console),
-                env,
-            )
+            // `preload:<variant>`: the kind's extra arguments for that choice (Darner's `--all`).
+            let mut args = run::expand(template, &cfg, &st.root, &console);
+            if let Some(v) = t.strip_prefix("preload:") {
+                let extra = pre.variants.get(v).ok_or(tr!(
+                    "main.has_no_preparation_mode",
+                    label = kind.label,
+                    mode = v
+                ))?;
+                let at = args.iter().position(|a| a == "--").unwrap_or(args.len());
+                args.splice(at..at, extra.iter().cloned());
+            }
+            (run::Mode::Preload, args, env)
         }
         "translate" | "translate:full" | "translate:balanced" | "translate:fast" => {
             let template = kind
@@ -2712,7 +2965,20 @@ fn main() {
             sync_stop,
             sync_history,
             gpu_summary,
-            vram_last_run
+            vram_last_run,
+            save_global_env,
+            layer_page,
+            discover_options,
+            pipeline_library,
+            pipeline_seed,
+            pipeline_collect_all,
+            portable_plan,
+            portable_make,
+            find_component_files,
+            import_component_file,
+            replace_file_copies,
+            perf_details,
+            perf_sessions
         ])
         .run(tauri::generate_context!())
         .expect("error while running the launcher");

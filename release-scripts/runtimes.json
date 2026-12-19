@@ -86,6 +86,27 @@
       ]
     },
     {
+      "id": "FrameWarp",
+      "label": "NVIDIA Reflex 2 Frame Warp 310.7",
+      "folder": "dlss",
+      "required": false,
+      "kinds": [
+        "vodka"
+      ],
+      "purpose": "Frame Warp (Reflex 2 late warp) for VODKA 0.7.5 and later: turn it on with Frame Warp in the settings. NVIDIA-signed, from VODKA's own runtime mirror.",
+      "signer": "NVIDIA Corporation",
+      "base": "https://github.com/skuza-oss/vodka-runtimes/releases/download/latewarp-310.7",
+      "files": [
+        {
+          "name": "nvngx_latewarp.dll",
+          "sha256": "4CD075C1602458F731480DB39C8C84965FB15C36E77C5ECC3304A6C199A893D2"
+        }
+      ],
+      "check": [
+        "nvngx_latewarp.dll"
+      ]
+    },
+    {
       "id": "Streamline",
       "label": "NVIDIA Streamline 2.14.16",
       "folder": "streamline",

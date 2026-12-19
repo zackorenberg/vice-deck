@@ -34,6 +34,10 @@ fn refresh_from(root: &Root, inst: &Install, schema: &Schema, file: &Path) -> Op
 fn own_files(root: &Root, inst: &Install) -> Vec<PathBuf> {
     let exe = root.resolve(&inst.exe);
     let mut v = vec![];
+    let reference = crate::layerdata::reference_ini(root, inst);
+    if reference.is_file() {
+        v.push(reference);
+    }
     for base in exe.ancestors().skip(1).take(3) {
         if let Ok(rd) = std::fs::read_dir(base.join("data")) {
             for e in rd.flatten() {

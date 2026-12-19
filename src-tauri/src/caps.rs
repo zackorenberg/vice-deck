@@ -104,7 +104,7 @@ pub fn probe(root: &Root, exe: &Path, kind: &Kind) -> Probe {
     let help = if flag.is_empty() || verb.is_empty() {
         String::new()
     } else {
-        run_help(exe, &verb)
+        run_help(exe, &[verb.as_str(), "--help"])
     };
     let p = Probe {
         console_flag: !flag.is_empty() && help.contains(&flag),
@@ -126,9 +126,9 @@ pub fn probe(root: &Root, exe: &Path, kind: &Kind) -> Probe {
     p
 }
 
-fn run_help(exe: &Path, verb: &str) -> String {
+pub fn run_help(exe: &Path, args: &[&str]) -> String {
     let mut cmd = Command::new(exe);
-    cmd.args([verb, "--help"])
+    cmd.args(args)
         .current_dir(exe.parent().unwrap_or(Path::new(".")))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

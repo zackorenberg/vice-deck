@@ -15,7 +15,8 @@ alone. A file with a different hash is renamed to <name>.old-<time> before the n
 The folder holding vodka.exe or larp.exe. Asked for when left out.
 
 .PARAMETER Components
-Any of D3D12, DLSS, DLSSRR, Streamline, MFG, FSR, XeSS, SDL3. Default: all of them.
+Any of D3D12, DLSS, DLSSRR, Streamline, MFG, FSR, XeSS, SDL3, FrameWarp. Default: all of them
+but FrameWarp.
 DLSS5 (experimental, opt-in, never part of the default) gets everything DLSS 5 needs into
 dlss5\ beside the exe: NVIDIA's DLSS 310.9.16, ReShade with add-on support and RenoDX's DLSS 5
 add-on (in dlss5\reshade\), and the neural-rendering model for this PC's card. The normal
@@ -24,6 +25,10 @@ dlss\ and streamline\ folders are not touched.
 .PARAMETER Dlss5Dir
 Where the DLSS 5 files go, when the layer keeps them somewhere other than dlss5\ beside its exe
 (the DLSS 5 / ReShade folder on Vice Deck's layer form). ReShade goes in its reshade\ folder.
+
+.PARAMETER Into
+Put every component asked for straight into this folder instead of its usual folder beside the
+exe (a folder chosen on the layer's Files tab in Vice Deck).
 
 .PARAMETER Gpu
 Which DLSS 5 model to get: Auto (default: from this PC's NVIDIA card), RTX50 (NVIDIA's signed
@@ -50,6 +55,7 @@ param(
     [string]$Gpu = 'Auto',
     [string]$From,
     [string]$Dlss5Dir,
+    [string]$Into,
     [switch]$List
 )
 
@@ -181,7 +187,8 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 foreach ($c in $wanted) {
     $sub = if ($c.folder) { $c.folder -replace '^dlss5\\?', '' } else { '' }
-    $folder = if ($Dlss5Dir -and $c.folder -match '^dlss5(\\|$)') { if ($sub) { Join-Path $Dlss5Dir $sub } else { $Dlss5Dir } }
+    $folder = if ($Into) { $Into }
+              elseif ($Dlss5Dir -and $c.folder -match '^dlss5(\\|$)') { if ($sub) { Join-Path $Dlss5Dir $sub } else { $Dlss5Dir } }
               elseif ($c.folder) { Join-Path $Destination $c.folder } else { $Destination }
     $todo = @($c.files | Where-Object { Get-Problem (Join-Path $folder $_.name) $_.sha256 $c.signer $_.size })
     if ($todo.Count -eq 0) {

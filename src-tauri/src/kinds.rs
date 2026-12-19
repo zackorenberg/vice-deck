@@ -20,6 +20,22 @@ pub struct Preload {
     /// `command`: run these arguments instead of `play` (`{gameExe}` etc. filled in); the layer
     /// exits by itself when the preparation is done (Darner's `preload`, mandy's `first-start`).
     pub args: Vec<String>,
+    /// Named variants of the preload: arguments added to its command (Darner's `--all`), used as
+    /// the tool `preload:<name>`.
+    pub variants: BTreeMap<String, Vec<String>>,
+}
+
+/// One choice of the Preload button: steps run one after the other (`translate:balanced`,
+/// `preload`, `preload:all`...).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PreloadMode {
+    pub id: String,
+    pub label: String,
+    pub about: String,
+    pub steps: Vec<String>,
+    /// What the button does when the layer has no choice of its own.
+    pub recommended: bool,
 }
 
 /// A string or a list of strings (`doneLine` was one string up to layer_kinds.json v5).
@@ -185,6 +201,11 @@ pub struct Kind {
     pub translate_capabilities: Option<TranslateCapabilities>,
     pub console_profiles: Vec<ConsoleProfile>,
     pub quality_presets: Vec<QualityPreset>,
+    /// The Preload button's choices for this kind (empty: the plain preload).
+    pub preload_modes: Vec<PreloadMode>,
+    /// The cache keeps the title's pipeline lists in `pipelines\` (larp family): they go into
+    /// the pipeline library and can be copied into another layer's cache.
+    pub pipeline_library: bool,
 }
 
 /// A layer version, `0.8.0` → (0, 8, 0).

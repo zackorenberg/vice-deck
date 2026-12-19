@@ -28,6 +28,8 @@ pub enum Mode {
     Preload,
     Translate,
     Config,
+    /// A short start in the layer's own data folder, to have it write its settings.ini.
+    Reference,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -156,9 +158,29 @@ pub fn build_env(
             set(v, d.display().to_string());
         }
     }
+    // Folders chosen on the layer's Files tab for runtimes the layer is told about by a
+    // variable (FSR, XeSS, Frame Warp).
+    for (id, name) in [("FSR", "FSR_PATH"), ("XeSS", "XESS_PATH"), ("FrameWarp", "LATEWARP_PATH")] {
+        let Some(v) = kind.var(name) else { continue };
+        if inst.file_copy.get(id).is_some_and(|c| !c.trim().is_empty()) {
+            continue;
+        }
+        if let Some(d) = inst.file_dirs.get(id).filter(|d| !d.trim().is_empty()) {
+            set(v, root.resolve(d).display().to_string());
+        }
+    }
+    // The lines for every layer, then the layer's own (which win).
+    for (k, v) in cfg.global_env_for(inst, kind.prefix()) {
+        set(k, v);
+    }
     for line in &inst.extra_env {
         if let Some((k, v)) = line.split_once('=') {
             set(k.trim().to_string(), v.trim().to_string());
+        }
+    }
+    for (k, v) in &inst.found_env {
+        if !v.trim().is_empty() && !inst.extra_env.iter().any(|l| l.split_once('=').is_some_and(|(x, _)| x.trim().eq_ignore_ascii_case(k))) {
+            set(k.clone(), v.trim().to_string());
         }
     }
     env
@@ -412,6 +434,42 @@ fn dlss5_for_run(
     Ok(plan.env)
 }
 
+/// A layer's own extra arguments: `layer` before the `--` that starts the game's, `game` after
+/// it. Blank entries are left out.
+pub fn with_layer_args(mut args: Vec<String>, layer: &[String], game: &[String]) -> Vec<String> {
+    let layer: Vec<String> = layer.iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
+    if !layer.is_empty() {
+        let at = args.iter().position(|a| a == "--").unwrap_or(args.len());
+        args.splice(at..at, layer);
+    }
+    let game: Vec<String> = game.iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
+    with_game_args(args, &game)
+}
+
+/// Splits a command line the way the layer gets it: spaces separate, double quotes group.
+pub fn split_args(line: &str) -> Vec<String> {
+    let (mut out, mut cur, mut quoted, mut any) = (vec![], String::new(), false, false);
+    for ch in line.chars() {
+        match ch {
+            '"' => {
+                quoted = !quoted;
+                any = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if any || !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+                any = false;
+            }
+            c => cur.push(c),
+        }
+    }
+    if any || !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
 /// Add game arguments after the `--` that separates them from the layer's.
 pub fn with_game_args(mut args: Vec<String>, game: &[String]) -> Vec<String> {
     if game.is_empty() {
@@ -491,6 +549,15 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
     if let Some(r) = under_larp_root(&pp.data()) {
         bail!(tr!("run.the_player_s_data_folder_is", a0 = r.display()));
     }
+    let reference = l.mode == Mode::Reference;
+    // The run's data folder: the player's, or for the settings-list start the layer's own.
+    let run_data = if reference {
+        let d = root.layer_data(&l.install);
+        fs::create_dir_all(&d)?;
+        d
+    } else {
+        pp.data()
+    };
     if l.mode == Mode::Play || l.mode == Mode::Preload {
         crate::settings::write_before_launch(
             &root,
@@ -502,10 +569,19 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         if l.kind.bindings_env.is_some() {
             ensure_bindings(&players_root, &pp)?;
         }
+        let (profile, _) = crate::model::effective(&root, &cfg, &l.player);
+        match crate::layerdata::write_before_launch(&root, &l.install, profile.as_ref(), &pp.data()) {
+            Ok(w) if !w.is_empty() => crate::log(&root, &format!("other settings files written: {}", w.join(", "))),
+            Ok(_) => {}
+            Err(x) => crate::log(&root, &format!("other settings files: {x:#}")),
+        }
+        for n in crate::setup::copy_for_run(&l.install, &root) {
+            crate::log(&root, &format!("files: {n}"));
+        }
     }
 
     let exe = root.resolve(&l.install.exe);
-    let mut env = build_env(&cfg, &root, &l.install, &l.kind, &pp.data());
+    let mut env = build_env(&cfg, &root, &l.install, &l.kind, &run_data);
     let mut args = l.args.clone();
     if l.mode == Mode::Play || l.mode == Mode::Preload {
         if l.player.mods == "player" {
@@ -572,6 +648,12 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         }
         args = with_game_args(args, &game_args);
     }
+    // The layer's own extra arguments, for the runs that start the game.
+    let starts_game = matches!(l.mode, Mode::Play | Mode::Reference)
+        || (l.mode == Mode::Preload && l.kind.preload.as_ref().is_none_or(|p| p.mode != "command"));
+    if starts_game {
+        args = with_layer_args(args, &l.install.args, &l.install.game_args);
+    }
     for (k, v) in &l.extra_env {
         env.retain(|(ek, _)| !ek.eq_ignore_ascii_case(k));
         env.push((k.clone(), v.clone()));
@@ -587,6 +669,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         Mode::Preload => "preload",
         Mode::Translate => "translate",
         Mode::Config => "config",
+        Mode::Reference => "settings-list",
     };
     let log_path = log_dir.join(format!("{tag}-{}.log", now_stamp()));
     prune_logs(&log_dir, tag, 20);
@@ -624,7 +707,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs().saturating_sub(5))
         .unwrap_or(0);
-    let data_dir = pp.data();
+    let data_dir = run_data.clone();
     let want_fps = cfg.show_fps && matches!(l.mode, Mode::Play | Mode::Preload);
     // NVIDIA's shader cache before the start, to note which of its files this layer makes.
     let dx_before = crate::dxcache::dir()
@@ -763,6 +846,10 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         let started = Instant::now();
         let watch_stop =
             l_mode == Mode::Preload && kind.preload.as_ref().is_some_and(|p| p.mode == "watch-log");
+        // The settings-list start: closed once the layer's settings.ini stopped changing for
+        // three seconds, or after three minutes.
+        let ref_file = (l_mode == Mode::Reference).then(|| data_dir.join(crate::store::TITLE_ID).join("settings.ini"));
+        let mut ref_seen: Option<(u64, Instant)> = None;
         let settle = kind.preload.as_ref().map(|p| p.settle_seconds).unwrap_or(0);
         // Only a game's live log can be turned off; a warm-up's progress always shows.
         let can_pause = l_mode == Mode::Play;
@@ -781,7 +868,9 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             let on = !can_pause || state.live_log.load(std::sync::atomic::Ordering::Relaxed);
             // Wake often only while there is something to time: making pipelines, or a pending
             // close after the completion line. Otherwise wait for the next line.
-            let busy = (on && live.busy()) || (watch_stop && live.done_at.is_some() && !stop_sent);
+            let busy = (on && live.busy())
+                || (watch_stop && live.done_at.is_some() && !stop_sent)
+                || (ref_file.is_some() && !stop_sent);
             let wait = if busy {
                 Duration::from_secs(1)
             } else {
@@ -810,6 +899,31 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             }
             if on {
                 live.tick(&app);
+            }
+            if let (Some(f), false) = (&ref_file, stop_sent) {
+                let len = fs::metadata(f).map(|m| m.len()).ok();
+                let ready = match (len, ref_seen) {
+                    (Some(n), Some((m, t))) if n == m && n > 0 => t.elapsed() >= Duration::from_secs(3),
+                    (Some(n), _) => {
+                        ref_seen = Some((n, Instant::now()));
+                        false
+                    }
+                    (None, _) => false,
+                };
+                if ready || started.elapsed() >= Duration::from_secs(180) {
+                    stop_sent = true;
+                    let _ = app.emit(
+                        "run-line",
+                        if ready { tr!("run.settings_list_written_closing") } else { tr!("run.settings_list_not_written_closing") },
+                    );
+                    close_gracefully(pid);
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_secs(10));
+                        if is_alive(pid) {
+                            terminate(pid);
+                        }
+                    });
+                }
             }
             if watch_stop && !stop_sent && live.queue_drained_without_line() {
                 let _ = app.emit("run-line", tr!("run.completed_without_a_completion_line"));
@@ -945,12 +1059,43 @@ fn finish(
             None
         },
         notes: scan.shaders.notes(),
-        perf: if mode == Mode::Play {
-            scan.frames.summary(gpu)
-        } else {
-            None
-        },
+        perf: None,
     };
+    if mode == Mode::Reference {
+        let f = crate::layerdata::reference_ini(&state.root, inst);
+        ended.summary = match f
+            .is_file()
+            .then(|| crate::settings::set_source(&state.root, inst, &f))
+        {
+            Some(Ok(s)) => tr!("run.settings_list_made", keys = s.keys.len()),
+            Some(Err(e)) => tr!("run.settings_list_unreadable", e = format!("{e:#}")),
+            None => tr!("run.settings_list_missing").to_string(),
+        };
+        return ended;
+    }
+    if matches!(mode, Mode::Play | Mode::Preload)
+        && state.kinds.lock().unwrap().kinds.get(&inst.kind).is_some_and(|k| k.pipeline_library)
+    {
+        match crate::pipelines::collect(&state.root, inst) {
+            Ok(n) if n > 0 => crate::log(&state.root, &format!("pipeline library: {} added {n}", inst.name)),
+            Ok(_) => {}
+            Err(e) => crate::log(&state.root, &format!("pipeline library FAILED: {e:#}")),
+        }
+    }
+    if mode == Mode::Play {
+        let mut frames = scan.frames.clone();
+        if !frames.has_reports() {
+            if let Some(own) = own_log(&state.root, inst, started_unix) {
+                for line in own.lines() {
+                    frames.ingest(line);
+                }
+            }
+        }
+        if let Some(d) = frames.details(gpu) {
+            ended.perf = d.perf.clone();
+            let _ = crate::util::write_json(&log.with_extension("perf.json"), &d, false);
+        }
+    }
     if mode != Mode::Play {
         ended.summary = tr!(
             "run.ended_code_after_min",
@@ -1032,6 +1177,17 @@ fn finish(
         let _ = writeln!(f, "{line}");
     }
     ended
+}
+
+/// The layer's own log file (its setting), when it was written during this run.
+fn own_log(root: &Root, inst: &Install, started_unix: u64) -> Option<String> {
+    if inst.own_log.trim().is_empty() {
+        return None;
+    }
+    let p = root.resolve(&inst.own_log);
+    let m = fs::metadata(&p).ok()?.modified().ok()?;
+    let at = m.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    (at >= started_unix).then(|| crate::util::read_text(&p).ok()).flatten()
 }
 
 /// VODKA reads bindings from the player's data folder: give a new player someone's existing file.
@@ -1386,6 +1542,20 @@ pub fn read_log(log: &Path, want_fps: bool) -> (String, Scan) {
         }
     }
     (tail.into_iter().collect::<Vec<_>>().join("\n"), scan)
+}
+
+#[cfg(test)]
+mod layer_args_tests {
+    use super::*;
+
+    #[test]
+    fn a_layers_own_arguments_go_before_the_games() {
+        let a = vec!["run".to_string(), "--".into(), "-x".into()];
+        let out = with_layer_args(a, &split_args("--stream-budget 4096 \"--note=a b\""), &["-windowed".into()]);
+        assert_eq!(out, vec!["run", "--stream-budget", "4096", "--note=a b", "--", "-x", "-windowed"]);
+        let out = with_layer_args(vec!["run".into()], &[" ".into()], &[]);
+        assert_eq!(out, vec!["run"]);
+    }
 }
 
 #[cfg(test)]

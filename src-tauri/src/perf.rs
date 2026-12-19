@@ -2,7 +2,7 @@
 //! layer's "times between presents" reports, and whether the game waited on the GPU or on
 //! everything before it (the CPU), from how busy the GPU's 3D engine was for the layer's process.
 use regex::Regex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -44,7 +44,7 @@ impl Window {
 }
 
 /// What a run's frames were held back by, most of the time.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Bound {
     /// The GPU was busy (90 % or more) most of the time.
@@ -59,7 +59,7 @@ pub enum Bound {
     Unknown,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Perf {
     pub avg_fps: f64,
@@ -83,6 +83,52 @@ pub struct Frames {
     windows: Vec<Window>,
     /// The frame interval the game asked for (its frame limit), ms, from the given time on.
     caps: Vec<(f64, f64)>,
+    /// The layer's frame-rate lines (one every few seconds), for the run's details.
+    samples: Vec<Sample>,
+}
+
+/// About 14 hours of five-second reports.
+const MAX_SAMPLES: usize = 10_000;
+
+/// One frame-rate line: `31.4 fps, 31.9 ms/frame (0.4 ms preparing ...), 1 draws/frame; ...
+/// (73648 being made)` (larp and the layers built on it), or a window title's
+/// `31 fps 32 ms/frame 1200 draws/frame` (Darner).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sample {
+    /// Seconds since 1970 (0 when the line has no time stamp).
+    pub t: f64,
+    pub fps: f64,
+    pub ms: f64,
+    pub draws: Option<f64>,
+    /// CPU time spent preparing each frame, ms.
+    pub preparing: Option<f64>,
+    /// Shader pipelines still being made in the background.
+    pub being_made: Option<f64>,
+}
+
+fn sample(line: &str) -> Option<Sample> {
+    static F: OnceLock<Regex> = OnceLock::new();
+    static D: OnceLock<Regex> = OnceLock::new();
+    static P: OnceLock<Regex> = OnceLock::new();
+    static B: OnceLock<Regex> = OnceLock::new();
+    if !line.contains("ms/frame") {
+        return None;
+    }
+    let f = F.get_or_init(|| Regex::new(r"([\d.]+) fps,? ([\d.]+) ms/frame").unwrap());
+    let c = f.captures(line)?;
+    let num = |r: &Regex| {
+        r.captures(line)
+            .and_then(|c| c[1].parse::<f64>().ok())
+    };
+    Some(Sample {
+        t: stamp(line).unwrap_or(0.0),
+        fps: c[1].parse().ok()?,
+        ms: c[2].parse().ok()?,
+        draws: num(D.get_or_init(|| Regex::new(r"([\d.]+) draws/frame").unwrap())),
+        preparing: num(P.get_or_init(|| Regex::new(r"\(([\d.]+) ms preparing").unwrap())),
+        being_made: num(B.get_or_init(|| Regex::new(r"\((\d+) being made\)").unwrap())),
+    })
 }
 
 fn stamp(line: &str) -> Option<f64> {
@@ -113,11 +159,24 @@ impl Frames {
         static CAP: OnceLock<Regex> = OnceLock::new();
         if line.contains("times between presents") {
             let w = W.get_or_init(|| {
-                Regex::new(r"over (\d+) frames: shortest ([\d.]+) ms, median ([\d.]+), 95th percentile ([\d.]+), 99th ([\d.]+), longest ([\d.]+);.*total interval (\d+) us").unwrap()
+                Regex::new(r"over (\d+) frames: shortest ([\d.]+) ms, median ([\d.]+), 95th percentile ([\d.]+), 99th ([\d.]+), longest ([\d.]+);(?:.*total interval (\d+) us)?").unwrap()
             });
             let Some(c) = w.captures(line) else { return };
-            let f = |i: usize| c[i].parse::<f64>().unwrap_or(0.0);
-            let (frames, us) = (f(1), f(7));
+            let f = |i: usize| c.get(i).and_then(|m| m.as_str().parse::<f64>().ok()).unwrap_or(0.0);
+            let end = stamp(line).unwrap_or(0.0);
+            let frames = f(1);
+            // larp-more-better leaves out the total interval: the time since the last report
+            // stands in for it (or, for the first, the frames at the median frame time).
+            let us = if f(7) > 0.0 {
+                f(7)
+            } else {
+                let since = self
+                    .windows
+                    .last()
+                    .map(|w| end - w.end)
+                    .filter(|d| *d > 0.0 && *d < 30.0 && end > 0.0);
+                since.unwrap_or(frames * f(3) / 1000.0) * 1e6
+            };
             if frames < 2.0 || us <= 0.0 {
                 return;
             }
@@ -135,11 +194,15 @@ impl Frames {
                 }
             }
             self.windows.push(Window {
-                end: stamp(line).unwrap_or(0.0),
+                end,
                 frames,
                 secs: us / 1e6,
                 q,
             });
+        } else if let Some(x) = sample(line) {
+            if self.samples.len() < MAX_SAMPLES {
+                self.samples.push(x);
+            }
         } else if line.contains("frame interval: asked by the title") {
             let r = CAP.get_or_init(|| Regex::new(r"interval=([\d.]+)ms").unwrap());
             if let Some(c) = r.captures(line) {
@@ -251,6 +314,111 @@ impl Frames {
             gpu_share: gs,
             cpu_share: cs,
             capped_share: ks,
+        })
+    }
+}
+
+/// Frame rate in one range of draws per frame.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Band {
+    pub draws_from: f64,
+    pub draws_to: f64,
+    pub avg_fps: f64,
+    /// How many reports fell in this range.
+    pub count: usize,
+}
+
+/// The run's details, for the Details dialog and the Sessions list.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Details {
+    pub perf: Option<Perf>,
+    /// The frame-rate reports, at most 600 (evenly thinned).
+    pub samples: Vec<Sample>,
+    /// Frame rate by draws per frame, from fewest draws to most (empty when the layer doesn't
+    /// report draws, or they hardly change).
+    pub bands: Vec<Band>,
+    /// FPS lost for every 1000 more draws per frame (a straight-line fit), when draws vary.
+    pub fps_per_1000_draws: Option<f64>,
+    /// How closely FPS follows draws per frame: -1 (more draws, always slower) to 1.
+    pub correlation: Option<f64>,
+    /// The five slowest reports.
+    pub worst: Vec<Sample>,
+    pub avg_preparing_ms: Option<f64>,
+    /// Most shader pipelines still being made at one time.
+    pub most_being_made: Option<f64>,
+}
+
+fn mean(v: &[f64]) -> Option<f64> {
+    (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64)
+}
+
+impl Frames {
+    /// Any frame-time or frame-rate report seen.
+    pub fn has_reports(&self) -> bool {
+        !self.windows.is_empty() || !self.samples.is_empty()
+    }
+
+    pub fn details(&self, gpu: &[(f64, f64)]) -> Option<Details> {
+        let perf = self.summary(gpu);
+        // Reports while a level loads (under 1 fps) say nothing about play.
+        let s: Vec<&Sample> = self.samples.iter().filter(|x| x.fps >= 1.0).collect();
+        if s.is_empty() && perf.is_none() {
+            return None;
+        }
+        let step = s.len().div_ceil(600).max(1);
+        let samples: Vec<Sample> = s.iter().step_by(step).map(|x| (*x).clone()).collect();
+        let pairs: Vec<(f64, f64)> =
+            s.iter().filter_map(|x| x.draws.map(|d| (d, x.fps))).collect();
+        let (mut bands, mut slope, mut corr) = (vec![], None, None);
+        if pairs.len() >= 10 {
+            let mut d: Vec<f64> = pairs.iter().map(|p| p.0).collect();
+            d.sort_by(f64::total_cmp);
+            let (lo, hi) = (d[0], d[d.len() - 1]);
+            if hi - lo >= 10.0 && hi > lo * 1.1 {
+                let edges: Vec<f64> = (0..=5).map(|i| d[((d.len() - 1) * i) / 5]).collect();
+                for i in 0..5 {
+                    let (a, b) = (edges[i], edges[i + 1]);
+                    let inside: Vec<f64> = pairs
+                        .iter()
+                        .filter(|p| p.0 >= a && (p.0 < b || (i == 4 && p.0 <= b)))
+                        .map(|p| p.1)
+                        .collect();
+                    if let Some(m) = mean(&inside) {
+                        bands.push(Band { draws_from: a, draws_to: b, avg_fps: m, count: inside.len() });
+                    }
+                }
+                let n = pairs.len() as f64;
+                let mx = pairs.iter().map(|p| p.0).sum::<f64>() / n;
+                let my = pairs.iter().map(|p| p.1).sum::<f64>() / n;
+                let (mut sxy, mut sxx, mut syy) = (0.0, 0.0, 0.0);
+                for (x, y) in &pairs {
+                    sxy += (x - mx) * (y - my);
+                    sxx += (x - mx).powi(2);
+                    syy += (y - my).powi(2);
+                }
+                if sxx > 0.0 {
+                    slope = Some(-(sxy / sxx) * 1000.0);
+                    if syy > 0.0 {
+                        corr = Some(sxy / (sxx.sqrt() * syy.sqrt()));
+                    }
+                }
+            }
+        }
+        let mut worst: Vec<Sample> = s.iter().map(|x| (*x).clone()).collect();
+        worst.sort_by(|a, b| a.fps.total_cmp(&b.fps));
+        worst.truncate(5);
+        let prep: Vec<f64> = s.iter().filter_map(|x| x.preparing).collect();
+        Some(Details {
+            perf,
+            samples,
+            bands,
+            fps_per_1000_draws: slope,
+            correlation: corr,
+            worst,
+            avg_preparing_ms: mean(&prep),
+            most_being_made: s.iter().filter_map(|x| x.being_made).reduce(f64::max),
         })
     }
 }
@@ -506,6 +674,37 @@ mod tests {
         ];
         assert_eq!(busiest_engine(&items), Some(95.0));
         assert_eq!(busiest_engine(&[]), None);
+    }
+
+    #[test]
+    fn larp_more_better_reports_without_a_total_interval_count() {
+        let mut f = Frames::default();
+        for (i, at) in ["2026-12-17T16:45:57.270254Z", "2026-12-17T16:46:02.304031Z", "2026-12-17T16:46:07.304031Z"].iter().enumerate() {
+            f.ingest(&format!("{at}  INFO larp_gpu::host: times between presents over 15{i} frames: shortest 31.1 ms, median 33.3, 95th percentile 34.0, 99th 34.3, longest 35.5; change from one to the next: median 0.4 ms, 95th percentile 1.3, largest 4.4"));
+        }
+        let p = f.summary(&[]).expect("a summary");
+        assert!((p.avg_fps - 30.0).abs() < 1.5, "{}", p.avg_fps);
+        assert_eq!(p.frames, 453);
+    }
+
+    #[test]
+    fn frame_rate_lines_give_draws_and_statistics() {
+        let mut f = Frames::default();
+        for i in 0..20 {
+            let draws = 1000 + i * 200;
+            let fps = 60.0 - i as f64;
+            f.ingest(&format!("2026-12-17T16:45:{:02}.2Z  INFO larp_gpu::host: {fps:.1} fps, {:.1} ms/frame (0.4 ms preparing: copies 0.0 ms 0.0 MB), {draws} draws/frame; dropped per frame: 0 without a host pipeline (73648 being made)", i, 1000.0 / fps));
+        }
+        let d = f.details(&[]).expect("details");
+        assert_eq!(d.samples.len(), 20);
+        assert_eq!(d.samples[0].draws, Some(1000.0));
+        assert_eq!(d.samples[0].being_made, Some(73648.0));
+        assert_eq!(d.bands.len(), 5);
+        assert!(d.bands[0].avg_fps > d.bands[4].avg_fps);
+        assert!((d.fps_per_1000_draws.unwrap() - 5.0).abs() < 0.01);
+        assert!(d.correlation.unwrap() < -0.99);
+        assert_eq!(d.worst[0].fps, 41.0);
+        assert!((d.avg_preparing_ms.unwrap() - 0.4).abs() < 1e-9);
     }
 
     #[test]

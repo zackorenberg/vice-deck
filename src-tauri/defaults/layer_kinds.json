@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "kinds": {
     "vodka": {
       "label": "VODKA",
@@ -18,6 +18,50 @@
         ],
         "settleSeconds": 60
       },
+      "preloadModes": [
+        {
+          "id": "setup",
+          "label": "Full setup",
+          "about": "Translates every shader (Balanced), then opens the game to build every pipeline it knows and closes it. The best start for a new layer; can take hours, and stopped it carries on next time.",
+          "steps": [
+            "translate:balanced",
+            "preload"
+          ],
+          "recommended": true
+        },
+        {
+          "id": "warm",
+          "label": "Warm pipelines",
+          "about": "Opens the game, builds the pipelines it knows (from earlier runs and the pipeline library) and closes it when done.",
+          "steps": [
+            "preload"
+          ]
+        },
+        {
+          "id": "full",
+          "label": "Prepare shaders: Full",
+          "about": "Translates every shader and makes a pipeline for each. Every VODKA version has it; the slowest.",
+          "steps": [
+            "translate:full"
+          ]
+        },
+        {
+          "id": "balanced",
+          "label": "Prepare shaders: Balanced",
+          "about": "Translates every shader and makes the pipelines earlier runs drew. Needs a VODKA that knows it.",
+          "steps": [
+            "translate:balanced"
+          ]
+        },
+        {
+          "id": "fast",
+          "label": "Prepare shaders: Fast",
+          "about": "Translates shaders only; pipelines are made while playing. The quickest.",
+          "steps": [
+            "translate:fast"
+          ]
+        }
+      ],
       "translate": [
         "prepare-shaders",
         "{gameDir}",
@@ -952,7 +996,8 @@
             "frame_generator": "fsr"
           }
         }
-      ]
+      ],
+      "pipelineLibrary": true
     },
     "larp": {
       "label": "larp",
@@ -971,6 +1016,17 @@
         },
         "doneLine": "pipelines: preload done"
       },
+      "preloadModes": [
+        {
+          "id": "preload",
+          "label": "Preload",
+          "about": "larp's own preload: builds the pipelines it knows and exits by itself.",
+          "steps": [
+            "preload"
+          ],
+          "recommended": true
+        }
+      ],
       "nvProfile": [
         "nv-profile",
         "--mb",
@@ -1224,7 +1280,8 @@
       ],
       "noEnv": [
         "XESS_PATH"
-      ]
+      ],
+      "pipelineLibrary": true
     },
     "minixs": {
       "label": "MiniXS",
@@ -1243,6 +1300,17 @@
         },
         "doneLine": "pipelines: preload done"
       },
+      "preloadModes": [
+        {
+          "id": "preload",
+          "label": "Preload",
+          "about": "MiniXS's own preload: builds the pipelines it knows and exits by itself.",
+          "steps": [
+            "preload"
+          ],
+          "recommended": true
+        }
+      ],
       "nvProfile": [
         "nv-profile",
         "--mb",
@@ -1461,7 +1529,8 @@
             }
           ]
         }
-      ]
+      ],
+      "pipelineLibrary": true
     },
     "darner": {
       "label": "Darner",
@@ -1482,8 +1551,32 @@
           "preload",
           "{gameExe}"
         ],
-        "doneLine": "preload done in "
+        "doneLine": "preload done in ",
+        "variants": {
+          "all": [
+            "--all"
+          ]
+        }
       },
+      "preloadModes": [
+        {
+          "id": "used",
+          "label": "Preload the pipelines runs used",
+          "about": "Darner's preload: translates shaders, then makes the pipelines earlier runs drew with (every known one before the first run). Exits by itself.",
+          "steps": [
+            "preload"
+          ],
+          "recommended": true
+        },
+        {
+          "id": "all",
+          "label": "Preload every pipeline",
+          "about": "The same, for every known pipeline, even when runs have written a list of the ones they used. Longer.",
+          "steps": [
+            "preload:all"
+          ]
+        }
+      ],
       "nvProfile": [
         "nv-profile",
         "--mb",
@@ -1697,6 +1790,17 @@
           "{gameExe}"
         ]
       },
+      "preloadModes": [
+        {
+          "id": "first",
+          "label": "First start",
+          "about": "mandy's required first step: prepares the shaders the game needs. Exits by itself.",
+          "steps": [
+            "preload"
+          ],
+          "recommended": true
+        }
+      ],
       "nvProfile": [
         "nv-profile",
         "--mb",
@@ -1886,6 +1990,17 @@
         },
         "doneLine": "pipelines: preload done"
       },
+      "preloadModes": [
+        {
+          "id": "preload",
+          "label": "Preload",
+          "about": "larp-more-better's own preload: builds the pipelines it knows and exits by itself.",
+          "steps": [
+            "preload"
+          ],
+          "recommended": true
+        }
+      ],
       "nvProfile": [
         "nv-profile",
         "--mb",
@@ -2268,7 +2383,8 @@
           "settingsFile": "bin\\presets\\launcher\\PS5 Pro.ini",
           "about": "The packaged launcher's PS5 Pro profile (ps5-pro.cmd): Series X at the monitor's own size, DLSS Ray Reconstruction, frame generation 2x and the PS5 Pro detail settings. For 12 to 16 GB cards and up."
         }
-      ]
+      ],
+      "pipelineLibrary": true
     }
   }
 }

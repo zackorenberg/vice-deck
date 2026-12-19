@@ -204,6 +204,8 @@ pub struct Profile {
     pub reshade: String,
     /// Where it came from, shown in the list (a preset's name, an imported file).
     pub about: String,
+    /// The layer's other ini files (path inside the data folder) → key → this profile's value.
+    pub ini_values: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 pub fn profiles_dir(root: &Root) -> PathBuf {

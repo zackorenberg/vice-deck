@@ -209,6 +209,36 @@ pub struct Install {
     pub extra_env: Vec<String>,
     /// Launch option key → choice value; missing or empty = the layer's default.
     pub options: std::collections::BTreeMap<String, String>,
+    /// The layer's own data folder (its untouched settings.ini and other files it writes on a
+    /// first start; never saves); empty = `layers\<id>\data` in the launcher's folder.
+    pub data_dir: String,
+    /// Runtime component id (runtimes.json) → the folder its files are in; empty = automatic.
+    pub file_dirs: std::collections::BTreeMap<String, String>,
+    /// Runtime component id → a folder beside the exe its files are copied into before each
+    /// Play or Preload (for a layer that only looks there); empty = the layer is told where.
+    pub file_copy: std::collections::BTreeMap<String, String>,
+    /// Extra arguments for the layer (before `--`) and for the game (after `--`).
+    pub args: Vec<String>,
+    pub game_args: Vec<String>,
+    /// The preload the Preload button runs (a `preloadModes` id); empty = the kind's first.
+    pub preload_mode: String,
+    /// Other ini files the layer writes (path inside the data folder) → key → this layer's value.
+    pub ini_values: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
+    /// Names of the every-layer lines this layer doesn't take.
+    pub global_off: Vec<String>,
+    /// A log file the layer writes itself, read for frame rates when the session log has none.
+    pub own_log: String,
+    /// Values for variables found in the layer (docs, help, exe): name → value.
+    pub found_env: std::collections::BTreeMap<String, String>,
+}
+
+/// One line of the settings passed to every layer.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GlobalVar {
+    /// `NAME=value`.
+    pub line: String,
+    pub on: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -241,6 +271,8 @@ pub struct Config {
     pub checks_before_play: std::collections::BTreeMap<String, bool>,
     /// "Find installs next to the launcher" also looks one folder further up.
     pub find_installs_wider: bool,
+    /// `NAME=value` lines passed to every layer (a layer can opt out of each).
+    pub global_env: Vec<GlobalVar>,
 }
 
 impl Default for Config {
@@ -265,6 +297,7 @@ impl Default for Config {
             minimize_while_playing: false,
             checks_before_play: Default::default(),
             find_installs_wider: false,
+            global_env: vec![],
         }
     }
 }
@@ -314,6 +347,38 @@ impl Config {
 
     pub fn install(&self, id: &str) -> Option<&Install> {
         self.installs.iter().find(|i| i.id == id)
+    }
+
+    /// The every-layer lines this layer takes, as (name, value), with a `LARP_` name moved to
+    /// the layer's own prefix (`LARP_RT` → `DARNER_RT`).
+    pub fn global_env_for(&self, inst: &Install, prefix: &str) -> Vec<(String, String)> {
+        self.global_env
+            .iter()
+            .filter(|g| g.on)
+            .filter_map(|g| {
+                let (k, v) = g.line.split_once('=')?;
+                let k = k.trim();
+                if k.is_empty() || inst.global_off.iter().any(|o| o.eq_ignore_ascii_case(k)) {
+                    return None;
+                }
+                let name = match k.strip_prefix("LARP_") {
+                    Some(rest) if !prefix.eq_ignore_ascii_case("LARP") => format!("{prefix}_{rest}"),
+                    _ => k.to_string(),
+                };
+                Some((name, v.trim().to_string()))
+            })
+            .collect()
+    }
+}
+
+impl Root {
+    /// A layer's own data folder: its setting, else `layers\<id>\data` here.
+    pub fn layer_data(&self, inst: &Install) -> PathBuf {
+        if inst.data_dir.trim().is_empty() {
+            self.root.join("layers").join(&inst.id).join("data")
+        } else {
+            self.resolve(&inst.data_dir)
+        }
     }
 }
 

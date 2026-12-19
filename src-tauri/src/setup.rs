@@ -527,6 +527,7 @@ pub fn script_for(id: &str) -> &'static str {
         "FSR" => "Get-FSR.cmd",
         "XeSS" => "Get-XeSS.cmd",
         "SDL3" => "Get-SDL3.cmd",
+        "FrameWarp" => "Get-FrameWarp.cmd",
         "DLSS5Runtime"
         | "DLSS5ModelRTX50"
         | "DLSS5ModelRTX20to40"
@@ -549,6 +550,12 @@ pub struct FileResult {
     pub missing: Vec<String>,
     pub different: Vec<String>,
     pub script: String,
+    /// A folder was chosen for it on the layer's Files tab.
+    pub chosen: bool,
+    /// The folder beside the exe its files are copied into before each run ("" = none).
+    pub copy_to: String,
+    /// Files in that folder that differ from the source and were not replaced.
+    pub copy_blocked: Vec<String>,
 }
 
 fn install_field<'a>(inst: &'a Install, field: &str) -> &'a str {
@@ -560,30 +567,242 @@ fn install_field<'a>(inst: &'a Install, field: &str) -> &'a str {
     }
 }
 
+/// A component is for this layer kind: listed by kind, or a larp-family kind of its own
+/// (larp-more-better, MiniXS) where `larp` is listed.
+pub fn for_kind(c: &Component, kind: &str) -> bool {
+    c.kinds.is_empty()
+        || c.kinds.iter().any(|k| k == kind)
+        || (matches!(kind, "larp-more-better" | "minixs") && c.kinds.iter().any(|k| k == "larp"))
+}
+
+/// The folder a component's files are in for this layer: a folder chosen on the Files tab,
+/// else the layer's own field (DLSS, Streamline, SDL), else its usual folder beside the exe
+/// (the DLSS 5 ones in the layer's DLSS 5 folder).
+pub fn component_dir(inst: &Install, root: &Root, c: &Component) -> (PathBuf, bool) {
+    if let Some(d) = inst.file_dirs.get(&c.id).filter(|d| !d.trim().is_empty()) {
+        return (root.resolve(d), true);
+    }
+    let exe = root.resolve(&inst.exe);
+    let exe_dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let set = c
+        .install_field
+        .as_deref()
+        .map(|f| install_field(inst, f))
+        .unwrap_or("");
+    if !set.trim().is_empty() {
+        return (root.resolve(set), true);
+    }
+    if let Some(rest) = c
+        .folder
+        .strip_prefix("dlss5")
+        .filter(|r| r.is_empty() || r.starts_with('\\'))
+    {
+        let base = crate::dlss5::folder(&exe);
+        let rest = rest.trim_start_matches('\\');
+        return (if rest.is_empty() { base } else { base.join(rest) }, false);
+    }
+    if c.folder.is_empty() {
+        (exe_dir, false)
+    } else {
+        (exe_dir.join(&c.folder), false)
+    }
+}
+
+/// The files a component's copy brings (the ones the layer loads), as (source, target), for a
+/// layer that has it copied beside its exe; files already there and the same are left out.
+/// Returns the copies to make and the names that differ there (never replaced).
+pub fn copies_for(inst: &Install, root: &Root, c: &Component) -> (Vec<(PathBuf, PathBuf)>, Vec<String>) {
+    let Some(sub) = inst.file_copy.get(&c.id).filter(|s| !s.trim().is_empty()) else {
+        return (vec![], vec![]);
+    };
+    let exe = root.resolve(&inst.exe);
+    let exe_dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let target = if sub.trim() == "." { exe_dir } else { exe_dir.join(sub.trim()) };
+    let (src, _) = component_dir(inst, root, c);
+    if src == target {
+        return (vec![], vec![]);
+    }
+    let (mut todo, mut blocked) = (vec![], vec![]);
+    for name in &c.check {
+        let from = src.join(name);
+        if !from.is_file() {
+            continue;
+        }
+        let to = target.join(name);
+        if !to.is_file() {
+            todo.push((from, to));
+        } else if fs::metadata(&to).map(|m| m.len()).ok() != fs::metadata(&from).map(|m| m.len()).ok()
+            || crate::util::sha256_file(&to).ok() != crate::util::sha256_file(&from).ok()
+        {
+            blocked.push(name.clone());
+        }
+    }
+    (todo, blocked)
+}
+
+/// Before a Play or Preload: copies each component the layer wants beside its exe. Returns a
+/// note per file left alone because a different one is there.
+pub fn copy_for_run(inst: &Install, root: &Root) -> Vec<String> {
+    let rt = runtimes();
+    let mut notes = vec![];
+    for c in rt.components.iter().filter(|c| inst.file_copy.contains_key(&c.id)) {
+        let (todo, blocked) = copies_for(inst, root, c);
+        for (from, to) in todo {
+            if let Some(d) = to.parent() {
+                let _ = fs::create_dir_all(d);
+            }
+            match fs::copy(&from, &to) {
+                Ok(_) => crate::log(root, &format!("files: {} copied to {}", from.display(), to.display())),
+                Err(x) => notes.push(format!("{}: {x}", to.display())),
+            }
+        }
+        for b in blocked {
+            notes.push(tr!("setup.copy_blocked", name = b, label = c.label));
+        }
+    }
+    notes
+}
+
+/// Replaces the different files a component's copy left alone: the old ones go to `_to_delete`.
+pub fn replace_copies(inst: &Install, root: &Root, id: &str) -> anyhow::Result<usize> {
+    let rt = runtimes();
+    let Some(c) = rt.components.iter().find(|c| c.id == id) else {
+        anyhow::bail!(tr!("setup.unknown_component", id = id));
+    };
+    let (_, blocked) = copies_for(inst, root, c);
+    let exe = root.resolve(&inst.exe);
+    let exe_dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let sub = inst.file_copy.get(id).cloned().unwrap_or_default();
+    let target = if sub.trim() == "." { exe_dir } else { exe_dir.join(sub.trim()) };
+    let bin = root.root.join("_to_delete").join(format!("files-{}", crate::util::now_stamp()));
+    for name in &blocked {
+        fs::create_dir_all(&bin)?;
+        let p = target.join(name);
+        if fs::rename(&p, bin.join(name)).is_err() {
+            fs::copy(&p, bin.join(name))?;
+            fs::remove_file(&p)?;
+        }
+    }
+    let n = blocked.len();
+    copy_for_run(inst, root);
+    Ok(n)
+}
+
 /// Every runtime component of the install's kind: present, the published file (by SHA-256),
 /// another version, or missing.
+/// A copy of one of a component's files found on this PC.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundFile {
+    pub path: String,
+    pub bytes: u64,
+    /// Its SHA-256 is the one runtimes.json names (the build Vice Deck knows).
+    pub known: bool,
+    /// The layer whose folder it is in, if any.
+    pub layer: String,
+}
+
+fn look_in(dir: &Path, name: &str, depth: u32, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            if depth > 0 {
+                look_in(&p, name, depth - 1, out);
+            }
+        } else if e.file_name().to_string_lossy().eq_ignore_ascii_case(name) {
+            out.push(p);
+        }
+    }
+}
+
+/// Looks for the first file of a component (Frame Warp's `nvngx_latewarp.dll`) in every
+/// layer's folders, NVIDIA's model folder and Downloads.
+pub fn find_component(root: &Root, installs: &[Install], id: &str) -> Vec<FoundFile> {
+    let rt = runtimes();
+    let Some(c) = rt.components.iter().find(|c| c.id == id) else { return vec![] };
+    let Some(file) = c.files.first() else { return vec![] };
+    let mut places: Vec<(PathBuf, u32, String)> = vec![];
+    for i in installs {
+        let exe = root.resolve(&i.exe);
+        let Some(d) = exe.parent() else { continue };
+        places.push((d.to_path_buf(), 2, i.name.clone()));
+        places.push((component_dir(i, root, c).0, 0, i.name.clone()));
+    }
+    if let Ok(pd) = std::env::var("ProgramData") {
+        places.push((PathBuf::from(pd).join("NVIDIA").join("NGX").join("models"), 4, String::new()));
+    }
+    if let Ok(home) = std::env::var("USERPROFILE") {
+        places.push((PathBuf::from(&home).join("Downloads"), 2, String::new()));
+        places.push((PathBuf::from(&home).join("Desktop"), 2, String::new()));
+    }
+    let mut seen: Vec<PathBuf> = vec![];
+    let mut out = vec![];
+    for (dir, depth, layer) in places {
+        let mut hits = vec![];
+        look_in(&dir, &file.name, depth, &mut hits);
+        for p in hits {
+            let key = fs::canonicalize(&p).unwrap_or(p.clone());
+            if seen.contains(&key) {
+                continue;
+            }
+            seen.push(key);
+            let sha = crate::util::sha256_file(&p).unwrap_or_default();
+            out.push(FoundFile {
+                bytes: fs::metadata(&p).map(|m| m.len()).unwrap_or(0),
+                known: !file.sha256.is_empty() && sha.eq_ignore_ascii_case(&file.sha256),
+                path: p.display().to_string(),
+                layer: layer.clone(),
+            });
+        }
+    }
+    out
+}
+
+/// Puts a file the person picked (or one found) where this layer looks for the component.
+/// A different file already there goes to `_to_delete`. Returns where it went.
+pub fn import_component_file(inst: &Install, root: &Root, id: &str, src: &Path) -> anyhow::Result<PathBuf> {
+    let rt = runtimes();
+    let Some(c) = rt.components.iter().find(|c| c.id == id) else {
+        anyhow::bail!(tr!("setup.unknown_component", id = id));
+    };
+    let name = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if !c.files.iter().any(|f| f.name.eq_ignore_ascii_case(&name)) {
+        anyhow::bail!(tr!(
+            "setup.not_a_file_of",
+            file = name,
+            label = c.label,
+            names = c.files.iter().map(|f| f.name.clone()).collect::<Vec<_>>().join(", ")
+        ));
+    }
+    let (dir, _) = component_dir(inst, root, c);
+    fs::create_dir_all(&dir)?;
+    let dest = dir.join(&name);
+    if dest.exists() {
+        if crate::util::sha256_file(&dest).ok() == crate::util::sha256_file(src).ok() {
+            return Ok(dest);
+        }
+        crate::util::move_to_delete(&root.root, &dest).or_else(|_| {
+            crate::util::move_to_delete(dir.parent().unwrap_or(&dir), &dest)
+        })?;
+    }
+    fs::copy(src, &dest)?;
+    Ok(dest)
+}
+
 pub fn check_files(inst: &Install, root: &Root, rt: &Runtimes) -> Vec<FileResult> {
     let exe = root.resolve(&inst.exe);
     let exe_dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
     let mut out = vec![];
+    let _ = &exe_dir;
     for c in rt
         .components
         .iter()
-        .filter(|c| c.kinds.is_empty() || c.kinds.contains(&inst.kind))
+        .filter(|c| for_kind(c, &inst.kind))
         .filter(|c| !c.opt_in || crate::dlss5::folder(&exe).is_dir())
     {
-        let set = c
-            .install_field
-            .as_deref()
-            .map(|f| install_field(inst, f))
-            .unwrap_or("");
-        let folder = if !set.trim().is_empty() {
-            root.resolve(set)
-        } else if c.folder.is_empty() {
-            exe_dir.clone()
-        } else {
-            exe_dir.join(&c.folder)
-        };
+        let (folder, chosen) = component_dir(inst, root, c);
+        let (_, copy_blocked) = copies_for(inst, root, c);
         let (mut missing, mut different) = (vec![], vec![]);
         for name in &c.check {
             let p = folder.join(name);
@@ -662,6 +881,9 @@ pub fn check_files(inst: &Install, root: &Root, rt: &Runtimes) -> Vec<FileResult
             missing,
             different,
             script,
+            chosen,
+            copy_to: inst.file_copy.get(&c.id).cloned().unwrap_or_default(),
+            copy_blocked,
         });
     }
     // Builds of one thing: show the one that's there, else the first.
