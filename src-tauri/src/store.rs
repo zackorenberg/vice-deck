@@ -109,7 +109,21 @@ impl Root {
                     if ver(&old) < ver(&shipped) {
                         let _ =
                             std::fs::copy(&p, self.root.join(format!("{name}.v{}.bak", ver(&old))));
-                        crate::util::atomic_write(&p, text.as_bytes(), false)?;
+                        let mut new = shipped.clone();
+                        if name == "layer_kinds.json" && keep_done_lines(&old, &mut new) {
+                            crate::util::write_json(&p, &new, false)?;
+                        } else {
+                            crate::util::atomic_write(&p, text.as_bytes(), false)?;
+                        }
+                        crate::log(
+                            self,
+                            &format!(
+                                "{name}: version {} replaced by the shipped version {} (old copy kept as {name}.v{}.bak)",
+                                ver(&old),
+                                ver(&shipped),
+                                ver(&old)
+                            ),
+                        );
                     }
                 }
             } else {
@@ -132,6 +146,48 @@ impl Root {
         }
         Ok(())
     }
+}
+
+/// Completion lines of an older layer_kinds.json (any kind's preload `doneLine`, the user's
+/// own included) are kept beside the new shipped lines, so an edited line still counts.
+/// True when something was kept.
+fn keep_done_lines(old: &serde_json::Value, new: &mut serde_json::Value) -> bool {
+    let mut kept = false;
+    let Some(kinds) = old.get("kinds").and_then(|k| k.as_object()) else {
+        return false;
+    };
+    for (id, k) in kinds {
+        let lines: Vec<String> = match k.pointer("/preload/doneLine") {
+            Some(serde_json::Value::String(s)) => vec![s.clone()],
+            Some(serde_json::Value::Array(a)) => a
+                .iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect(),
+            _ => continue,
+        };
+        let Some(pre) = new
+            .pointer_mut(&format!("/kinds/{id}/preload"))
+            .and_then(|p| p.as_object_mut())
+        else {
+            continue;
+        };
+        let mut have: Vec<String> = match pre.get("doneLine") {
+            Some(serde_json::Value::String(s)) => vec![s.clone()],
+            Some(serde_json::Value::Array(a)) => a
+                .iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect(),
+            _ => vec![],
+        };
+        for l in lines {
+            if !l.is_empty() && !have.contains(&l) {
+                have.push(l);
+                kept = true;
+            }
+        }
+        pre.insert("doneLine".into(), serde_json::json!(have));
+    }
+    kept
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -298,5 +354,20 @@ mod upgrade_tests {
             std::fs::read_to_string(t.path().join("layer_kinds.json")).unwrap(),
             kinds
         );
+    }
+
+    #[test]
+    fn done_lines_of_an_older_kinds_file_are_kept() {
+        let old = serde_json::json!({"version": 5, "kinds": {"vodka": {"preload": {"doneLine": "my own line"}}}});
+        let mut new: serde_json::Value =
+            serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap();
+        assert!(keep_done_lines(&old, &mut new));
+        let lines = new.pointer("/kinds/vodka/preload/doneLine").unwrap();
+        assert_eq!(lines.as_array().unwrap().len(), 3);
+        // The old shipped line is already in the new list: nothing to keep.
+        let old = serde_json::json!({"version": 5, "kinds": {"vodka": {"preload": {"doneLine": "pipelines: every queued one is made"}}}});
+        let mut new: serde_json::Value =
+            serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap();
+        assert!(!keep_done_lines(&old, &mut new));
     }
 }

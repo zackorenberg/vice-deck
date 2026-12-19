@@ -170,8 +170,9 @@ pub fn expand(template: &[String], cfg: &Config, root: &Root, console: &str) -> 
     let mut out = vec![];
     for a in template {
         match a.as_str() {
-            // Filled in by the caller (shader preparation mode); nothing by default.
-            "{prepareArgs}" => {}
+            // Filled in by the caller (shader preparation mode, and the console when the
+            // layer's preparation takes it); nothing by default.
+            "{prepareArgs}" | "{prepareConsoleArgs}" => {}
             "{consoleArgs}" => {
                 if !console.is_empty() {
                     out.push("--console".into());
@@ -289,6 +290,9 @@ pub struct Launch {
     pub player: Player,
     pub args: Vec<String>,
     pub extra_env: Vec<(String, String)>,
+    /// A console profile's (PS5 Pro) settings.ini values and variables, for Play and Preload.
+    pub console_settings: std::collections::BTreeMap<String, String>,
+    pub console_env: Vec<(String, String)>,
     /// Minimized and quiet until the layer exits: its output goes straight to the log file.
     pub idle: bool,
 }
@@ -300,8 +304,9 @@ pub fn option_env(
     inst: &Install,
     player: &Player,
     player_mods: &Path,
+    version: Option<crate::kinds::Ver>,
 ) -> (Vec<(String, Option<String>)>, Vec<String>) {
-    let (mut env, args) = kind.resolve_options(&inst.options, &player.options);
+    let (mut env, args) = kind.resolve_options_for(&inst.options, &player.options, version);
     if let Some(m) = &kind.mods {
         match player.mods.as_str() {
             "off" => {
@@ -487,7 +492,13 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         bail!(tr!("run.the_player_s_data_folder_is", a0 = r.display()));
     }
     if l.mode == Mode::Play || l.mode == Mode::Preload {
-        crate::settings::write_before_launch(&root, &cfg, &l.install, &l.player)?;
+        crate::settings::write_before_launch(
+            &root,
+            &cfg,
+            &l.install,
+            &l.player,
+            &l.console_settings,
+        )?;
         if l.kind.bindings_env.is_some() {
             ensure_bindings(&players_root, &pp)?;
         }
@@ -514,7 +525,9 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
                 Err(x) => crate::log(&root, &format!("reading larp's own folder failed: {x:#}")),
             }
         }
-        let (mut opt_env, game_args) = option_env(&l.kind, &l.install, &l.player, &pp.mods());
+        let version = crate::caps::version(&root, &l.install, &l.kind);
+        let (mut opt_env, game_args) =
+            option_env(&l.kind, &l.install, &l.player, &pp.mods(), version);
         // Launch options always go as launch variables, never into settings.ini; an option
         // this kind doesn't list is still passed under its own prefix (another kind's name).
         let foreign = l.kind.foreign_options(
@@ -534,6 +547,28 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         for (k, v) in dlss5_env {
             env.retain(|(ek, _)| !ek.eq_ignore_ascii_case(&k));
             env.push((k, v));
+        }
+        // A console profile's variables (PS5 Pro on larp-more-better), under launch options
+        // the player chose: those are set above and win.
+        for (k, v) in &l.console_env {
+            let chosen = l.kind.launch_options.iter().any(|o| {
+                o.env.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(k))
+                    && (l.player.options.get(&o.key).is_some_and(|x| !x.is_empty())
+                        || l.install.options.get(&o.key).is_some_and(|x| !x.is_empty()))
+            });
+            // `{monitorResolution}`: the main monitor's own size; left out when unknown.
+            let v = if v.contains("{monitorResolution}") {
+                match app.primary_monitor().ok().flatten().map(|m| *m.size()) {
+                    Some(sz) => v.replace("{monitorResolution}", &format!("{}x{}", sz.width, sz.height)),
+                    None => continue,
+                }
+            } else {
+                v.clone()
+            };
+            if !chosen {
+                env.retain(|(ek, _)| !ek.eq_ignore_ascii_case(k));
+                env.push((k.clone(), v));
+            }
         }
         args = with_game_args(args, &game_args);
     }
@@ -775,6 +810,13 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             }
             if on {
                 live.tick(&app);
+            }
+            if watch_stop && !stop_sent && live.queue_drained_without_line() {
+                let _ = app.emit("run-line", tr!("run.completed_without_a_completion_line"));
+                crate::log(
+                    &state.root,
+                    "preload: the queue stayed at 0 for 120 s with no completion line; counted as complete (check layer_kinds.json's doneLine for this layer version)",
+                );
             }
             if watch_stop && !stop_sent {
                 if let Some(t) = live.done_at {
@@ -1064,7 +1106,12 @@ pub fn is_alive(pid: u32) -> bool {
 struct Live {
     ansi: Regex,
     rules: Vec<(Regex, Vec<String>)>,
-    done_line: String,
+    preload: Option<crate::kinds::Preload>,
+    done_regex: Vec<Regex>,
+    /// `queued listed=` was seen: only then can "(0 being made)" mean the queue drained.
+    listed_seen: bool,
+    /// Since when "(0 being made)" has been the latest count, with no completion line.
+    zero_since: Option<Instant>,
     prog: Progress,
     scan: Scan,
     samples: VecDeque<(Instant, u64)>,
@@ -1083,11 +1130,19 @@ impl Live {
                 .iter()
                 .filter_map(|r| Regex::new(&r.pattern).ok().map(|re| (re, r.fields.clone())))
                 .collect(),
-            done_line: kind
+            preload: kind.preload.clone(),
+            done_regex: kind
                 .preload
                 .as_ref()
-                .map(|p| p.done_line.clone())
+                .map(|p| {
+                    p.done_regex
+                        .iter()
+                        .filter_map(|r| Regex::new(r).ok())
+                        .collect()
+                })
                 .unwrap_or_default(),
+            listed_seen: false,
+            zero_since: None,
             prog: Progress {
                 left: None,
                 done: None,
@@ -1136,6 +1191,7 @@ impl Live {
                         "done" => prog.done = n,
                         "total" => prog.total = n,
                         "queued" => prog.queued = n,
+                        "listed" => self.listed_seen = true,
                         "complete" => prog.complete = true,
                         _ => {}
                     }
@@ -1152,9 +1208,37 @@ impl Live {
             }
             _ => {}
         }
-        if !self.done_line.is_empty() && clean.contains(&self.done_line) && self.done_at.is_none() {
+        if self.done_at.is_none()
+            && self
+                .preload
+                .as_ref()
+                .is_some_and(|p| p.is_done(clean, &self.done_regex))
+        {
             self.done_at = Some(Instant::now());
             prog.complete = true;
+        }
+        // The safety net's clock: "(0 being made)" after the queue was listed.
+        match prog.left {
+            Some(0) if self.listed_seen => {
+                self.zero_since.get_or_insert_with(Instant::now);
+            }
+            _ => self.zero_since = None,
+        }
+    }
+
+    /// A warm-up whose layer printed no completion line (a newer wording, say) but whose
+    /// queue has been empty for 120 s counts as complete. True the moment that happens.
+    fn queue_drained_without_line(&mut self) -> bool {
+        if self.done_at.is_some() {
+            return false;
+        }
+        match self.zero_since {
+            Some(t) if t.elapsed() >= Duration::from_secs(120) => {
+                self.done_at = Some(Instant::now());
+                self.prog.complete = true;
+                true
+            }
+            _ => false,
         }
     }
 
@@ -1534,7 +1618,7 @@ mod tests {
         p.options.insert("pipeline_banner".into(), "show".into());
         p.options.insert("resolution".into(), String::new());
         p.mods = "player".into();
-        let (env, game) = option_env(vodka, &inst, &p, Path::new("C:\\P\\mods"));
+        let (env, game) = option_env(vodka, &inst, &p, Path::new("C:\\P\\mods"), None);
         let get = |k: &str| env.iter().find(|(ek, _)| ek == k).map(|(_, v)| v.clone());
         assert_eq!(
             get("LARP_RESOLUTION"),
@@ -1556,7 +1640,7 @@ mod tests {
         // A value the kind doesn't list is still passed as it is.
         let mut odd = p.clone();
         odd.options.insert("resolution".into(), "2048x1152".into());
-        let (env, _) = option_env(vodka, &inst, &odd, Path::new("x"));
+        let (env, _) = option_env(vodka, &inst, &odd, Path::new("x"), None);
         assert!(env.contains(&("LARP_RESOLUTION".into(), Some("2048x1152".into()))));
         // An option the kind doesn't list at all goes under its own prefix (VODKA's RT on Darner).
         let all = shipped();
@@ -1572,7 +1656,7 @@ mod tests {
         );
         assert_eq!(game, vec!["-skipToIIS"]);
         p.mods = "off".into();
-        let (env, _) = option_env(vodka, &inst, &p, Path::new("x"));
+        let (env, _) = option_env(vodka, &inst, &p, Path::new("x"), None);
         assert!(env.contains(&("LARP_NO_MODS".into(), Some("1".into()))));
         // larp has no player mods folder and no intro option.
         let larp = &kinds.kinds["larp"];
@@ -1586,6 +1670,7 @@ mod tests {
             },
             &p,
             Path::new("x"),
+            None,
         );
         assert!(env.iter().all(|(k, _)| k != "LARP_MODS_DIR"));
         assert!(game.is_empty());
@@ -1594,11 +1679,12 @@ mod tests {
         let a = with_game_args(vec!["run".into(), "--".into(), "-x".into()], &["-y".into()]);
         assert_eq!(a, vec!["run", "--", "-x", "-y"]);
         assert_eq!(with_game_args(vec!["run".into()], &[]), vec!["run"]);
-        // Every choice of every option has a label and a value.
+        // Every choice of every option has a label and a value; an option without choices
+        // takes a value of one's own.
         for k in kinds.kinds.values() {
             for o in &k.launch_options {
                 assert!(
-                    !o.choices.is_empty()
+                    (!o.choices.is_empty() || o.custom.is_some())
                         && o.choices
                             .iter()
                             .all(|c| !c.value.is_empty() && !c.label.is_empty()),
@@ -1781,5 +1867,113 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn vodka_0_8_options_console_profiles_and_done_lines() {
+        let kinds = shipped();
+        let vodka = &kinds.kinds["vodka"];
+        let none = std::collections::BTreeMap::new();
+        let mut p = std::collections::BTreeMap::new();
+        p.insert("playstation_input".to_string(), "native".to_string());
+        p.insert("sdl_input".to_string(), "off".to_string());
+        p.insert("sl_reflex_limit".to_string(), "16667".to_string());
+        p.insert("fix_cube_arrays".to_string(), "off".to_string());
+        // PlayStation input native passes both of its variables.
+        let (env, _) = vodka.resolve_options_for(&none, &p, Some((0, 8, 0)));
+        let get = |env: &[(String, Option<String>)], k: &str| {
+            env.iter().find(|(ek, _)| ek == k).map(|(_, v)| v.clone())
+        };
+        assert_eq!(get(&env, "LARP_DUALSENSE"), Some(Some("native".into())));
+        assert_eq!(get(&env, "LARP_DS_SDL"), Some(Some("0".into())));
+        assert_eq!(get(&env, "LARP_SDL"), Some(Some("0".into())));
+        assert_eq!(get(&env, "LARP_SL_REFLEX_LIMIT"), Some(Some("16667".into())));
+        assert_eq!(get(&env, "LARP_CUBE_ARRAYS"), Some(Some("0".into())));
+        // Not chosen: nothing passed.
+        assert_eq!(get(&env, "LARP_PINGPONG_EXCHANGE"), None);
+        // A 0.7.6 layer doesn't get the 0.8.0 options; an unknown version does.
+        let (env, _) = vodka.resolve_options_for(&none, &p, Some((0, 7, 6)));
+        assert_eq!(get(&env, "LARP_SDL"), None);
+        assert_eq!(get(&env, "LARP_DUALSENSE"), Some(Some("native".into())));
+        let (env, _) = vodka.resolve_options_for(&none, &p, None);
+        assert_eq!(get(&env, "LARP_SDL"), Some(Some("0".into())));
+        // The warm-manifest and translator hints.
+        let o = |k: &str| vodka.launch_options.iter().find(|o| o.key == k).unwrap();
+        assert!(o("pingpong_exchange").identity && o("pingpong_exchange").retranslates);
+        assert!(o("owned_addons").identity && !o("owned_addons").retranslates);
+        assert_eq!(o("sdl_input").since, "0.8.0");
+        assert_eq!(
+            vodka
+                .launch_options
+                .iter()
+                .filter(|o| o.group == "advanced")
+                .count(),
+            6
+        );
+        // PS5 Pro only on VODKA and larp-more-better, as Series X.
+        for (k, kd) in &kinds.kinds {
+            let has = kd.console_profile("ps5-pro").is_some();
+            assert_eq!(has, k == "vodka" || k == "larp-more-better", "{k}");
+        }
+        let pro = vodka.console_profile("ps5-pro").unwrap();
+        assert_eq!(pro.settings.len(), 47);
+        assert_eq!(pro.since, "0.8.0");
+        assert_eq!(kinds.console_of("ps5-pro"), "series-x");
+        assert_eq!(kinds.console_of("series-s"), "series-s");
+        let lmb = kinds.kinds["larp-more-better"].console_profile("ps5-pro").unwrap();
+        assert_eq!(lmb.env["LARP_FG_BACKEND"], "streamline");
+        assert_eq!(lmb.env.len(), 9);
+        assert_eq!(lmb.settings["upscaler"], "dlss-rr");
+        // Both VODKA completion lines count, inside a tracing line.
+        let pre = vodka.preload.as_ref().unwrap();
+        let line = "2026-12-12T23:01:20Z  INFO larp_gpu::pipeline::make: pipelines: startup queue drained, switching to steady workers made=102793";
+        assert!(pre.is_done(line, &[]));
+        assert!(pre.is_done("x pipelines: every queued one is made, the title gets its input", &[]));
+        assert!(!pre.is_done("pipelines: (12 being made)", &[]));
+        // An older file's single string still reads.
+        let old: crate::kinds::Preload =
+            serde_json::from_str(r#"{"mode":"watch-log","doneLine":"a b"}"#).unwrap();
+        assert_eq!(old.done_line, vec!["a b"]);
+        // The progress rule's complete matches both wordings.
+        let rule = vodka
+            .progress
+            .iter()
+            .find(|r| r.fields == ["complete"])
+            .unwrap();
+        let re = Regex::new(&rule.pattern).unwrap();
+        assert!(re.is_match(line));
+        assert!(re.is_match("pipelines: every queued one is made"));
+        // The translate command names the console only through {prepareConsoleArgs}.
+        assert!(
+            vodka
+                .translate
+                .as_ref()
+                .unwrap()
+                .contains(&"{prepareConsoleArgs}".to_string())
+        );
+    }
+
+    #[test]
+    fn a_warm_up_with_an_empty_queue_and_no_completion_line_ends() {
+        let kinds = shipped();
+        let mut live = Live::new(&kinds.kinds["vodka"], false, Instant::now());
+        // "(0 being made)" before the queue was listed doesn't count.
+        live.line("pipelines: (0 being made)");
+        assert!(live.zero_since.is_none());
+        live.line("pipelines: queued listed=500 queued=500");
+        live.line("pipelines: (12 being made)");
+        assert!(live.zero_since.is_none());
+        live.line("pipelines: (0 being made)");
+        assert!(live.zero_since.is_some());
+        assert!(!live.queue_drained_without_line(), "not before 120 s");
+        live.zero_since = Some(Instant::now() - Duration::from_secs(121));
+        assert!(live.queue_drained_without_line());
+        assert!(live.done_at.is_some());
+        assert!(!live.queue_drained_without_line(), "only once");
+        // The completion line itself ends it at once.
+        let mut live = Live::new(&kinds.kinds["vodka"], false, Instant::now());
+        let l = live.clean("\x1b[32m INFO\x1b[0m pipelines: startup queue drained, switching to steady workers");
+        live.line(&l);
+        assert!(live.done_at.is_some());
     }
 }

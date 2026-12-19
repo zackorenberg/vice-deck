@@ -13,9 +13,22 @@ export type Config = {
   syncFolder: string; machineName: string;
   showFps: boolean; minimizeWhilePlaying: boolean; checksBeforePlay: Record<string, boolean>; findInstallsWider: boolean;
 };
-export type OptionChoice = { value: string; label: string; env: string | null; gameArgs: string[] };
-export type LaunchOption = { key: string; label: string; about: string; env: string | null; choices: OptionChoice[] };
-export type Kind = { label: string; translate: string[] | null; prepareModes: Record<string, string[]>; launchOptions: LaunchOption[]; mods: { dirEnv: string | null; offEnv: string | null } | null };
+export type OptionChoice = { value: string; label: string; env: string | null; gameArgs: string[]; envs?: Record<string, string> };
+/** custom: a value of one's own beside the choices; identity / retranslates: what changing it costs; since: the first layer version that reads it; group: "", "advanced" or "shaderFixes". */
+export type LaunchOption = {
+  key: string; label: string; about: string; env: string | null; choices: OptionChoice[];
+  custom?: { kind: string; min: number | null; max: number | null; unit: string } | null; identity?: boolean; retranslates?: boolean; since?: string; group?: string;
+};
+export type ConsoleProfile = { id: string; label: string; since: string; console: string; settings: Record<string, string>; settingsNvidia: Record<string, string>; env: Record<string, string>; minVramGiB: number; about: string };
+export type QualityPreset = { id: string; label: string; about: string; settings: Record<string, string>; settingsNvidia: Record<string, string>; settingsOther: Record<string, string> };
+export type Kind = {
+  label: string; translate: string[] | null; prepareModes: Record<string, string[]>; launchOptions: LaunchOption[]; mods: { dirEnv: string | null; offEnv: string | null } | null;
+  consoleProfiles?: ConsoleProfile[]; qualityPresets?: QualityPreset[];
+};
+/** version: the layer's version when it can be told; consoleFlag: its shader preparation takes --console (null = not checked yet). */
+export type LayerCaps = { version: string | null; consoleFlag: boolean | null };
+export type GpuSummary = { name: string; vendor: string; vramGib: number };
+export type VramLastRun = { peakUsedMb: number; medianUsedMb: number; medianBudgetMb: number; pressure: boolean; gpu: string };
 export type Status = "ok" | "warn" | "bad" | "info";
 export type Check = { id: string; title: string; status: Status; detail: string; fix: string | null; admin: boolean; reboot: boolean };
 export type CheckInfo = { id: string; title: string; about: string; admin: boolean };
@@ -50,7 +63,7 @@ export type Profile = { version: number; id: string; name: string; values: Recor
 export type Preset = { id: string; name: string; about: string; values: Record<string, string>; options: Record<string, string> };
 export type FoundIni = { path: string; folder: string; modified: number; values: Record<string, string> };
 export type ReshadeProfile = { version: number; id: string; name: string; about: string; dir: string; presets: string[]; preset: string; shaders: number; textures: number; strength: string; style: string; fastStart: boolean; addons: { name: string; on: boolean; managed: boolean }[] };
-export type InstallView = { install: Install; problems: string[]; warnings: string[]; sharesCacheWith: string[]; hasSchema: boolean; dlss5: string };
+export type InstallView = { install: Install; problems: string[]; warnings: string[]; sharesCacheWith: string[]; hasSchema: boolean; dlss5: string; caps?: LayerCaps };
 export type RunInfo = { pid: number; mode: string; installId: string; installName: string; playerId: string; started: string; log: string; command: string; live: boolean };
 export type AppView = {
   version: string; root: string; exeDir: string; portable: boolean; config: Config; players: PlayerCard[]; profiles: Profile[]; reshadeProfiles: ReshadeProfile[];
@@ -157,6 +170,8 @@ export const api = {
   dlss5AddFiles: (playerId: string, files: string[]) => invoke<string>("dlss5_add_files", { playerId, files }),
   dlss5CopyDlss: (playerId: string) => invoke<string>("dlss5_copy_dlss", { playerId }),
   dlss5Remove: (playerId: string) => invoke<string>("dlss5_remove", { playerId }),
+  gpuSummary: () => invoke<GpuSummary | null>("gpu_summary"),
+  vramLastRun: (playerId: string) => invoke<VramLastRun | null>("vram_last_run", { playerId }),
   modsAddReshade: (scope: string, playerId: string, dll: string, addons: string[]) => invoke<string[]>("mods_add_reshade", { scope, playerId, dll, addons }),
 };
 

@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as pick, save as pickSave } from "@tauri-apps/plugin-dialog";
-import { api, checked, Perf, AppView, Check, CheckInfo, Detected, Install, InstallFiles, KeyInfo, LaunchOption, ModFile, Player, PlayerCard, Preset, Profile, Progress, ReshadeProfile, RunEnded, Schema, SyncStatus } from "./api";
+import { api, checked, Perf, AppView, Check, CheckInfo, ConsoleProfile, Detected, GpuSummary, Install, InstallFiles, KeyInfo, LaunchOption, ModFile, QualityPreset, Player, PlayerCard, Preset, Profile, Progress, ReshadeProfile, RunEnded, Schema, SyncStatus } from "./api";
 import { t as tr } from "./i18n";
 
 type View = "players" | "settings" | "installs" | "paths" | "tools" | "trouble" | "running";
@@ -291,13 +291,20 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
   const defInst = S.config.installs.find((i) => i.id === S.config.defaultInstall);
   const prof = S.profiles.find((x) => x.id === (p.profile || S.config.defaultProfile));
   const brings = profileBrings(prof);
-  const consoleName: Record<string, string> = { "series-x": tr("ui.playPanel.series_x"), "series-s": tr("ui.playPanel.series_s") };
+  const consoleName: Record<string, string> = { ...consoleProfileNames(), "series-x": tr("ui.playPanel.series_x"), "series-s": tr("ui.playPanel.series_s") };
+  const ver = layerVersion(inst?.id);
+  const effValues = { ...(prof?.values ?? {}), ...p.overrides };
+  const cNote = consoleNote(inst?.kind, ver, p.console || prof?.options?.console || inst?.console || "", effValues);
   const items: HTMLElement[] = [
     quick(tr("ui.playPanel.install"), sel("q-install", p.install, [["", tr("ui.playPanel.default", { v0: defInst?.name ?? tr("ui.common.none") })], ...S.config.installs.map((i) => [i.id, i.name] as [string, string])], (v) => save({ install: v }))),
     quick(tr("ui.playPanel.profile"), sel("q-profile", p.profile, [["", tr("ui.playPanel.default", { v0: S.profiles.find((x) => x.id === S.config.defaultProfile)?.name ?? tr("ui.common.none") })], ...S.profiles.map((x) => [x.id, x.name] as [string, string])], (v) => save({ profile: v })),
       [brings, tr("ui.playPanel.setting_override", { overrides: overrides })].filter(Boolean).join(" · ")),
-    quick(tr("ui.playPanel.console"), sel("q-console", p.console, [["", prof?.options?.console ? tr("ui.playPanel.profile_s", { v0: consoleName[prof.options.console] ?? prof.options.console }) : tr("ui.playPanel.the_install_s", { v0: consoleName[inst?.console ?? ""] ?? tr("ui.playPanel.layer_default") })], ["series-x", tr("ui.playPanel.series_x")], ["series-s", tr("ui.playPanel.series_s")]], (v) => save({ console: v }))),
+    quick(tr("ui.playPanel.console"), sel("q-console", p.console, [["", prof?.options?.console ? tr("ui.playPanel.profile_s", { v0: consoleName[prof.options.console] ?? prof.options.console }) : tr("ui.playPanel.the_install_s", { v0: consoleName[inst?.console ?? ""] ?? tr("ui.playPanel.layer_default") })], ["series-x", tr("ui.playPanel.series_x")], ["series-s", tr("ui.playPanel.series_s")], ...consoleProfileChoices(inst?.kind, ver)], (v) => save({ console: v })), cNote || undefined),
   ];
+  if (kind?.qualityPresets?.length) {
+    items.push(quick(tr("ui.quality.presets"), qualityRow(kind.qualityPresets, effValues, p.overrides, `player.${p.id}`, (next) => save({ overrides: next })),
+      tr("ui.quality.for_player", { name: p.name })));
+  }
   if (kind?.mods) {
     items.push(quick(tr("ui.playPanel.mods"), h("span", { class: "qrow" },
       sel("q-mods", p.mods, [["", tr("ui.playPanel.install_s_mods_folder")], ...(kind.mods.dirEnv ? [["player", tr("ui.playPanel.own_folder_then_the_install_s")] as [string, string]] : []), ["off", tr("ui.playPanel.none")]], (v) => save({ mods: v })),
@@ -346,10 +353,17 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
     h("label", { class: "check" }, h("input", { type: "checkbox", id: "q-fps", checked: S.config.showFps ?? true, onchange: (e: Event) => launcherOpt("showFps", (e.target as HTMLInputElement).checked) }), h("span", {}, tr("ui.playPanel.show_fps_and_frame_time"))),
     h("label", { class: "check" }, h("input", { type: "checkbox", id: "q-minimize", checked: S.config.minimizeWhilePlaying ?? false, onchange: (e: Event) => launcherOpt("minimizeWhilePlaying", (e.target as HTMLInputElement).checked) }), h("span", {}, tr("ui.playPanel.minimize_the_launcher")))),
     h("span", {}, tr("ui.playPanel.for_every_player_also_under_options"))));
+  const optRow = (o: LaunchOption) => quick(o.label,
+    optControl(o, p.options[o.key] ?? "", `${above(o.key)[0]} (${choiceLabel(o, above(o.key)[1]) ?? above(o.key)[1] ?? tr("ui.playPanel.layer_default")})`, kind?.label ?? "", ver, (v) => setOpt(o.key, v), `q-opt-${o.key}`));
   const more = rest.length ? fold("play-launch-options", { class: "more-opts", id: "q-more" },
     tr("ui.playPanel.launch_options", { v0: changed ? tr("ui.playPanel.set_for", { changed: changed, name: p.name }) : "" }),
-    h("div", { class: "quick" }, ...rest.map((o) => quick(o.label,
-      sel(`q-opt-${o.key}`, p.options[o.key] ?? "", [["", `${above(o.key)[0]} (${choiceLabel(o, above(o.key)[1]) ?? tr("ui.playPanel.layer_default")})`], ...o.choices.map((c) => [c.value, c.label] as [string, string])], (v) => setOpt(o.key, v), o.about))))) : null;
+    h("div", { class: "quick" }, ...groupedOptions(rest, optRow, "play", (kids) => h("div", { class: "quick" }, ...kids)))) : null;
+  const vram = h("p", { class: "small", id: "q-vram" });
+  void api.vramLastRun(p.id).then((r) => {
+    if (!r) return;
+    const v = { peak: (r.peakUsedMb / 1024).toFixed(1), budget: (r.medianBudgetMb / 1024).toFixed(1) };
+    vram.replaceChildren(r.pressure ? tr("ui.vram.last_run_pressure", v) : tr("ui.vram.last_run", v));
+  }).catch(() => undefined);
   return h("div", { class: "panel play" },
     h("div", { class: "row" },
       h("h3", { style: "margin:0" }, `${p.name}`),
@@ -362,6 +376,7 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
     h("div", { class: "quick" }, ...items),
     more,
     cur.sync ? syncPanel(cur) : null,
+    vram,
     p.lastSummary ? h("p", { class: "small" }, tr("ui.playPanel.last_run", { lastSummary: p.lastSummary })) : null);
 }
 
@@ -393,18 +408,137 @@ function newPlayer() {
 }
 
 /** One select per launch option of a kind. `values` is changed in place; "" removes the key. */
-function optionFields(kind: string, values: Record<string, string>, defaultLabel: (o: LaunchOption) => string): HTMLElement[] {
+function optionFields(kind: string, values: Record<string, string>, defaultLabel: (o: LaunchOption) => string, version: string | null = null): HTMLElement[] {
   const k = S.kindDefs?.[kind];
   if (!k?.launchOptions?.length) return [];
   // DLSS 5 is chosen with its ReShade setup on the Play panel and in settings profiles.
-  return k.launchOptions.filter((o) => o.key !== "dlss5").map((o) => {
-    const sel = h("select", { "data-option": o.key, title: o.about, onchange: () => { if (sel.value) values[o.key] = sel.value; else delete values[o.key]; } },
-      h("option", { value: "" }, defaultLabel(o)),
-      ...o.choices.map((c) => h("option", { value: c.value, selected: values[o.key] === c.value }, c.label))) as HTMLSelectElement;
-    return field(o.label, sel, h("span", { class: "muted small" }, o.about));
-  });
+  const row = (o: LaunchOption) => field(o.label, optControl(o, values[o.key] ?? "", defaultLabel(o), k.label, version, (v) => { if (v) values[o.key] = v; else delete values[o.key]; }),
+    h("span", { class: "muted small" }, o.about));
+  return groupedOptions(k.launchOptions.filter((o) => o.key !== "dlss5"), row, `form-${kind}`, (kids) => h("div", {}, ...kids));
 }
 const choiceLabel = (o: LaunchOption, v: string | undefined) => o.choices.find((c) => c.value === v)?.label;
+
+/** The main graphics card, read once in the background (null when it can't be read). */
+let gpu: GpuSummary | null = null;
+void api.gpuSummary().then((g) => { gpu = g; if (S && g) render(); }).catch(() => undefined);
+
+const verOf = (s?: string | null) => (s ?? "").match(/(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number) ?? null;
+/** Whether a layer of `version` has what came in `since`; an unknown version counts as having it. */
+function hasSince(since: string | undefined, version: string | null | undefined): boolean {
+  const s = verOf(since), v = verOf(version);
+  if (!s || !v) return true;
+  for (let i = 0; i < 3; i++) if (v[i] !== s[i]) return v[i] > s[i];
+  return true;
+}
+const layerVersion = (installId?: string | null) => S.installs.find((x) => x.install.id === installId)?.caps?.version ?? null;
+
+/** What changing this option costs (a slower next start, shaders translated again), or "". */
+function optionWarning(o: LaunchOption): string {
+  return [o.identity ? tr("ui.opt.identity_warning") : "", o.retranslates ? tr("ui.opt.retranslates_warning") : ""].filter(Boolean).join(" ");
+}
+
+const CUSTOM = "__custom__";
+/** A launch option's control: its choices, a value of one's own where the option takes one, and
+ *  greyed (not passed) on a layer older than the option. `onchange` gets "" for "not set here". */
+function optControl(o: LaunchOption, value: string, first: string, kindLabel: string, version: string | null, onchange: (v: string) => unknown, id?: string): HTMLElement {
+  const ok = hasSince(o.since, version);
+  const own = !!o.custom && !!value && !o.choices.some((c) => c.value === value);
+  const c = o.custom;
+  const commit = (v: string) => {
+    if (c?.kind === "int" && v) {
+      const n = Number(v);
+      if (!Number.isInteger(n) || (c.min !== null && c.min !== undefined && n < c.min) || (c.max !== null && c.max !== undefined && n > c.max)) {
+        toast(tr("ui.opt.out_of_range", { min: c.min ?? "", max: c.max ?? "", unit: c.unit }), true);
+        return;
+      }
+    }
+    const w = optionWarning(o);
+    void run(async () => { await onchange(v); if (w) toast(w); });
+  };
+  const input = c ? h("input", {
+    type: c.kind === "int" ? "number" : "text", value: own ? value : "", class: "opt-own", "data-own": o.key,
+    placeholder: c.kind === "int" ? tr("ui.opt.range", { min: c.min ?? "", max: c.max ?? "", unit: c.unit }) : tr("ui.opt.own_value"),
+    style: own || (!o.choices.length && value) || !o.choices.length ? "" : "display:none",
+    onchange: () => commit((input as HTMLInputElement).value.trim()),
+  }) as HTMLInputElement : null;
+  if (input && c?.kind === "int") { if (c.min !== null && c.min !== undefined) input.min = String(c.min); if (c.max !== null && c.max !== undefined) input.max = String(c.max); }
+  const sel = h("select", { id, title: o.about, "data-option": o.key, onchange: () => {
+    if (sel.value === CUSTOM) { if (input) { input.style.display = ""; input.focus(); } return; }
+    if (input) input.style.display = "none";
+    commit(sel.value);
+  } },
+    h("option", { value: "" }, first),
+    ...o.choices.map((ch) => h("option", { value: ch.value, selected: ch.value === value }, ch.label)),
+    c && o.choices.length ? h("option", { value: CUSTOM, selected: own }, tr("ui.opt.custom")) : null) as HTMLSelectElement;
+  if (!ok) { sel.disabled = true; if (input) input.disabled = true; }
+  return h("span", { class: "qrow" }, o.choices.length || !c ? sel : null, input,
+    !ok ? h("span", { class: "muted small" }, tr("ui.opt.needs_version", { label: kindLabel, since: o.since ?? "" })) : null);
+}
+
+/** Launch options in their groups: the main list, then Advanced / experimental and Shader fixes, folded shut. */
+function groupedOptions(opts: LaunchOption[], row: (o: LaunchOption) => HTMLElement, foldName: string, wrap: (kids: HTMLElement[]) => HTMLElement): HTMLElement[] {
+  const main = opts.filter((o) => !o.group);
+  const adv = opts.filter((o) => o.group === "advanced");
+  const fixes = opts.filter((o) => o.group === "shaderFixes");
+  const out = main.map(row);
+  if (adv.length) out.push(fold(`${foldName}-advanced`, { class: "more-opts sub", "data-group": "advanced" }, tr("ui.opt.advanced"), wrap(adv.map(row))));
+  if (fixes.length) out.push(fold(`${foldName}-fixes`, { class: "more-opts sub", "data-group": "shaderFixes" }, tr("ui.opt.shader_fixes"),
+    h("p", { class: "muted small" }, tr("ui.opt.shader_fixes_about")), wrap(fixes.map(row))));
+  return out;
+}
+
+/** The console profiles (PS5 Pro) a layer of this kind and version offers, as select choices. */
+function consoleProfileChoices(kindId: string | undefined, version: string | null): [string, string][] {
+  const cps = (kindId ? S.kindDefs?.[kindId]?.consoleProfiles : undefined) ?? [];
+  return cps.filter((cp) => hasSince(cp.since, version)).map((cp) => [cp.id, lowVram(cp) ? tr("ui.console.low_vram_label", { label: cp.label }) : cp.label]);
+}
+const lowVram = (cp: ConsoleProfile) => !!gpu && gpu.vramGib > 0 && gpu.vramGib < cp.minVramGiB;
+/** Every kind's console profile names, for "the install's (…)" labels. */
+const consoleProfileNames = (): Record<string, string> => Object.fromEntries(Object.values(S.kindDefs ?? {}).flatMap((k) => (k.consoleProfiles ?? []).map((cp) => [cp.id, cp.label])));
+
+/** A note on the console in effect: what a console profile brings, a card with too little memory,
+ *  a layer too old for it, or settings that already match it. */
+function consoleNote(kindId: string | undefined, version: string | null, value: string, values: Record<string, string>): string {
+  const kind = kindId ? S.kindDefs?.[kindId] : undefined;
+  for (const cp of kind?.consoleProfiles ?? []) {
+    if (value === cp.id) {
+      if (!hasSince(cp.since, version)) return tr("ui.console.profile_needs_version", { label: cp.label, kind: kind!.label, since: cp.since });
+      const n = Object.keys(cp.settings).length;
+      return [tr("ui.console.profile_brings", { label: cp.label, n }), lowVram(cp) ? tr("ui.console.low_vram", { label: cp.label, need: cp.minVramGiB, have: gpu!.vramGib.toFixed(1) }) : ""].filter(Boolean).join(" ");
+    }
+    if (value === "series-x" || value === "") {
+      const keys = Object.keys(cp.settings);
+      const same = keys.filter((k) => (values[k] ?? "default") === cp.settings[k]).length;
+      if (keys.length && same > keys.length / 2) return tr("ui.console.matches_profile", { label: cp.label, same, n: keys.length });
+    }
+  }
+  return "";
+}
+
+/** Quality presets (Max FPS … Quality) for a player's own settings or a profile's, with Undo of
+ *  exactly the keys the last one wrote. `undoKey` names whose record it is. */
+function qualityRow(presets: QualityPreset[], effective: Record<string, string>, current: Record<string, string>, undoKey: string, write: (next: Record<string, string>) => Promise<unknown>): HTMLElement {
+  const nvidia = gpu?.vendor === "nvidia";
+  const settingsOf = (pr: QualityPreset) => ({ ...pr.settings, ...(nvidia ? pr.settingsNvidia : pr.settingsOther) });
+  const key = `vd.undo.${undoKey}`;
+  const undo = (() => { try { return JSON.parse(localStorage.getItem(key) ?? "null") as { label: string; prev: Record<string, string | null> } | null; } catch { return null; } })();
+  const matches = (pr: QualityPreset) => Object.entries(settingsOf(pr)).every(([k, v]) => k === "frame_generation" || k === "frame_generator" || (effective[k] ?? "default") === v);
+  return h("span", { class: "qrow wrap", "data-quality": undoKey },
+    ...presets.map((pr) => btn(pr.label, async () => {
+      const set = settingsOf(pr);
+      const prev = Object.fromEntries(Object.keys(set).map((k) => [k, current[k] ?? null]));
+      localStorage.setItem(key, JSON.stringify({ label: pr.label, prev }));
+      await write({ ...current, ...set });
+      return tr("ui.quality.applied", { label: pr.label });
+    }, matches(pr) ? "b small primary" : "b small", { title: pr.about, "data-preset": pr.id })),
+    undo ? btn(tr("ui.quality.undo", { label: undo.label }), async () => {
+      const next = { ...current };
+      for (const [k, v] of Object.entries(undo.prev)) { if (v === null) delete next[k]; else next[k] = v; }
+      localStorage.removeItem(key);
+      await write(next);
+      return tr("ui.quality.undone", { label: undo.label });
+    }, "b small", { id: `undo-${undoKey}` }) : null);
+}
 
 function editPlayer(p: Player) {
   const d = { ...p, options: { ...(p.options ?? {}) }, mods: p.mods ?? "" };
@@ -415,7 +549,7 @@ function editPlayer(p: Player) {
   const install = h("select", { onchange: (e: Event) => (d.install = (e.target as HTMLSelectElement).value) },
     h("option", { value: "" }, tr("ui.editPlayer.default_install")), ...S.config.installs.map((i) => h("option", { value: i.id, selected: i.id === d.install }, i.name)));
   const consoleSel = h("select", { onchange: (e: Event) => (d.console = (e.target as HTMLSelectElement).value) },
-    ...[["", tr("ui.editPlayer.the_install_s")], ["series-x", tr("ui.editPlayer.series_x")], ["series-s", tr("ui.editPlayer.series_s")]].map(([v, l]) => h("option", { value: v, selected: v === d.console }, l)));
+    ...[["", tr("ui.editPlayer.the_install_s")], ["series-x", tr("ui.editPlayer.series_x")], ["series-s", tr("ui.editPlayer.series_s")], ...consoleProfileChoices(pInst?.kind, layerVersion(pInst?.id))].map(([v, l]) => h("option", { value: v, selected: v === d.console }, l)));
   const locked = h("input", { type: "checkbox", checked: d.locked, onchange: (e: Event) => (d.locked = (e.target as HTMLInputElement).checked) });
   const toSm = h("input", { type: "checkbox", checked: d.copyToSaveManager, onchange: (e: Event) => (d.copyToSaveManager = (e.target as HTMLInputElement).checked) });
   const toLarp = h("input", { type: "checkbox", checked: d.syncLarpFolder, onchange: (e: Event) => (d.syncLarpFolder = (e.target as HTMLInputElement).checked) });
@@ -423,7 +557,7 @@ function editPlayer(p: Player) {
   const modsSel = h("select", { onchange: (e: Event) => (d.mods = (e.target as HTMLSelectElement).value) },
     ...[["", tr("ui.editPlayer.the_install_s_mods_folder")], ...(kindDef?.mods?.dirEnv ? [["player", tr("ui.editPlayer.this_player_s_own_folder_then")]] : []), ["off", tr("ui.editPlayer.none_no_mods")]]
       .map(([v, l]) => h("option", { value: v, selected: v === d.mods }, l)));
-  const opts = pInst ? optionFields(pInst.kind, d.options, (o) => tr("ui.editPlayer.the_install_s_2", { v0: choiceLabel(o, pInst.options?.[o.key]) ?? tr("ui.editPlayer.layer_default") })) : [];
+  const opts = pInst ? optionFields(pInst.kind, d.options, (o) => tr("ui.editPlayer.the_install_s_2", { v0: choiceLabel(o, pInst.options?.[o.key]) ?? pInst.options?.[o.key] ?? tr("ui.editPlayer.layer_default") }), layerVersion(pInst.id)) : [];
   modal(h("h2", {}, tr("ui.editPlayer.player", { name: p.name })), field(tr("ui.editPlayer.name"), name), field(tr("ui.editPlayer.colour"), color), field(tr("ui.editPlayer.install"), install), field(tr("ui.editPlayer.console"), consoleSel), field(tr("ui.editPlayer.locked"), h("span", { class: "check" }, locked, h("span", { class: "muted small" }, tr("ui.editPlayer.restores_need_the_player_s_name")))),
     field(tr("ui.editPlayer.save_manager"), h("span", { class: "check" }, toSm, h("span", { class: "muted small" },
       S.config.saveManagerDir ? tr("ui.editPlayer.also_copy_this_player_s_saves", { saveManagerDir: S.config.saveManagerDir }) : tr("ui.editPlayer.set_the_save_manager_folder_under")))),
@@ -966,9 +1100,10 @@ function installForm(d: Install) {
   const name = h("input", { value: d.name, oninput: (e: Event) => (d.name = (e.target as HTMLInputElement).value) });
   d.options ??= {};
   const kind = h("select", { onchange: (e: Event) => { d.kind = (e.target as HTMLSelectElement).value; render(); } }, ...S.kinds.map((k) => h("option", { value: k, selected: k === d.kind }, k)));
-  const opts = optionFields(d.kind, d.options, () => tr("ui.installForm.layer_default"));
+  const ver = d.id ? layerVersion(d.id) : null;
+  const opts = optionFields(d.kind, d.options, () => tr("ui.installForm.layer_default"), ver);
   const consoleSel = h("select", { onchange: (e: Event) => (d.console = (e.target as HTMLSelectElement).value) },
-    ...[["", tr("ui.installForm.layer_default")], ["series-x", tr("ui.installForm.series_x")], ["series-s", tr("ui.installForm.series_s")]].map(([v, l]) => h("option", { value: v, selected: v === d.console }, l)));
+    ...[["", tr("ui.installForm.layer_default")], ["series-x", tr("ui.installForm.series_x")], ["series-s", tr("ui.installForm.series_s")], ...consoleProfileChoices(d.kind, ver)].map(([v, l]) => h("option", { value: v, selected: v === d.console }, l)));
   const env = h("textarea", { oninput: (e: Event) => (d.extraEnv = (e.target as HTMLTextAreaElement).value.split(/\r?\n/)) }, d.extraEnv.join("\n"));
   const mk = h("input", { type: "checkbox" }) as HTMLInputElement;
   return h("div", { class: "panel" }, h("h3", { style: "margin-top:0" }, d.id ? tr("ui.installForm.edit", { name: d.name }) : tr("ui.installForm.new_install")),
@@ -1290,8 +1425,10 @@ function profileLinks(profile: Profile, inst: Install | undefined): HTMLElement 
   const sel = (id: string, value: string, choices: [string, string][], onchange: (v: string) => unknown, title = "") =>
     h("select", { id, title, onchange: (e: Event) => onchange((e.target as HTMLSelectElement).value) }, ...choices.map(([v, l]) => h("option", { value: v, selected: v === value }, l)));
   const others = opts.filter((o) => o.key !== "dlss5");
-  const consoleName: Record<string, string> = { "series-x": tr("ui.profileLinks.series_x"), "series-s": tr("ui.profileLinks.series_s") };
+  const consoleName: Record<string, string> = { ...consoleProfileNames(), "series-x": tr("ui.profileLinks.series_x"), "series-s": tr("ui.profileLinks.series_s") };
   const setCount = others.filter((o) => profile.options?.[o.key]).length;
+  const ver = layerVersion(inst?.id);
+  const cNote = consoleNote(inst?.kind, ver, profile.options?.console || inst?.console || "", profile.values);
   return h("div", { class: "panel quick-host", id: "profile-links" },
     profile.about ? h("p", { class: "muted small", style: "margin-top:0" }, profile.about) : null,
     h("div", { class: "quick" },
@@ -1303,12 +1440,15 @@ function profileLinks(profile: Profile, inst: Install | undefined): HTMLElement 
         }),
         h("span", { class: "muted small" }, tr("ui.profileLinks.a_player_s_own_choice_wins"))),
       h("label", { class: "q" }, h("span", { class: "ql" }, tr("ui.profileLinks.console")),
-        sel("pl-console", profile.options?.console ?? "", [["", tr("ui.profileLinks.not_set_the_install_s", { v0: consoleName[inst?.console ?? ""] ?? tr("ui.profileLinks.layer_default") })], ["series-x", tr("ui.profileLinks.series_x")], ["series-s", tr("ui.profileLinks.series_s")]], (v) => setOpt("console", v)),
-        h("span", { class: "muted small" }, tr("ui.profileLinks.a_player_s_own_console_wins")))),
+        sel("pl-console", profile.options?.console ?? "", [["", tr("ui.profileLinks.not_set_the_install_s", { v0: consoleName[inst?.console ?? ""] ?? tr("ui.profileLinks.layer_default") })], ["series-x", tr("ui.profileLinks.series_x")], ["series-s", tr("ui.profileLinks.series_s")], ...consoleProfileChoices(inst?.kind, ver)], (v) => setOpt("console", v)),
+        h("span", { class: "muted small" }, [tr("ui.profileLinks.a_player_s_own_console_wins"), cNote].filter(Boolean).join(" "))),
+      kind?.qualityPresets?.length ? h("label", { class: "q" }, h("span", { class: "ql" }, tr("ui.quality.presets")),
+        qualityRow(kind.qualityPresets, profile.values, profile.values, `profile.${profile.id}`, (next) => save({ values: next })),
+        h("span", { class: "muted small" }, tr("ui.quality.for_profile"))) : null),
     others.length ? fold("profile-launch-options", { class: "more-opts", id: "pl-more" },
       tr("ui.profileLinks.launch_options", { v0: setCount ? tr("ui.profileLinks.set", { setCount: setCount }) : "" }),
-      h("div", { class: "quick" }, ...others.map((o) => h("label", { class: "q" }, h("span", { class: "ql" }, o.label),
-        sel(`pl-opt-${o.key}`, profile.options?.[o.key] ?? "", [["", tr("ui.profileLinks.not_set_the_install_s_2")], ...o.choices.map((c) => [c.value, c.label] as [string, string])], (v) => setOpt(o.key, v), o.about))))) : null,
+      h("div", { class: "quick" }, ...groupedOptions(others, (o) => h("label", { class: "q" }, h("span", { class: "ql" }, o.label),
+        optControl(o, profile.options?.[o.key] ?? "", tr("ui.profileLinks.not_set_the_install_s_2"), kind?.label ?? "", ver, (v) => setOpt(o.key, v), `pl-opt-${o.key}`)), "profile", (kids) => h("div", { class: "quick" }, ...kids)))) : null,
     h("p", { class: "muted small", style: "margin-bottom:0" }, tr("ui.profileLinks.order_at_play_the_layer_s")));
 }
 
@@ -1704,6 +1844,7 @@ function endedPanel(e: RunEnded) {
 }
 
 // ---------- events ----------
+void listen("layer-caps", () => { if (S) void refresh(); });
 void listen<{ file: string; code: number | null }>("script-ended", (ev) => {
   const { file, code } = ev.payload;
   toast(code === 0 ? tr("ui.script.ended_ok", { file }) : tr("ui.script.ended", { file, code: code ?? "?" }), code !== 0);

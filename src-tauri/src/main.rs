@@ -4,6 +4,7 @@
 #[macro_use]
 mod i18n;
 mod chapters;
+mod caps;
 mod detect;
 mod dlss5;
 mod dxcache;
@@ -60,6 +61,10 @@ fn e<T>(r: Result<T>) -> R<T> {
 
 pub fn log(root: &Root, msg: &str) {
     let p = root.root.join("logs").join("launcher.log");
+    // Kept to 5 MiB: the full file becomes launcher.log.1 (the one before that goes).
+    if std::fs::metadata(&p).is_ok_and(|m| m.len() >= 5 << 20) {
+        let _ = std::fs::rename(&p, root.root.join("logs").join("launcher.log.1"));
+    }
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -485,6 +490,8 @@ struct InstallView {
     has_schema: bool,
     /// DLSS 5 files beside the layer: "ready", "incomplete" or "" (none).
     dlss5: String,
+    /// The layer's version and whether its shader preparation takes the console.
+    caps: caps::Caps,
 }
 
 #[derive(Serialize)]
@@ -591,6 +598,7 @@ fn get_state(st: S) -> R<AppView> {
                     }
                     .to_string()
                 },
+                caps: caps::caps(&st.root, i, kinds.kinds.get(&i.kind)),
                 install: i.clone(),
             }
         })
@@ -661,7 +669,12 @@ fn save_launcher_options(
 }
 
 #[tauri::command]
-fn save_install(st: S, mut install: Install, make_default: bool) -> R<Install> {
+fn save_install(
+    app: tauri::AppHandle,
+    st: S,
+    mut install: Install,
+    make_default: bool,
+) -> R<Install> {
     for f in [
         &mut install.exe,
         &mut install.cache_dir,
@@ -697,6 +710,8 @@ fn save_install(st: S, mut install: Install, make_default: bool) -> R<Install> {
         cfg.default_install = install.id.clone();
     }
     e(cfg.save(&st.root))?;
+    drop(cfg);
+    probe_layers(app, st.inner().clone());
     Ok(install)
 }
 
@@ -1347,6 +1362,73 @@ fn launch_parts(
     Ok((player, inst, kind))
 }
 
+/// What a console choice means for a run: the `--console` value, and a console profile's
+/// settings and variables (PS5 Pro) when the layer has that profile in this version. A profile
+/// the layer lacks counts as its console alone (PS5 Pro → Series X).
+struct ConsoleParts {
+    console: String,
+    settings: BTreeMap<String, String>,
+    env: Vec<(String, String)>,
+}
+
+fn console_parts(st: &AppState, kind: &kinds::Kind, inst: &Install, value: &str) -> ConsoleParts {
+    let plain = ConsoleParts {
+        console: st.kinds.lock().unwrap().console_of(value),
+        settings: BTreeMap::new(),
+        env: vec![],
+    };
+    let Some(cp) = kind.console_profile(value) else {
+        return plain;
+    };
+    if !kinds::has_since(&cp.since, caps::version(&st.root, inst, kind)) {
+        return plain;
+    }
+    let exe = st.root.resolve(&inst.exe);
+    let mut settings = console_profile_file(&exe, &cp.settings_file).unwrap_or(cp.settings.clone());
+    if setup::main_gpu().is_some_and(|(_, v)| v == "nvidia") {
+        settings.extend(cp.settings_nvidia.clone());
+    }
+    ConsoleParts {
+        console: cp.console.clone(),
+        settings,
+        env: cp.env.clone().into_iter().collect(),
+    }
+}
+
+/// A console profile's `key = value` list from the layer's own files (larp-more-better's
+/// `bin\presets\launcher\PS5 Pro.ini`), looked for beside the exe and in the folders above.
+/// Lines naming the launcher's own keys (`launcher.*`, `game.*`) are left out.
+fn console_profile_file(exe: &Path, rel: &str) -> Option<BTreeMap<String, String>> {
+    if rel.trim().is_empty() {
+        return None;
+    }
+    let mut dir = exe.parent();
+    for _ in 0..4 {
+        let d = dir?;
+        if let Ok(t) = util::read_text(&d.join(rel)) {
+            let v: BTreeMap<String, String> = ini::read_values(&t)
+                .into_iter()
+                .filter(|(k, _)| !k.contains('.'))
+                .collect();
+            if !v.is_empty() {
+                return Some(v);
+            }
+        }
+        dir = d.parent();
+    }
+    None
+}
+
+/// The console value in effect: the player's own, else the install's (a settings profile's
+/// is put there by `launch_parts`).
+fn console_value(player: &Player, install: &Install) -> String {
+    if player.console.is_empty() {
+        install.console.clone()
+    } else {
+        player.console.clone()
+    }
+}
+
 #[tauri::command]
 fn play(
     app: tauri::AppHandle,
@@ -1356,12 +1438,8 @@ fn play(
 ) -> R<run::RunInfo> {
     let (player, install, kind) = e(launch_parts(&st, player_id, install_id))?;
     let cfg = st.cfg.lock().unwrap().clone();
-    let console = if player.console.is_empty() {
-        install.console.clone()
-    } else {
-        player.console.clone()
-    };
-    let args = run::expand(&kind.play, &cfg, &st.root, &console);
+    let cp = console_parts(&st, &kind, &install, &console_value(&player, &install));
+    let args = run::expand(&kind.play, &cfg, &st.root, &cp.console);
     let shared = if player.sync_id.is_empty() {
         None
     } else {
@@ -1379,6 +1457,8 @@ fn play(
             player,
             args,
             extra_env: vec![],
+            console_settings: cp.settings,
+            console_env: cp.env,
             idle: cfg.minimize_while_playing,
         },
     );
@@ -1415,11 +1495,8 @@ fn tool(
 ) -> R<run::RunInfo> {
     let (player, install, kind) = e(launch_parts(&st, player_id, install_id))?;
     let cfg = st.cfg.lock().unwrap().clone();
-    let console = if player.console.is_empty() {
-        install.console.clone()
-    } else {
-        player.console.clone()
-    };
+    let cp = console_parts(&st, &kind, &install, &console_value(&player, &install));
+    let console = cp.console.clone();
     let (mode, args, extra_env) = match tool.as_str() {
         "preload" => {
             let pre = kind
@@ -1459,10 +1536,22 @@ fn tool(
                     mode = mode
                 ))?
             };
+            // `{prepareConsoleArgs}`: the console, only for a layer whose preparation takes
+            // it (VODKA 0.8.0; older ones refuse the unknown flag).
+            let takes_console = kind.translate_capabilities.is_some()
+                && caps::probe(&st.root, &st.root.resolve(&install.exe), &kind).console_flag;
+            let template: Vec<String> = template
+                .iter()
+                .filter_map(|a| match a.as_str() {
+                    "{prepareConsoleArgs}" if takes_console => Some("{consoleArgs}".to_string()),
+                    "{prepareConsoleArgs}" => None,
+                    _ => Some(a.clone()),
+                })
+                .collect();
             (
                 run::Mode::Translate,
                 run::expand(
-                    &prepare_template(template, &prepare),
+                    &prepare_template(&template, &prepare),
                     &cfg,
                     &st.root,
                     &console,
@@ -1483,6 +1572,16 @@ fn tool(
             player,
             args,
             extra_env,
+            console_settings: if matches!(mode, run::Mode::Preload) {
+                cp.settings
+            } else {
+                BTreeMap::new()
+            },
+            console_env: if matches!(mode, run::Mode::Preload) {
+                cp.env
+            } else {
+                vec![]
+            },
             idle: false,
         },
     ))
@@ -2362,6 +2461,125 @@ fn read_log_tail(path: String, lines: usize) -> R<String> {
     Ok(v[v.len().saturating_sub(lines)..].join("\n"))
 }
 
+/// Checks, in the background, what each layer's exe takes (once per exe), then tells the
+/// interface to read the state again.
+fn probe_layers(app: tauri::AppHandle, st: Arc<AppState>) {
+    std::thread::spawn(move || {
+        let installs = st.cfg.lock().unwrap().installs.clone();
+        let kinds = st.kinds.lock().unwrap().clone();
+        let mut any = false;
+        for i in installs {
+            let Some(k) = kinds.kinds.get(&i.kind) else {
+                continue;
+            };
+            let exe = st.root.resolve(&i.exe);
+            if k.translate_capabilities.is_some()
+                && exe.is_file()
+                && caps::caps(&st.root, &i, Some(k)).console_flag.is_none()
+            {
+                caps::probe(&st.root, &exe, k);
+                any = true;
+            }
+        }
+        if any {
+            use tauri::Emitter;
+            let _ = app.emit("layer-caps", ());
+        }
+    });
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GpuSummary {
+    name: String,
+    vendor: String,
+    vram_gib: f64,
+}
+
+/// The main graphics card (read once per launcher run, about a second the first time).
+#[tauri::command]
+async fn gpu_summary() -> Option<GpuSummary> {
+    tauri::async_runtime::spawn_blocking(|| {
+        setup::main_gpu().map(|(g, v)| GpuSummary {
+            name: g.name,
+            vendor: v.to_string(),
+            vram_gib: g.vram_bytes / (1u64 << 30) as f64,
+        })
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VramLastRun {
+    peak_used_mb: u64,
+    median_used_mb: u64,
+    median_budget_mb: u64,
+    pressure: bool,
+    gpu: String,
+}
+
+/// VODKA's `vram-observed.json` beside the player's settings.ini, when it was written with
+/// this PC's card and the settings the next run would use (read only; unknown fields ignored).
+#[tauri::command]
+async fn vram_last_run(st: State<'_, Arc<AppState>>, player_id: String) -> R<Option<VramLastRun>> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || -> R<Option<VramLastRun>> {
+        let (player, install, kind) = e(launch_parts(&st, Some(player_id), None))?;
+        let cfg = st.cfg.lock().unwrap().clone();
+        let pp = PlayerPaths::new(&cfg.players_root(&st.root), &player.id);
+        let path = pp.title().join("vram-observed.json");
+        let Ok(v) = util::read_json::<serde_json::Value>(&path) else {
+            return Ok(None);
+        };
+        let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let n = |k: &str| v.get(k).and_then(|x| x.as_u64()).unwrap_or(0);
+        let gpu = s("gpu");
+        if setup::main_gpu_name().is_none_or(|g| g.trim() != gpu.trim()) {
+            return Ok(None);
+        }
+        let cp = console_parts(&st, &kind, &install, &console_value(&player, &install));
+        if !cp.console.is_empty() && !s("console").is_empty() && s("console") != cp.console {
+            return Ok(None);
+        }
+        let values = settings::run_values(&st.root, &cfg, &player, &cp.settings);
+        let same = [
+            ("upscaler", "upscaler"),
+            ("upscalerMode", "upscaler_mode"),
+            ("scalingMode", "scaling_mode"),
+            ("rayReconstruction", "ray_reconstruction"),
+            ("frameGeneration", "frame_generation"),
+            ("frameGenerator", "frame_generator"),
+            ("textureDetail", "texture_detail"),
+            ("frameWarp", "frame_warp"),
+            ("neuralRendering", "neural_rendering"),
+            ("neuralRenderingScale", "neural_rendering_scale"),
+            ("bvhQuality", "bvh_quality"),
+            ("vehicleMaxTextureQuality", "vehicle_max_texture_quality"),
+        ]
+        .iter()
+        .all(|(field, key)| {
+            v.get(*field).and_then(|x| x.as_str()).is_none_or(|f| {
+                f == values.get(*key).map(String::as_str).unwrap_or("default")
+            })
+        });
+        if !same {
+            return Ok(None);
+        }
+        Ok(Some(VramLastRun {
+            peak_used_mb: n("peakUsedMb"),
+            median_used_mb: n("medianUsedMb"),
+            median_budget_mb: n("medianBudgetMb"),
+            pressure: n("maxPressureLevel") > 0 || n("overTargetSamples") > 0,
+            gpu,
+        }))
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
 fn main() {
     let root = Root::detect().expect("launcher folder");
     root.ensure_defaults().expect("default files");
@@ -2400,8 +2618,13 @@ fn main() {
         busy: Mutex::new(()),
     });
     recover_sync(state.clone());
+    let probe_state = state.clone();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(move |app| {
+            probe_layers(app.handle().clone(), probe_state);
+            Ok(())
+        })
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             list_scripts,
@@ -2487,7 +2710,9 @@ fn main() {
             sync_remote_players,
             sync_join,
             sync_stop,
-            sync_history
+            sync_history,
+            gpu_summary,
+            vram_last_run
         ])
         .run(tauri::generate_context!())
         .expect("error while running the launcher");

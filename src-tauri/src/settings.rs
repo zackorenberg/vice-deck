@@ -4,7 +4,7 @@ use crate::model::{Player, PlayerPaths, effective};
 use crate::store::{Config, Install, Root};
 use crate::util::{atomic_write, read_json, read_text, sha256_file, write_json};
 use anyhow::{Result, bail};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// The settings.ini key a layer also takes the output size as (larp 1.3 and later: F10 →
@@ -118,6 +118,7 @@ pub fn write_before_launch(
     cfg: &Config,
     inst: &Install,
     player: &Player,
+    console_settings: &BTreeMap<String, String>,
 ) -> Result<()> {
     let pp = PlayerPaths::new(&cfg.players_root(root), &player.id);
     let mut schema = load(root, inst);
@@ -137,11 +138,28 @@ pub fn write_before_launch(
         );
         return Ok(());
     };
-    let (_, values) = effective(root, cfg, player);
+    let values = run_values(root, cfg, player, console_settings);
     let text = ini::render(&schema, &values);
     atomic_write(&pp.settings_ini(), text.as_bytes(), false)?;
     atomic_write(&pp.settings_launcher_ini(), text.as_bytes(), false)?;
     Ok(())
+}
+
+/// The settings a run writes: the profile's, then a console profile's (PS5 Pro), then the
+/// player's own, each above the one before.
+pub fn run_values(
+    root: &Root,
+    cfg: &Config,
+    player: &Player,
+    console_settings: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let (_, mut values) = effective(root, cfg, player);
+    for (k, v) in console_settings {
+        if !player.overrides.contains_key(k) {
+            values.insert(k.clone(), v.clone());
+        }
+    }
+    values
 }
 
 fn written_by_launcher(pp: &PlayerPaths) -> bool {
@@ -218,19 +236,19 @@ mod tests {
         // The schema was first read from VODKA's file in the shared data folder.
         std::fs::write(pp.settings_ini(), VODKA).unwrap();
         set_source(&root, &inst, &pp.settings_ini()).unwrap();
-        write_before_launch(&root, &cfg, &inst, &player).unwrap();
+        write_before_launch(&root, &cfg, &inst, &player, &Default::default()).unwrap();
         // larp's own portable data folder has the fuller file: the schema is read from it.
         let own = lx.parent().unwrap().join("data").join("7952987A");
         std::fs::create_dir_all(&own).unwrap();
         std::fs::write(own.join("settings.ini"), LARP).unwrap();
-        write_before_launch(&root, &cfg, &inst, &player).unwrap();
+        write_before_launch(&root, &cfg, &inst, &player, &Default::default()).unwrap();
         // The Resolution launch option never goes into settings.ini: the layer's default stays.
         let text = read_text(&pp.settings_ini()).unwrap();
         assert!(text.contains("resolution = default"), "{text}");
         // A size saved as a setting (from F10, or set in a profile) is written as any setting.
         let mut p2 = player.clone();
         p2.overrides.insert("resolution".into(), "2560x1440".into());
-        write_before_launch(&root, &cfg, &inst, &p2).unwrap();
+        write_before_launch(&root, &cfg, &inst, &p2, &Default::default()).unwrap();
         assert!(
             read_text(&pp.settings_ini())
                 .unwrap()
@@ -269,13 +287,13 @@ mod tests {
         let larp = t.path().join("larp.ini");
         std::fs::write(&larp, LARP).unwrap();
         set_source(&root, &a, &larp).unwrap();
-        assert!(write_before_launch(&root, &cfg, &a, &player).is_ok());
+        assert!(write_before_launch(&root, &cfg, &a, &player, &Default::default()).is_ok());
         // Layer b has no list yet: it doesn't inherit a's (and larp's Resolution key).
-        write_before_launch(&root, &cfg, &b, &player).unwrap();
+        write_before_launch(&root, &cfg, &b, &player, &Default::default()).unwrap();
         assert!(load(&root, &b).is_none());
         // Once a layer itself wrote the file, it is taken.
         std::fs::write(pp.settings_ini(), VODKA).unwrap();
-        write_before_launch(&root, &cfg, &b, &player).unwrap();
+        write_before_launch(&root, &cfg, &b, &player, &Default::default()).unwrap();
         assert!(load(&root, &b).is_some_and(|s| !s.keys.iter().any(|k| k.key == RESOLUTION)));
     }
 
@@ -301,7 +319,7 @@ mod tests {
         std::fs::create_dir_all(pp.title()).unwrap();
         std::fs::write(pp.settings_ini(), VODKA).unwrap();
         set_source(&root, &inst, &pp.settings_ini()).unwrap();
-        write_before_launch(&root, &cfg, &inst, &player).unwrap();
+        write_before_launch(&root, &cfg, &inst, &player, &Default::default()).unwrap();
         // F10 set a size: larp wrote the key at its section's end.
         std::fs::write(
             pp.settings_ini(),

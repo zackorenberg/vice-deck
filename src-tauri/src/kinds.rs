@@ -8,12 +8,43 @@ pub struct Preload {
     /// `watch-log`: run normally and stop after `doneLine` + `settleSeconds`.
     /// `env-exit`: set `env`; the layer exits by itself after `doneLine`.
     pub mode: String,
-    pub done_line: String,
+    /// The completion line: one text or several (VODKA reworded it in v0.7.0); the first log
+    /// line holding any of them, after ANSI codes are taken out, is the end.
+    #[serde(deserialize_with = "one_or_many")]
+    pub done_line: Vec<String>,
+    /// The same as regular expressions; either kind matching counts.
+    #[serde(deserialize_with = "one_or_many")]
+    pub done_regex: Vec<String>,
     pub settle_seconds: u64,
     pub env: BTreeMap<String, String>,
     /// `command`: run these arguments instead of `play` (`{gameExe}` etc. filled in); the layer
     /// exits by itself when the preparation is done (Darner's `preload`, mandy's `first-start`).
     pub args: Vec<String>,
+}
+
+/// A string or a list of strings (`doneLine` was one string up to layer_kinds.json v5).
+fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(String),
+        Many(Vec<String>),
+        Nothing(()),
+    }
+    Ok(match OneOrMany::deserialize(d)? {
+        OneOrMany::One(s) if s.is_empty() => vec![],
+        OneOrMany::One(s) => vec![s],
+        OneOrMany::Many(v) => v.into_iter().filter(|s| !s.is_empty()).collect(),
+        OneOrMany::Nothing(_) => vec![],
+    })
+}
+
+impl Preload {
+    /// The completion line(s) this log line holds (substring, case-sensitive, or a regex).
+    pub fn is_done(&self, clean: &str, regexes: &[regex::Regex]) -> bool {
+        self.done_line.iter().any(|d| clean.contains(d.as_str()))
+            || regexes.iter().any(|r| r.is_match(clean))
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -33,6 +64,19 @@ pub struct OptionChoice {
     pub env: Option<String>,
     /// Arguments the game gets after `--`.
     pub game_args: Vec<String>,
+    /// More variables this choice sets, passed as they are (PlayStation input sets two).
+    pub envs: BTreeMap<String, String>,
+}
+
+/// A value of one's own for a launch option, beside its choices (a limit in µs, a list).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CustomValue {
+    /// `int` (whole number from `min` to `max`) or `text`.
+    pub kind: String,
+    pub min: Option<i64>,
+    pub max: Option<i64>,
+    pub unit: String,
 }
 
 /// A named launch option (resolution, DLSS preset...): set per install and per player, empty
@@ -45,6 +89,64 @@ pub struct LaunchOption {
     pub about: String,
     pub env: Option<String>,
     pub choices: Vec<OptionChoice>,
+    /// A value of one's own is allowed (passed as the option's `env` value).
+    pub custom: Option<CustomValue>,
+    /// The variable is part of the layer's warm-manifest identity: changing it makes the next
+    /// start rebuild that manifest.
+    pub identity: bool,
+    /// The shader translator reads it: changing it re-translates the shaders it touches.
+    pub retranslates: bool,
+    /// The first layer version that reads it (`0.8.0`); older layers get it greyed and unset.
+    pub since: String,
+    /// Where it is listed: "" (the main list), `advanced` or `shaderFixes` (folded shut).
+    pub group: String,
+}
+
+/// A console profile beside Series S / X (PS5 Pro): a console plus settings and variables.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ConsoleProfile {
+    pub id: String,
+    pub label: String,
+    /// The first layer version that has it.
+    pub since: String,
+    /// What `--console` gets (`series-x`).
+    pub console: String,
+    /// settings.ini values it brings (above the settings profile, below the player's own).
+    pub settings: BTreeMap<String, String>,
+    /// Added on an NVIDIA card only.
+    pub settings_nvidia: BTreeMap<String, String>,
+    /// Variables passed at Play (`{monitorResolution}` = the main monitor's size).
+    pub env: BTreeMap<String, String>,
+    /// Below this much video memory the choice is shown with a warning.
+    pub min_vram_gib: f64,
+    pub about: String,
+    /// A file in the layer's folder (or a folder above it) whose `key = value` lines replace
+    /// `settings` when it exists, so a newer release of the layer brings its own list.
+    pub settings_file: String,
+}
+
+/// What a layer's `translate` command takes, checked by running its `--help` once per exe.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TranslateCapabilities {
+    /// The flag that names the console (`--console`); passed only when the help lists it.
+    pub console_flag: String,
+    /// The layer version that brought the flag: a layer whose version can't be read counts
+    /// as at least this one when its help lists the flag.
+    pub console_flag_since: String,
+}
+
+/// Settings a quality preset writes (VODKA's launcher presets).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct QualityPreset {
+    pub id: String,
+    pub label: String,
+    pub about: String,
+    pub settings: BTreeMap<String, String>,
+    pub settings_nvidia: BTreeMap<String, String>,
+    pub settings_other: BTreeMap<String, String>,
 }
 
 /// How a kind's native mods are switched: a folder variable and an "off" variable.
@@ -80,6 +182,27 @@ pub struct Kind {
     /// Where the layer keeps its data when started on its own, under `%LOCALAPPDATA%`
     /// (`larp\data` when empty).
     pub default_data: String,
+    pub translate_capabilities: Option<TranslateCapabilities>,
+    pub console_profiles: Vec<ConsoleProfile>,
+    pub quality_presets: Vec<QualityPreset>,
+}
+
+/// A layer version, `0.8.0` → (0, 8, 0).
+pub type Ver = (u32, u32, u32);
+
+pub fn parse_ver(s: &str) -> Option<Ver> {
+    let re = regex::Regex::new(r"(\d+)\.(\d+)\.(\d+)").unwrap();
+    let c = re.captures(s)?;
+    Some((c[1].parse().ok()?, c[2].parse().ok()?, c[3].parse().ok()?))
+}
+
+/// Whether a layer of version `have` has something that came in `since` ("" = always).
+/// An unknown version counts as having it.
+pub fn has_since(since: &str, have: Option<Ver>) -> bool {
+    match (parse_ver(since), have) {
+        (Some(s), Some(h)) => h >= s,
+        _ => true,
+    }
 }
 
 impl Kind {
@@ -136,9 +259,22 @@ impl Kind {
         install: &BTreeMap<String, String>,
         player: &BTreeMap<String, String>,
     ) -> (Vec<(String, Option<String>)>, Vec<String>) {
+        self.resolve_options_for(install, player, None)
+    }
+
+    /// As `resolve_options`, leaving out the options a layer of `version` doesn't read yet.
+    pub fn resolve_options_for(
+        &self,
+        install: &BTreeMap<String, String>,
+        player: &BTreeMap<String, String>,
+        version: Option<Ver>,
+    ) -> (Vec<(String, Option<String>)>, Vec<String>) {
         let mut env = vec![];
         let mut args = vec![];
         for o in &self.launch_options {
+            if !has_since(&o.since, version) {
+                continue;
+            }
             let pick = player
                 .get(&o.key)
                 .filter(|v| !v.is_empty())
@@ -148,6 +284,9 @@ impl Kind {
                 Some(c) => {
                     if let Some(var) = &o.env {
                         env.push((var.clone(), c.env.clone()));
+                    }
+                    for (k, v) in &c.envs {
+                        env.push((k.clone(), Some(v.clone())));
                     }
                     args.extend(c.game_args.iter().cloned());
                 }
@@ -218,7 +357,23 @@ pub struct Kinds {
     pub kinds: BTreeMap<String, Kind>,
 }
 
+impl Kind {
+    /// The console profile with this id, if the kind has one.
+    pub fn console_profile(&self, id: &str) -> Option<&ConsoleProfile> {
+        self.console_profiles.iter().find(|p| p.id == id)
+    }
+}
+
 impl Kinds {
+    /// What `--console` gets for a console value: a console profile's console (on any kind
+    /// that has one), else the value as it is.
+    pub fn console_of(&self, value: &str) -> String {
+        self.kinds
+            .values()
+            .find_map(|k| k.console_profile(value).map(|p| p.console.clone()))
+            .unwrap_or_else(|| value.to_string())
+    }
+
     pub fn process_names(&self) -> Vec<String> {
         let mut v: Vec<String> = self
             .kinds

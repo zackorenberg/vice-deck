@@ -194,6 +194,12 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         }
         _ => repo,
     };
+    // larp-more-better runs a larp.exe of its own: told apart by its SOURCE-COMMIT.txt or name.
+    let kind: &str = if kind == "larp" && is_larp_more_better(&repo, &exe_dir) {
+        "larp-more-better"
+    } else {
+        kind
+    };
     let layout = if in_target {
         "build"
     } else if has(&exe_dir, &format!("{kind}-env.cmd")) || exe_dir.join("cache").is_dir() {
@@ -432,6 +438,17 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         layout: layout.into(),
         known: false,
     }
+}
+
+/// A larp.exe that belongs to larp-more-better (its own kind: other variables and settings).
+fn is_larp_more_better(repo: &Path, exe_dir: &Path) -> bool {
+    [repo, exe_dir].iter().any(|d| {
+        d.file_name()
+            .is_some_and(|n| n.to_string_lossy().to_lowercase().contains("larp-more-better"))
+            || crate::util::read_text(&d.join("SOURCE-COMMIT.txt"))
+                .is_ok_and(|t| t.trim_start().to_lowercase().starts_with("larp-more-better"))
+            || d.join("ps5-pro.cmd").is_file()
+    })
 }
 
 /// Every install inside `folder` (searching four levels down).

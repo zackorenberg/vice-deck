@@ -167,7 +167,7 @@ pub fn before_play(choices: &std::collections::BTreeMap<String, bool>, id: &str)
 // ---------------------------------------------------------------------------------------------
 // Facts about the PC
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Gpu {
     pub name: String,
@@ -238,9 +238,19 @@ fn hidden(cmd: &mut Command) -> &mut Command {
 /// One PowerShell call for everything Windows knows (about a second).
 /// The main graphics card's name, read once per launcher run.
 pub fn main_gpu_name() -> Option<String> {
-    static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    NAME.get_or_init(|| read_facts(None, &[]).main_gpu().map(|g| g.name.clone()))
-        .clone()
+    main_gpu().map(|(g, _)| g.name)
+}
+
+/// The main graphics card and its vendor (`nvidia`, `amd`, `intel` or ""), read once per
+/// launcher run.
+pub fn main_gpu() -> Option<(Gpu, &'static str)> {
+    static GPU: std::sync::OnceLock<Option<(Gpu, &'static str)>> = std::sync::OnceLock::new();
+    GPU.get_or_init(|| {
+        let f = read_facts(None, &[]);
+        let vendor = f.vendor();
+        f.main_gpu().cloned().map(|g| (g, vendor))
+    })
+    .clone()
 }
 
 pub fn read_facts(exe: Option<&Path>, drives: &[String]) -> Facts {
