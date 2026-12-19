@@ -18,3 +18,6 @@ Get-DLSS5.cmd
 Auto
 dlss5Dir
 scripts\Get-DLSS5.cmd
+{k} = {v}{nl}
+mono muted
+--stream-budget 6000

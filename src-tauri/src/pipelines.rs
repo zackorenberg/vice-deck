@@ -173,7 +173,7 @@ pub fn seed(root: &Root, inst: &Install) -> Result<usize> {
     for f in BLOBS {
         take_bigger(&lib.join(f), &dir.join(f), &bin)?;
     }
-    let note = format!("{}\nfrom {}\n", now_iso(), lib.display());
+    let note = format!("{}\n{}\n", now_iso(), lib.display());
     atomic_write(&dir.join("seeded-from.txt"), note.as_bytes(), false)?;
     Ok(added)
 }

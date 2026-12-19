@@ -132,12 +132,15 @@ test.describe("Launch options", () => {
   test("an install's options start at the layer default and are saved", async ({ page }) => {
     await nav(page, "Layers");
     await page.locator("tr", { hasText: "VODKA 0.7.0" }).locator("button", { hasText: "Edit" }).click();
+    await page.locator('[data-layer-tab="launch"]').click();
     const res = page.locator('select[data-option="resolution"]');
     await expect(res).toHaveValue("2560x1440");
     await expect(page.locator('select[data-option="dlss_preset"]')).toHaveValue("");
     await expect(page.locator('select[data-option="dlss_preset"] option').first()).toHaveText("Layer default");
     await page.locator('select[data-option="dlss_preset"]').selectOption("J");
     await res.selectOption("");
+    await page.locator('[data-layer-tab="files"]').click();
+    await page.locator("#layer-folders summary").click();
     const d5 = page.locator("#install-dlss5-dir");
     await expect(page.locator("label.f", { has: d5 })).toContainText("DLSS 5 / ReShade folder");
     await expect(d5).toHaveAttribute("placeholder", "dlss5\\ beside the executable");
@@ -343,8 +346,9 @@ test("the version shows, and a cache inside .larp-root is a warning, not a probl
   await expect(page.locator("#version")).toHaveText("v1.0.0-rc.1");
   await nav(page, "Layers");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
-  await expect(row.locator(".ok")).toHaveText("OK");
-  await expect(row.locator(".warn")).toContainText("Fine for a release or portable layer");
+  // No settings.ini of the layer's own yet: its status says so (a note, not a problem).
+  await expect(row.locator(".warn").first()).toHaveText("Needs its first Preload (it makes the settings list)");
+  await expect(row.locator(".warn").nth(1)).toContainText("Fine for a release or portable layer");
 });
 
 test.describe("DLSS 5", () => {
@@ -379,7 +383,7 @@ test("a player's Saves: Live slots, All saves, Backups, with the open one colour
   await page.locator(".card button", { hasText: "Saves" }).first().click();
   const head = page.locator(".modal .modal-head");
   await expect(head.locator("h2")).toHaveText("Zac: saves");
-  await expect(head.locator("button[data-tab]")).toHaveText(["Live slots", "All saves", "Backups"]);
+  await expect(head.locator("button[data-tab]")).toHaveText(["Live slots", "All saves", "Backups", "Sessions"]);
   await expect(head.locator('[data-tab="saves"]')).toHaveClass(/primary/);
   await expect(head.locator('[data-tab="slots"]')).not.toHaveClass(/primary/);
   await head.locator('[data-tab="slots"]').click();
@@ -624,4 +628,119 @@ test("the NVIDIA shader cache panel moves only the layer you pick and keeps the 
   expect((await calls(page, "dxcache_clear"))[0].args.prefixes).toEqual(["0002"]);
   await expect(dx).not.toContainText("Written by Darner");
   await expect(dx).toContainText("Written by VODKA v0.7.0");
+});
+
+test.describe("Layer page", () => {
+  test("options found in the layer, its command line and the every-layer opt-out are saved with it", async ({ page }) => {
+    await page.evaluate(() => (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke("fake_set", { config: { ...(window as unknown as { __fake: { state: { config: object } } }).__fake.state.config, globalEnv: [{ line: "LARP_RT=HARDWARE", on: true }] } }));
+    await nav(page, "Layers");
+    await page.locator("tr", { hasText: "VODKA 0.7.0" }).locator("button", { hasText: "Edit" }).click();
+    await page.locator('[data-layer-tab="launch"]').click();
+    await expect(page.locator("#env-ini")).toContainText("LARP_RT");
+    await page.locator("#layer-found summary").click();
+    await page.locator("#found-look").click();
+    const owned = page.locator('[data-found-var="LARP_OWNED"]');
+    await expect(owned).toContainText("documented");
+    await expect(page.locator('[data-found-var="LARP_SECRET_KNOB"]')).toContainText("not documented");
+    await owned.locator("input").fill("1");
+    await page.locator("#layer-command-line summary").click();
+    await page.locator('[data-flag="--stream-budget"] button').click();
+    await page.locator("#layer-args").fill("--stream-budget 6000");
+    await page.locator("#layer-args").dispatchEvent("input");
+    await expect(page.locator("#command-preview")).toContainText("vodka.exe run --execute --stream-budget 6000");
+    await page.locator("#layer-every summary").click();
+    await page.locator('[data-global="LARP_RT=HARDWARE"] input').uncheck();
+    await page.locator("#layer-page button", { hasText: "Save" }).click();
+    const inst = (await calls(page, "save_install"))[0].args.install as { foundEnv: Record<string, string>; args: string[]; globalOff: string[] };
+    expect(inst.foundEnv).toEqual({ LARP_OWNED: "1" });
+    expect(inst.args).toEqual(["--stream-budget 6000"]);
+    expect(inst.globalOff).toEqual(["LARP_RT"]);
+  });
+
+  test("Files tab finds Frame Warp on this PC and uses it", async ({ page }) => {
+    await nav(page, "Layers");
+    await page.locator("tr", { hasText: "VODKA 0.7.0" }).locator("button", { hasText: "Edit" }).click();
+    await page.locator('[data-layer-tab="files"]').click();
+    await page.locator('[data-find="DLSS"]').click();
+    await expect(page.locator(".modal")).toContainText("The build Vice Deck knows");
+    await page.locator(".modal button", { hasText: /^Use$/ }).click();
+    await page.locator("#layer-page button", { hasText: "Save" }).click();
+    const inst = (await calls(page, "save_install"))[0].args.install as { fileDirs: Record<string, string> };
+    expect(inst.fileDirs).toEqual({ DLSS: "D:\\other\\dlss" });
+  });
+
+  test("other ini files get the layer's values; the library is copied in", async ({ page }) => {
+    await nav(page, "Layers");
+    await page.locator("tr", { hasText: "VODKA 0.7.0" }).locator("button", { hasText: "Edit" }).click();
+    await page.locator('[data-layer-tab="inis"]').click();
+    await expect(page.locator("#reference")).toContainText("No settings.ini of the layer's own yet");
+    await page.locator('[data-ini-key="style"]').fill("modern");
+    await page.locator('[data-layer-tab="preload"]').click();
+    await expect(page.locator("#layer-library")).toContainText("120 of them are new");
+    await page.locator("#library-copy-in").click();
+    await expect(page.locator(".toast")).toContainText("120 pipelines copied");
+    await page.locator('#preload-modes input[value="warm"]').check();
+    await page.locator("#layer-page button", { hasText: "Save" }).click();
+    const inst = (await calls(page, "save_install"))[0].args.install as { iniValues: Record<string, Record<string, string>>; preloadMode: string };
+    expect(inst.iniValues).toEqual({ "7952987A\\menu_style.ini": { style: "modern" } });
+    expect(inst.preloadMode).toBe("warm");
+  });
+});
+
+test.describe("Preload choices", () => {
+  test("Preload makes the settings list first, then runs each step of the recommended choice", async ({ page }) => {
+    await page.locator("#preload").click();
+    expect((await calls(page, "tool")).map((c) => c.args.tool)).toEqual(["reference"]);
+    const end = (mode: string) => emit(page, "run-ended", { mode, playerId: "zac", code: 0, elapsedSecs: 5, summary: "done", backup: null, archived: 0, settingsChanges: [], log: "C:\\L\\x.log", notes: [], shaderSummary: null, crash: null, errors: [] });
+    await page.evaluate(() => { (window as unknown as { __fake: { state: { running: unknown } } }).__fake.state.running = null; });
+    await end("reference");
+    await expect.poll(async () => (await calls(page, "tool")).map((c) => c.args.tool)).toEqual(["reference", "translate:balanced"]);
+    await page.evaluate(() => { (window as unknown as { __fake: { state: { running: unknown } } }).__fake.state.running = null; });
+    await end("translate");
+    await expect.poll(async () => (await calls(page, "tool")).map((c) => c.args.tool)).toEqual(["reference", "translate:balanced", "preload"]);
+  });
+
+  test("the menu lists the layer's choices", async ({ page }) => {
+    await page.locator("#preload-more").click();
+    await expect(page.locator('[data-preload-mode="setup"]')).toContainText("recommended");
+    await page.locator('[data-preload-mode="warm"] button').click();
+    expect((await calls(page, "tool")).map((c) => c.args.tool)).toEqual(["reference"]);
+  });
+});
+
+test.describe("For every layer, pipeline library, portable copy, frame-rate details", () => {
+  test("every-layer lines are saved from Options & paths", async ({ page }) => {
+    await nav(page, "Options");
+    await page.locator("#every-layer button", { hasText: "Add a line" }).click();
+    await page.locator('#every-layer [data-every="0"] input.mono').fill("LARP_OWNED=1");
+    await page.locator("#every-layer-save").click();
+    expect((await calls(page, "save_global_env"))[0].args.lines).toEqual([{ line: "LARP_OWNED=1", on: true }]);
+  });
+
+  test("Tools shows the library and makes a portable copy", async ({ page }) => {
+    await nav(page, "Tools");
+    await expect(page.locator("#library")).toContainText("6,410 pipelines");
+    await page.locator("#portable-open").click();
+    await expect(page.locator("#portable-players")).not.toBeChecked();
+    await page.locator("#portable-dest").fill("E:\\ViceDeck-copy");
+    await page.locator("#portable-go").click();
+    await expect(page.locator(".toast")).toContainText("Done");
+    const req = (await calls(page, "portable_make"))[0].args.req as { layers: { id: string; cache: string }[]; players: boolean };
+    expect(req.layers).toEqual([{ id: "vodka-070", cache: "small" }]);
+    expect(req.players).toBe(false);
+  });
+
+  test("Details… after a game shows the draws reading and the charts", async ({ page }) => {
+    await page.locator("button", { hasText: "Play as Zac" }).click();
+    await page.evaluate(() => { (window as unknown as { __fake: { state: { running: unknown } } }).__fake.state.running = null; });
+    await emit(page, "run-ended", {
+      mode: "play", playerId: "zac", code: 0, elapsedSecs: 300, summary: "0 h 5 min", backup: null, archived: 0,
+      settingsChanges: [], log: "C:\\L\\run.log", notes: [], shaderSummary: null, crash: null, errors: [],
+      perf: { avgFps: 30, medianFps: 30, low1Fps: 20, frames: 9000, secs: 300, bound: "cpu", gpuBusy: 60, gpuShare: 0, cpuShare: 100, cappedShare: 0 },
+    });
+    await page.locator("#perf-details").click();
+    await expect(page.locator("#draws-reading")).toContainText("drops about 5.0 FPS for every 1,000 more draws");
+    await expect(page.locator("#chart-draws circle")).toHaveCount(20);
+    await expect(page.locator("#worst")).toContainText("41.0");
+  });
 });

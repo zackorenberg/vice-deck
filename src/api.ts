@@ -5,13 +5,48 @@ export type Install = {
   dlssPath: string; streamlineDir: string; sdlPath: string; dlss5Dir?: string; console: string; extraEnv: string[];
   /** Launch option key → choice value; missing or "" = the layer's default. */
   options: Record<string, string>;
+  /** The layer's own data folder ("" = layers\<id>\data beside config.json). */
+  dataDir?: string;
+  /** Runtime component → the folder its files are in ("" = automatic). */
+  fileDirs?: Record<string, string>;
+  /** Runtime component → a folder beside the exe its files are copied into before each run. */
+  fileCopy?: Record<string, string>;
+  args?: string[]; gameArgs?: string[];
+  /** The Preload button's choice (a preloadModes id; "" = the recommended one). */
+  preloadMode?: string;
+  /** Other ini file (path in the data folder) → key → this layer's value. */
+  iniValues?: Record<string, Record<string, string>>;
+  /** Every-layer lines (their names) this layer doesn't take. */
+  globalOff?: string[];
+  ownLog?: string;
+  /** Variables found in the layer → this layer's value. */
+  foundEnv?: Record<string, string>;
 };
+export type GlobalVar = { line: string; on: boolean };
+export type PreloadMode = { id: string; label: string; about: string; steps: string[]; recommended?: boolean };
+export type FoundVar = { name: string; values: string; default: string; about: string; source: "docs" | "exe" };
+export type FoundFlag = { flag: string; value: string; about: string; verb: string };
+export type Found = { vars: FoundVar[]; flags: FoundFlag[]; sources: string[] };
+export type IniFile = { path: string; keys: [string, string][]; about: Record<string, string> };
+export type LayerPage = { dataDir: string; reference: string | null; otherInis: IniFile[]; envIni: string | null; envIniValues: Record<string, string>; found: Found | null; libraryMissing: number; libraryPipelines: number };
+export type LibrarySource = { layer: string; time: string; added: number };
+export type Library = { folder: string; pipelines: number; bytes: number; sources: LibrarySource[] };
+export type LayerSize = { id: string; name: string; layerBytes: number; smallBytes: number; cacheBytes: number };
+export type PortablePlan = { layers: LayerSize[]; libraryBytes: number; profilesBytes: number; playersBytes: number };
+export type PortableRequest = { dest: string; layers: { id: string; cache: "small" | "whole" | "none" }[]; library: boolean; profiles: boolean; players: boolean };
+export type FoundFile = { path: string; bytes: number; known: boolean; layer: string };
+export type Sample = { t: number; fps: number; ms: number; draws: number | null; preparing: number | null; beingMade: number | null };
+export type Band = { drawsFrom: number; drawsTo: number; avgFps: number; count: number };
+export type PerfDetails = { perf: Perf | null; samples: Sample[]; bands: Band[]; fpsPer1000Draws: number | null; correlation: number | null; worst: Sample[]; avgPreparingMs: number | null; mostBeingMade: number | null };
+export type Session = { log: string; time: string; details: PerfDetails };
 export type Detected = { install: Install; found: string[]; check: string[]; gameDir: string | null; layout: string; known: boolean };
 export type Config = {
   installs: Install[]; defaultInstall: string; gameDir: string; gameExeName: string; playersRoot: string;
   backupKeep: number; currentPlayer: string; defaultProfile: string; saveManagerDir: string; theme: string;
   syncFolder: string; machineName: string;
   showFps: boolean; minimizeWhilePlaying: boolean; checksBeforePlay: Record<string, boolean>; findInstallsWider: boolean;
+  /** NAME=value lines passed to every layer. */
+  globalEnv?: GlobalVar[];
 };
 export type OptionChoice = { value: string; label: string; env: string | null; gameArgs: string[]; envs?: Record<string, string> };
 /** custom: a value of one's own beside the choices; identity / retranslates: what changing it costs; since: the first layer version that reads it; group: "", "advanced" or "shaderFixes". */
@@ -24,6 +59,7 @@ export type QualityPreset = { id: string; label: string; about: string; settings
 export type Kind = {
   label: string; translate: string[] | null; prepareModes: Record<string, string[]>; launchOptions: LaunchOption[]; mods: { dirEnv: string | null; offEnv: string | null } | null;
   consoleProfiles?: ConsoleProfile[]; qualityPresets?: QualityPreset[];
+  envPrefix?: string | null; preloadModes?: PreloadMode[]; pipelineLibrary?: boolean; play?: string[];
 };
 /** version: the layer's version when it can be told; consoleFlag: its shader preparation takes --console (null = not checked yet). */
 export type LayerCaps = { version: string | null; consoleFlag: boolean | null };
@@ -32,7 +68,7 @@ export type VramLastRun = { peakUsedMb: number; medianUsedMb: number; medianBudg
 export type Status = "ok" | "warn" | "bad" | "info";
 export type Check = { id: string; title: string; status: Status; detail: string; fix: string | null; admin: boolean; reboot: boolean };
 export type CheckInfo = { id: string; title: string; about: string; admin: boolean };
-export type FileResult = { component: string; label: string; purpose: string; folder: string; required: boolean; status: Status; detail: string; missing: string[]; different: string[]; script: string };
+export type FileResult = { component: string; label: string; purpose: string; folder: string; required: boolean; status: Status; detail: string; missing: string[]; different: string[]; script: string; chosen?: boolean; copyTo?: string; copyBlocked?: string[] };
 export type InstallFiles = { installName: string; files: FileResult[]; game: Check; shaders: Check | null; scriptsDir: string; dlss5Dir?: string | null };
 export type ModFile = { name: string; enabled: boolean; bytes: number; kind: string; loadedByLayer: boolean };
 export type ModsView = { supported: boolean; playerFolders: boolean; installName: string; installDir: string; installFiles: ModFile[]; playerDir: string; playerFiles: ModFile[]; mode: string; alsoLoaded: string[]; notes: string[]; vise: string };
@@ -59,11 +95,11 @@ export type Manifest = { id: string; parents: string[]; machine: string; created
 export type HistoryItem = { manifest: Manifest; thisPc: boolean; isBase: boolean; tip: boolean };
 export type RemoteView = { syncId: string; name: string; createdBy: string; latest: Manifest | null; lockedBy: string | null };
 export type Prepared = { ready: boolean; status: SyncStatus; notes: string[] };
-export type Profile = { version: number; id: string; name: string; values: Record<string, string>; options?: Record<string, string>; reshade?: string; about?: string };
+export type Profile = { version: number; id: string; name: string; values: Record<string, string>; options?: Record<string, string>; reshade?: string; about?: string; iniValues?: Record<string, Record<string, string>> };
 export type Preset = { id: string; name: string; about: string; values: Record<string, string>; options: Record<string, string> };
 export type FoundIni = { path: string; folder: string; modified: number; values: Record<string, string> };
 export type ReshadeProfile = { version: number; id: string; name: string; about: string; dir: string; presets: string[]; preset: string; shaders: number; textures: number; strength: string; style: string; fastStart: boolean; addons: { name: string; on: boolean; managed: boolean }[] };
-export type InstallView = { install: Install; problems: string[]; warnings: string[]; sharesCacheWith: string[]; hasSchema: boolean; dlss5: string; caps?: LayerCaps };
+export type InstallView = { install: Install; problems: string[]; warnings: string[]; sharesCacheWith: string[]; hasSchema: boolean; dlss5: string; caps?: LayerCaps; reference?: boolean };
 export type RunInfo = { pid: number; mode: string; installId: string; installName: string; playerId: string; started: string; log: string; command: string; live: boolean };
 export type AppView = {
   version: string; root: string; exeDir: string; portable: boolean; config: Config; players: PlayerCard[]; profiles: Profile[]; reshadeProfiles: ReshadeProfile[];
@@ -172,6 +208,20 @@ export const api = {
   dlss5Remove: (playerId: string) => invoke<string>("dlss5_remove", { playerId }),
   gpuSummary: () => invoke<GpuSummary | null>("gpu_summary"),
   vramLastRun: (playerId: string) => invoke<VramLastRun | null>("vram_last_run", { playerId }),
+  saveGlobalEnv: (lines: GlobalVar[]) => invoke<void>("save_global_env", { lines }),
+  layerPage: (installId: string) => invoke<LayerPage>("layer_page", { installId }),
+  discoverOptions: (installId: string, again: boolean) => invoke<Found>("discover_options", { installId, again }),
+  referenceSetAside: (installId: string) => invoke<void>("reference_set_aside", { installId }),
+  pipelineLibrary: () => invoke<Library>("pipeline_library"),
+  pipelineSeed: (installId: string) => invoke<number>("pipeline_seed", { installId }),
+  pipelineCollectAll: () => invoke<number>("pipeline_collect_all"),
+  portablePlan: () => invoke<PortablePlan>("portable_plan"),
+  portableMake: (req: PortableRequest) => invoke<string>("portable_make", { req }),
+  findComponentFiles: (component: string) => invoke<FoundFile[]>("find_component_files", { component }),
+  importComponentFile: (installId: string, component: string, path: string) => invoke<string>("import_component_file", { installId, component, path }),
+  replaceFileCopies: (installId: string, component: string) => invoke<number>("replace_file_copies", { installId, component }),
+  perfDetails: (log: string) => invoke<PerfDetails | null>("perf_details", { log }),
+  perfSessions: (playerId: string) => invoke<Session[]>("perf_sessions", { playerId }),
   modsAddReshade: (scope: string, playerId: string, dll: string, addons: string[]) => invoke<string[]>("mods_add_reshade", { scope, playerId, dll, addons }),
 };
 

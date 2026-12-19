@@ -16,6 +16,12 @@ export const vodka: Kind = {
     option("dlss5", "DLSS 5 (experimental)", null, [["on", "On", null], ["off", "Off", null]]),
   ],
   mods: { dirEnv: "LARP_MODS_DIR", offEnv: "LARP_NO_MODS" },
+  play: ["run", "{gameExe}", "--execute"],
+  pipelineLibrary: true,
+  preloadModes: [
+    { id: "setup", label: "Full setup", about: "Translate, then warm.", steps: ["translate:balanced", "preload"], recommended: true },
+    { id: "warm", label: "Warm pipelines", about: "Warm only.", steps: ["preload"] },
+  ],
 };
 
 export const CHECKS: CheckInfo[] = [
@@ -108,7 +114,7 @@ export function fakeState() {
         case "mods_add": case "mods_add_reshade": return [];
         case "mods_remove": return "C:\\L\\_to_delete\\x";
         case "play": state.running = run("play"); return state.running;
-        case "tool": state.running = run(String(a.tool).startsWith("translate") ? "translate" : String(a.tool)); return state.running;
+        case "tool": state.running = run(String(a.tool).startsWith("translate") ? "translate" : String(a.tool).split(":")[0]); return state.running;
         case "find_installs": {
           if (a.wider !== undefined) state.config.findInstallsWider = a.wider as boolean;
           const wider = state.config.findInstallsWider;
@@ -206,6 +212,33 @@ export function fakeState() {
         case "dxcache_clear": { const st = state as unknown as { dxGone?: string[] }; st.dxGone = [...(st.dxGone ?? []), ...(a.prefixes as string[])]; return "Moved 11 files"; }
         case "default_settings_ini": return { path: "D:\\vodka\\data\\7952987A\\settings.ini", exists: (state as unknown as { iniExists?: boolean }).iniExists ?? true };
         case "set_schema_source": return 12;
+        case "layer_page": return {
+          dataDir: "C:\\L\\layers\\vodka-070\\data", reference: (state as unknown as { reference?: boolean }).reference ? "C:\\L\\layers\\vodka-070\\data\\7952987A\\settings.ini" : null,
+          otherInis: [{ path: "7952987A\\menu_style.ini", keys: [["style", "classic"]], about: { style: "Menu look." } }],
+          envIni: "D:\\vodka\\env.ini", envIniValues: { LARP_RT: "off" },
+          found: (state as unknown as { found?: unknown }).found ?? null, libraryMissing: 120, libraryPipelines: 6410,
+        };
+        case "discover_options": {
+          const f = { vars: [{ name: "LARP_OWNED", values: "0, 1", default: "0", about: "Owned content.", source: "docs" }, { name: "LARP_SECRET_KNOB", values: "", default: "", about: "", source: "exe" }],
+            flags: [{ flag: "--stream-budget", value: "<MB>", about: "Streaming budget", verb: "run" }], sources: ["D:\\vodka\\docs\\environment-variables.md"] };
+          (state as unknown as { found?: unknown }).found = f;
+          return f;
+        }
+        case "reference_set_aside": return null;
+        case "save_global_env": state.config.globalEnv = a.lines as never; return null;
+        case "pipeline_library": return { folder: "C:\\L\\pipeline-library", pipelines: 6410, bytes: 52_000_000, sources: [{ layer: "VODKA 0.7.0", time: "2026-12-18T10:00:00Z", added: 6410 }] };
+        case "pipeline_seed": return 120;
+        case "pipeline_collect_all": return 0;
+        case "portable_plan": return { layers: [{ id: "vodka-070", name: "VODKA 0.7.0", layerBytes: 40_000_000, smallBytes: 900_000_000, cacheBytes: 9_000_000_000 }], libraryBytes: 52_000_000, profilesBytes: 20_000, playersBytes: 300_000_000 };
+        case "portable_make": return String((a.req as { dest: string }).dest);
+        case "find_component_files": return [{ path: "D:\\other\\dlss\\nvngx_latewarp.dll", bytes: 2_000_000, known: true, layer: "VODKA 0.7.6" }];
+        case "import_component_file": return "D:\\vodka\\dlss\\nvngx_latewarp.dll";
+        case "replace_file_copies": return 1;
+        case "perf_details": return {
+          perf: { avgFps: 30, medianFps: 30, low1Fps: 20, frames: 9000, secs: 300, bound: "cpu", gpuBusy: 60, gpuShare: 0, cpuShare: 100, cappedShare: 0 },
+          samples: Array.from({ length: 20 }, (_, i) => ({ t: 1_700_000_000 + i * 5, fps: 60 - i, ms: 1000 / (60 - i), draws: 1000 + i * 200, preparing: 0.4, beingMade: 10 })),
+          bands: [{ drawsFrom: 1000, drawsTo: 1800, avgFps: 58, count: 4 }], fpsPer1000Draws: 5, correlation: -0.99, worst: [{ t: 1_700_000_095, fps: 41, ms: 24, draws: 4800, preparing: 0.4, beingMade: 10 }], avgPreparingMs: 0.4, mostBeingMade: 10 };
+        case "perf_sessions": return [{ log: "C:\\L\\players\\zac\\logs\\run-20261218-1000.log", time: "20261218-1000", details: { perf: { avgFps: 30, medianFps: 30, low1Fps: 20, frames: 9000, secs: 300, bound: "cpu", gpuBusy: 60, gpuShare: 0, cpuShare: 100, cappedShare: 0 }, samples: [], bands: [], fpsPer1000Draws: null, correlation: null, worst: [], avgPreparingMs: null, mostBeingMade: null } }];
         default: return null;
       }
     },

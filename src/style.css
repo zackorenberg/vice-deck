@@ -129,3 +129,19 @@ details.more-opts summary { cursor: pointer; opacity: .85; }
 .cmd-row { align-items: flex-start; flex-wrap: nowrap; }
 .cmd-row > pre { flex: 1; margin: 0; white-space: pre-wrap; word-break: break-all; }
 table.files .stack { width: max-content; margin-left: auto; }
+/* Layer page, Preload ▾, charts */
+.tabs { margin: 10px 0 12px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.layer-tab { min-height: 120px; }
+.panel.inner { background: var(--panel2); margin: 8px 0; }
+.split-btn { display: inline-flex; }
+.split-btn > button:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.split-btn > button:last-child { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 0; padding: 6px 8px; }
+.mono { font-family: Consolas, monospace; font-size: 12px; }
+#command-preview { background: var(--panel2); padding: 6px 8px; border-radius: 6px; overflow-wrap: anywhere; }
+.found-list { max-height: 420px; overflow: auto; }
+.chart-box { margin: 6px 0; }
+svg.chart { width: 100%; height: auto; }
+svg.chart .grid { stroke: var(--line); stroke-width: 1; }
+svg.chart .axis { fill: var(--muted); font-size: 10px; }
+svg.chart .line { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+svg.chart .dot { fill: var(--accent); opacity: .6; }

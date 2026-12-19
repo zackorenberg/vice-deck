@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as pick, save as pickSave } from "@tauri-apps/plugin-dialog";
-import { api, checked, Perf, AppView, Check, CheckInfo, ConsoleProfile, Detected, GpuSummary, Install, InstallFiles, KeyInfo, LaunchOption, ModFile, QualityPreset, Player, PlayerCard, Preset, Profile, Progress, ReshadeProfile, RunEnded, Schema, SyncStatus } from "./api";
+import { api, checked, Perf, AppView, Check, CheckInfo, ConsoleProfile, Detected, FileResult, Found, FoundFlag, GlobalVar, GpuSummary, Install, InstallFiles, InstallView, KeyInfo, Kind, LaunchOption, LayerPage, ModFile, PortableRequest, PreloadMode, QualityPreset, Player, PlayerCard, Preset, Profile, Progress, ReshadeProfile, RunEnded, Schema, SyncStatus } from "./api";
 import { t as tr } from "./i18n";
 
 type View = "players" | "settings" | "installs" | "paths" | "tools" | "trouble" | "running";
@@ -370,7 +370,9 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
       h("span", { class: "muted small" }, inst ? tr("ui.playPanel.data", { name: inst.name, dataDir: cur.dataDir }) : ""),
       h("span", { class: "spacer" }),
       btn(tr("ui.playPanel.back_up_now"), async () => { const r = await api.backupNow(p.id); await refresh(); return r; }, "b", { disabled: !!S.running }),
-      btn(tr("ui.playPanel.preload"), () => startRun(() => api.tool("preload", p.id)), "b", { disabled: !!S.running || !inst }),
+      h("span", { class: "split-btn" },
+        btn(tr("ui.playPanel.preload"), () => inst && runPreload(p, inst, chosenMode(inst)), "b", { disabled: !!S.running || !inst, id: "preload", title: chosenMode(inst)?.label ?? "" }),
+        btn("▾", () => inst && preloadMenu(p, inst), "b", { disabled: !inst || preloadModesOf(inst).length < 2, id: "preload-more", title: tr("ui.preload.more") })),
       btn(tr("ui.playPanel.play_as", { name: p.name }), () => playFlow(cur), "b primary", { disabled: !!S.running || !inst })),
     warn.length ? h("div", { class: "warn", style: "margin:10px 0" }, ...warn.map((w) => h("div", {}, `⚠ ${w}`))) : null,
     h("div", { class: "quick" }, ...items),
@@ -775,7 +777,7 @@ function viewSync(m: HTMLElement) {
 
 // ---------- archive ----------
 let showAuto = false;
-async function openArchive(playerId: string, tab: "saves" | "backups" | "slots" = "saves") {
+async function openArchive(playerId: string, tab: "saves" | "backups" | "slots" | "sessions" = "saves") {
   const A = await api.archive(playerId);
   const body = h("div");
   const others = S.players.filter((x) => x.player.id !== playerId);
@@ -862,10 +864,24 @@ async function openArchive(playerId: string, tab: "saves" | "backups" | "slots" 
     for (const [name, [b]] of Object.entries(tabs)) b.classList.toggle("primary", name === k);
     tabs[k][1]();
   };
-  for (const [k, label, render] of [["slots", tr("ui.openArchive.live_slots"), renderSlots], ["saves", tr("ui.openArchive.all_saves"), renderSaves], ["backups", tr("ui.openArchive.backups"), renderBackups]] as const)
+  // Every session's frame rate, newest first, to compare layers on the same save.
+  const renderSessions = () => {
+    body.replaceChildren(h("div", { class: "spinner" }));
+    void api.perfSessions(playerId).then((list) => {
+      if (!list.length) { body.replaceChildren(h("p", { class: "muted" }, tr("ui.sessions.none"))); return; }
+      const t = h("table", { id: "sessions" }, h("tr", {}, ...[tr("ui.sessions.when"), tr("ui.perf.avg"), tr("ui.perf.low1"), tr("ui.sessions.length"), ""].map((x) => h("th", {}, x))));
+      for (const s of list) {
+        const p = s.details.perf;
+        t.append(h("tr", {}, h("td", { class: "small" }, s.time), h("td", {}, p ? p.avgFps.toFixed(0) : "?"), h("td", {}, p ? p.low1Fps.toFixed(0) : "?"), h("td", { class: "small" }, p ? mins(Math.round(p.secs)) : ""),
+          h("td", {}, h("div", { class: "row" }, btn(tr("ui.details.open"), () => detailsDialog(s.log, s.time)), btn(tr("ui.endedPanel.open_log"), () => api.open(s.log))))));
+      }
+      body.replaceChildren(h("p", { class: "muted small" }, tr("ui.sessions.about")), t);
+    }).catch((e) => body.replaceChildren(h("p", { class: "bad" }, String(e))));
+  };
+  for (const [k, label, render] of [["slots", tr("ui.openArchive.live_slots"), renderSlots], ["saves", tr("ui.openArchive.all_saves"), renderSaves], ["backups", tr("ui.openArchive.backups"), renderBackups], ["sessions", tr("ui.sessions.tab"), renderSessions]] as const)
     tabs[k] = [btn(label, () => show(k), "b", { "data-tab": k }), render];
   modal(h("div", { class: "row modal-head" }, h("h2", {}, tr("ui.openArchive.saves", { name: A.player.name })), h("span", { class: "spacer" }),
-    tabs.slots[0], tabs.saves[0], tabs.backups[0], btn(tr("ui.openArchive.close"), closeModal)), body);
+    tabs.slots[0], tabs.saves[0], tabs.backups[0], tabs.sessions[0], btn(tr("ui.openArchive.close"), closeModal)), body);
   show(tab);
 }
 
@@ -1006,6 +1022,25 @@ async function renderEditor(el: HTMLElement) {
       el.append(row);
     }
   }
+  if (target.kind === "profile" && profile && inst) {
+    const box = h("div", { id: "profile-other-inis" });
+    el.append(h("h3", {}, tr("ui.profileInis.title")), box);
+    void api.layerPage(inst.id).then((pg) => {
+      if (!pg.otherInis.length) { box.replaceChildren(h("p", { class: "muted small" }, tr("ui.profileInis.none", { name: inst.name }))); return; }
+      const iv = structuredClone(profile.iniValues ?? {});
+      box.replaceChildren(h("p", { class: "muted small" }, tr("ui.profileInis.about")), ...pg.otherInis.map((f) => {
+        const vals = (iv[f.path] ??= {});
+        return h("div", { "data-ini": f.path }, h("h4", {}, f.path), ...f.keys.map(([k, v]) => h("div", { class: "key" },
+          h("div", {}, h("b", {}, k), f.about[k] ? h("div", { class: "desc" }, f.about[k]) : null),
+          h("div", {}, h("input", { value: vals[k] ?? "", placeholder: inst.iniValues?.[f.path]?.[k] ?? v, onchange: (e: Event) => run(async () => {
+            const x = (e.target as HTMLInputElement).value;
+            if (x) vals[k] = x; else delete vals[k];
+            await api.saveProfile({ ...profile, values, iniValues: iv }, false);
+            await refresh();
+          }) }), h("div", { class: "src" }, tr("ui.layer.ini_layer_value", { v: inst.iniValues?.[f.path]?.[k] ?? v }))))));
+      }));
+    }).catch(() => box.replaceChildren());
+  }
   const unknown = Object.keys(values).filter((k) => !schema.keys.some((x) => x.key === k));
   if (unknown.length) {
     el.append(h("h3", {}, tr("ui.renderEditor.not_used_by", { name: inst?.name })));
@@ -1028,16 +1063,16 @@ function viewInstalls(m: HTMLElement) {
       showFound((await api.findInstalls(f)).filter((d) => !d.known), tr("ui.installs.nothing_new_found_in_pick_the", { f: f }));
     }, "b primary"),
     btn(tr("ui.installs.find_installs_next_to_the_launcher"), () => findDialog(), "b", { id: "find-installs" }),
-    btn(tr("ui.installs.add"), () => { editingInstall = blankInstall(); render(); })));
+    btn(tr("ui.installs.add"), () => { editingInstall = blankInstall(); layerTab = "basics"; layerInfo = null; render(); })));
   const t = h("table", {}, h("tr", {}, ...[tr("ui.installs.name"), tr("ui.installs.kind"), tr("ui.installs.cache"), tr("ui.installs.status"), ""].map((x) => h("th", {}, x))));
   for (const v of S.installs) {
     const i = v.install;
     t.append(h("tr", {}, h("td", {}, i.name, i.id === S.config.defaultInstall ? h("span", { class: "badge" }, tr("ui.badge.default")) : null),
       h("td", {}, i.kind), h("td", { class: "small" }, i.cacheDir, v.sharesCacheWith.length ? h("div", { class: "muted" }, tr("ui.installs.shared_with", { sharesCacheWith: v.sharesCacheWith.join(", ") })) : null),
-      h("td", { class: "small" }, v.problems.length ? h("span", { class: "bad" }, v.problems.join(" ")) : h("span", { class: "ok" }, tr("ui.installs.ok")), ...(v.warnings ?? []).map((w) => h("div", { class: "warn" }, `⚠ ${w}`)), v.hasSchema ? null : h("div", { class: "muted" }, tr("ui.installs.no_settings_schema_yet"))),
+      h("td", { class: "small" }, v.problems.length ? h("span", { class: "bad" }, v.problems.join(" ")) : h("span", { class: layerStatus(v) === tr("ui.layer.ready") ? "ok" : "warn" }, layerStatus(v)), ...(v.warnings ?? []).map((w) => h("div", { class: "warn" }, `⚠ ${w}`)), v.hasSchema ? (v.reference ? h("div", { class: "muted" }, tr("ui.layer.list_from_own_file")) : null) : h("div", { class: "muted" }, tr("ui.installs.no_settings_schema_yet"))),
       h("td", {}, h("div", { class: "row" },
-        btn(tr("ui.installs.edit"), () => { editingInstall = { ...i, extraEnv: [...i.extraEnv], options: { ...(i.options ?? {}) } }; render(); }),
-        btn(tr("ui.installs.duplicate"), () => { editingInstall = { ...i, id: "", name: `${i.name} copy`, extraEnv: [...i.extraEnv], options: { ...(i.options ?? {}) } }; render(); }),
+        btn(tr("ui.installs.edit"), () => { editingInstall = structuredClone(i); layerTab = "basics"; layerInfo = null; render(); setTimeout(() => document.getElementById("layer-page")?.scrollIntoView({ block: "start" })); }),
+        btn(tr("ui.installs.duplicate"), () => { editingInstall = { ...structuredClone(i), id: "", name: `${i.name} copy`, dataDir: "" }; layerTab = "basics"; layerInfo = null; render(); }),
         btn(tr("ui.installs.check"), () => afterAddInstall(i, false)),
         btn(tr("ui.installs.folder"), () => api.open(i.exe)),
         btn(tr("ui.installs.remove"), async () => { if (await ask(tr("ui.installs.remove_from_the_list_its_files", { name: i.name }))) { await api.removeInstall(i.id); await refresh(); } }, "b danger")))));
@@ -1091,46 +1126,504 @@ function showFound(found: Detected[], none: string) {
       h("span", { class: "spacer" }), btn(tr("ui.showFound.use"), () => use(f)))));
 }
 
+type LayerTab = "basics" | "files" | "launch" | "inis" | "preload";
+let layerTab: LayerTab = "basics";
+/** What the open layer page loaded for its layer (its data folder, ini files, options found). */
+let layerInfo: { id: string; page: LayerPage | null; files: InstallFiles | null } | null = null;
+let foundSearch = "";
+
+const kb = (b: number) => (b >= 1 << 30 ? `${(b / (1 << 30)).toFixed(1)} GB` : b >= 1 << 20 ? `${(b / (1 << 20)).toFixed(0)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+/** A command line as typed: double quotes around arguments with spaces. */
+const joinArgs = (a?: string[]) => (a ?? []).map((x) => (/\s/.test(x) ? `"${x}"` : x)).join(" ");
+const lineName = (l: string) => l.split("=")[0].trim();
+
+/** Loads what the layer page shows beside the layer's own fields, then draws the page again. */
+async function loadLayerInfo(id: string) {
+  layerInfo = { id, page: null, files: null };
+  const [page, files] = await Promise.all([api.layerPage(id).catch(() => null), api.installFiles(id).catch(() => null)]);
+  if (layerInfo?.id !== id) return;
+  layerInfo = { id, page, files };
+  if (editingInstall?.id === id) render();
+}
+
+/** A layer's page: tabs for its basics, files, launch options, settings files and preload.
+ *  Save keeps every tab's changes; Cancel drops them. */
 function installForm(d: Install) {
-  const path = (k: "exe" | "cacheDir" | "shaderReplace" | "dlssPath" | "streamlineDir" | "sdlPath" | "dlss5Dir", file = false) =>
-    pathInput(d[k] ?? "", (v) => (d[k] = v), file, file ? ["exe"] : undefined);
-  const dlss5Path = path("dlss5Dir");
-  (dlss5Path[0] as HTMLInputElement).placeholder = tr("ui.installForm.dlss5_default");
-  (dlss5Path[0] as HTMLInputElement).id = "install-dlss5-dir";
-  const name = h("input", { value: d.name, oninput: (e: Event) => (d.name = (e.target as HTMLInputElement).value) });
   d.options ??= {};
-  const kind = h("select", { onchange: (e: Event) => { d.kind = (e.target as HTMLSelectElement).value; render(); } }, ...S.kinds.map((k) => h("option", { value: k, selected: k === d.kind }, k)));
+  d.fileDirs ??= {};
+  d.fileCopy ??= {};
+  d.iniValues ??= {};
+  d.globalOff ??= [];
+  d.foundEnv ??= {};
+  if (d.id && layerInfo?.id !== d.id) void loadLayerInfo(d.id);
+  const info = d.id && layerInfo?.id === d.id ? layerInfo : null;
+  const kind = S.kindDefs?.[d.kind];
   const ver = d.id ? layerVersion(d.id) : null;
-  const opts = optionFields(d.kind, d.options, () => tr("ui.installForm.layer_default"), ver);
-  const consoleSel = h("select", { onchange: (e: Event) => (d.console = (e.target as HTMLSelectElement).value) },
-    ...[["", tr("ui.installForm.layer_default")], ["series-x", tr("ui.installForm.series_x")], ["series-s", tr("ui.installForm.series_s")], ...consoleProfileChoices(d.kind, ver)].map(([v, l]) => h("option", { value: v, selected: v === d.console }, l)));
-  const env = h("textarea", { oninput: (e: Event) => (d.extraEnv = (e.target as HTMLTextAreaElement).value.split(/\r?\n/)) }, d.extraEnv.join("\n"));
+  const iv = S.installs.find((x) => x.install.id === d.id);
   const mk = h("input", { type: "checkbox" }) as HTMLInputElement;
-  return h("div", { class: "panel" }, h("h3", { style: "margin-top:0" }, d.id ? tr("ui.installForm.edit", { name: d.name }) : tr("ui.installForm.new_install")),
-    field(tr("ui.installForm.name"), name), field(tr("ui.installForm.kind"), kind), field(tr("ui.installForm.executable"), ...path("exe", true)), field(tr("ui.installForm.cache_folder"), ...path("cacheDir")),
-    field(tr("ui.installForm.shader_replace"), ...path("shaderReplace")), field(tr("ui.installForm.dlss_folder"), ...path("dlssPath")), field(tr("ui.installForm.streamline_folder"), ...path("streamlineDir")), field(tr("ui.installForm.sdl_folder"), ...path("sdlPath")),
-    field(tr("ui.installForm.dlss5_folder"), ...dlss5Path),
-    field(tr("ui.installForm.console"), consoleSel),
-    opts.length ? h("h3", {}, tr("ui.installForm.launch_options")) : null,
-    opts.length ? h("p", { class: "muted small" }, tr("ui.installForm.layer_default_leaves_the_variable_unset")) : null,
-    ...opts,
-    field(tr("ui.installForm.extra_environment_name_value_per_line"), env), field(tr("ui.installForm.make_default"), mk),
-    detectedNotes && detectedNotes.install === d ? h("div", { class: "detected" },
-      h("div", { class: "small" }, h("b", {}, tr("ui.installForm.detected_layout", { layout: detectedNotes.layout }))),
-      ...detectedNotes.found.map((x) => h("div", { class: "muted small" }, `✓ ${x}`)),
-      ...detectedNotes.check.map((x) => h("div", { class: "warn small" }, `⚠ ${x}`)),
-      detectedNotes.gameDir && !S.gameExeFound ? h("div", { class: "row small" }, tr("ui.installForm.game_folder_from_the_script", { gameDir: detectedNotes.gameDir }),
-        btn(tr("ui.installForm.use_it"), async () => { await api.savePaths({ gameDir: detectedNotes!.gameDir!, gameExeName: S.config.gameExeName, playersRoot: S.config.playersRoot, backupKeep: S.config.backupKeep, saveManagerDir: S.config.saveManagerDir, theme: S.config.theme }); await refresh(); return tr("ui.installForm.game_folder_set"); })) : null) : null,
-    h("p", { class: "muted small" }, tr("ui.installForm.changing_a_larp_value_changes_the")),
-    h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.installForm.cancel"), () => { editingInstall = null; detectedNotes = null; render(); }),
+  const tabs: [LayerTab, string][] = [["basics", tr("ui.layer.tab_basics")], ["files", tr("ui.layer.tab_files")], ["launch", tr("ui.layer.tab_launch")], ["inis", tr("ui.layer.tab_inis")], ["preload", tr("ui.layer.tab_preload")]];
+  const body = h("div", { class: "layer-tab", id: `layer-tab-${layerTab}` });
+  const draw = () => {
+    body.id = `layer-tab-${layerTab}`;
+    body.replaceChildren(...(layerTabBody(d, layerTab, info, kind, ver, mk).filter(Boolean) as (Node | string)[]));
+    for (const b of tabBar.querySelectorAll("button")) b.classList.toggle("primary", b.getAttribute("data-layer-tab") === layerTab);
+  };
+  const tabBar = h("div", { class: "row tabs", id: "layer-tabs" }, ...tabs.map(([k, label]) => h("button", { class: "b", "data-layer-tab": k, onclick: () => { layerTab = k; draw(); } }, label)));
+  draw();
+  return h("div", { class: "panel", id: "layer-page" },
+    h("div", { class: "row" }, h("h3", { style: "margin:0" }, d.id ? tr("ui.installForm.edit", { name: d.name }) : tr("ui.installForm.new_install")),
+      iv ? h("span", { class: "muted small" }, layerStatus(iv)) : null, h("span", { class: "spacer" }),
+      d.id ? btn(tr("ui.installs.folder"), () => api.open(d.exe)) : null),
+    tabBar, body,
+    h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.installForm.cancel"), () => { editingInstall = null; detectedNotes = null; layerInfo = null; render(); }),
       btn(tr("ui.installForm.save"), async () => {
         const isNew = !d.id;
         const saved = await api.saveInstall(d, mk.checked);
         editingInstall = null;
         detectedNotes = null;
+        layerInfo = null;
         await refresh();
         if (isNew) await afterAddInstall(saved, true);
+        else return tr("ui.layer.saved", { name: saved.name });
       }, "b primary")));
+}
+
+/** One line on a layer's state for the Layers table and its page. */
+function layerStatus(v: InstallView): string {
+  if (v.problems.length) return v.problems[0];
+  const k = S.kindDefs?.[v.install.kind];
+  if (!v.reference && isLarpFamily(k)) return tr("ui.layer.needs_first_preload");
+  return tr("ui.layer.ready");
+}
+
+/** Layers that write their own settings.ini (with its comments) on a first start. */
+const isLarpFamily = (k?: Kind) => !!k && (!k.envPrefix || k.envPrefix === "LARP") && !!k.play?.length;
+
+function layerTabBody(d: Install, tab: LayerTab, info: typeof layerInfo, kind: Kind | undefined, ver: string | null, mk: HTMLInputElement): Kid[] {
+  const intro = (text: string) => h("p", { class: "muted small" }, text);
+  const loading = () => h("div", { class: "spinner" });
+  if (tab === "basics") {
+    const path = (k: "exe" | "cacheDir" | "dataDir" | "ownLog", file = false) => pathInput(d[k] ?? "", (v) => (d[k] = v), file, file ? (k === "exe" ? ["exe"] : ["log", "txt"]) : undefined);
+    const name = h("input", { value: d.name, oninput: (e: Event) => (d.name = (e.target as HTMLInputElement).value) });
+    const kindSel = h("select", { onchange: (e: Event) => { d.kind = (e.target as HTMLSelectElement).value; render(); } }, ...S.kinds.map((k) => h("option", { value: k, selected: k === d.kind }, k)));
+    const consoleSel = h("select", { onchange: (e: Event) => (d.console = (e.target as HTMLSelectElement).value) },
+      ...[["", tr("ui.installForm.layer_default")], ["series-x", tr("ui.installForm.series_x")], ["series-s", tr("ui.installForm.series_s")], ...consoleProfileChoices(d.kind, ver)].map(([v, l]) => h("option", { value: v, selected: v === d.console }, l)));
+    const data = path("dataDir");
+    (data[0] as HTMLInputElement).placeholder = info?.page?.dataDir ?? tr("ui.layer.data_default");
+    (data[0] as HTMLInputElement).id = "install-data-dir";
+    const own = path("ownLog", true);
+    (own[0] as HTMLInputElement).id = "install-own-log";
+    return [intro(tr("ui.layer.basics_about")),
+      field(tr("ui.installForm.name"), name), field(tr("ui.installForm.kind"), kindSel), field(tr("ui.installForm.executable"), ...path("exe", true)), field(tr("ui.installForm.cache_folder"), ...path("cacheDir")),
+      field(tr("ui.layer.data_folder"), ...data), h("p", { class: "muted small" }, tr("ui.layer.data_folder_about")),
+      field(tr("ui.installForm.console"), consoleSel),
+      field(tr("ui.layer.own_log"), ...own), h("p", { class: "muted small" }, tr("ui.layer.own_log_about")),
+      field(tr("ui.installForm.make_default"), mk),
+      detectedNotes && detectedNotes.install === d ? h("div", { class: "detected" },
+        h("div", { class: "small" }, h("b", {}, tr("ui.installForm.detected_layout", { layout: detectedNotes.layout }))),
+        ...detectedNotes.found.map((x) => h("div", { class: "muted small" }, `✓ ${x}`)),
+        ...detectedNotes.check.map((x) => h("div", { class: "warn small" }, `⚠ ${x}`)),
+        detectedNotes.gameDir && !S.gameExeFound ? h("div", { class: "row small" }, tr("ui.installForm.game_folder_from_the_script", { gameDir: detectedNotes.gameDir }),
+          btn(tr("ui.installForm.use_it"), async () => { await api.savePaths({ gameDir: detectedNotes!.gameDir!, gameExeName: S.config.gameExeName, playersRoot: S.config.playersRoot, backupKeep: S.config.backupKeep, saveManagerDir: S.config.saveManagerDir, theme: S.config.theme }); await refresh(); return tr("ui.installForm.game_folder_set"); })) : null) : null];
+  }
+  if (tab === "files") {
+    const path = (k: "shaderReplace" | "dlssPath" | "streamlineDir" | "sdlPath" | "dlss5Dir") => pathInput(d[k] ?? "", (v) => (d[k] = v));
+    const dlss5Path = path("dlss5Dir");
+    (dlss5Path[0] as HTMLInputElement).placeholder = tr("ui.installForm.dlss5_default");
+    (dlss5Path[0] as HTMLInputElement).id = "install-dlss5-dir";
+    const rows = !d.id ? [h("p", { class: "muted" }, tr("ui.layer.save_first"))] : !info?.files ? [loading()] : info.files.files.map((r) => fileRow(d, r));
+    return [intro(tr("ui.layer.files_about")), ...rows,
+      fold("layer-folders", { id: "layer-folders" }, tr("ui.layer.folders"),
+        field(tr("ui.installForm.shader_replace"), ...path("shaderReplace")), field(tr("ui.installForm.dlss_folder"), ...path("dlssPath")), field(tr("ui.installForm.streamline_folder"), ...path("streamlineDir")), field(tr("ui.installForm.sdl_folder"), ...path("sdlPath")),
+        field(tr("ui.installForm.dlss5_folder"), ...dlss5Path))];
+  }
+  if (tab === "launch") return launchTab(d, info, kind, ver);
+  if (tab === "inis") {
+    if (!d.id) return [intro(tr("ui.layer.inis_about")), h("p", { class: "muted" }, tr("ui.layer.save_first"))];
+    const pg = info?.page;
+    if (!pg) return [intro(tr("ui.layer.inis_about")), loading()];
+    const cur = current();
+    const make = (again: boolean) => btn(again ? tr("ui.layer.make_again") : tr("ui.layer.make_now"), async () => {
+      if (!cur) return tr("ui.playPanel.pick_a_player_first");
+      if (again) await api.referenceSetAside(d.id);
+      editingInstall = null;
+      layerInfo = null;
+      await startRun(() => api.tool("reference", cur.player.id, d.id));
+    }, again ? "b" : "b primary", { id: "make-reference", disabled: !!S.running });
+    const files = pg.otherInis.map((f) => {
+      const vals = (d.iniValues![f.path] ??= {});
+      return h("div", { class: "panel inner", "data-ini": f.path }, h("h4", { style: "margin:0 0 6px" }, f.path),
+        ...f.keys.map(([k, v]) => h("div", { class: "key" },
+          h("div", {}, h("b", {}, k), f.about[k] ? h("div", { class: "desc" }, f.about[k]) : null),
+          h("div", {}, h("input", { value: vals[k] ?? "", placeholder: v, "data-ini-key": k, oninput: (e: Event) => { const x = (e.target as HTMLInputElement).value; if (x) vals[k] = x; else delete vals[k]; } }),
+            h("div", { class: "src" }, tr("ui.layer.ini_layer_value", { v }))))));
+    });
+    return [intro(tr("ui.layer.inis_about")),
+      h("div", { class: "row", id: "reference" }, pg.reference ? h("span", { class: "ok" }, `✓ ${tr("ui.layer.reference_found")}`) : h("span", { class: "warn" }, tr("ui.layer.reference_missing")),
+        h("span", { class: "spacer" }), pg.reference ? btn(tr("ui.layer.open_it"), () => api.open(pg.reference!)) : null, make(!!pg.reference), btn(tr("ui.layer.open_data_folder"), () => api.open(pg.dataDir))),
+      h("p", { class: "muted small" }, pg.reference ? pg.reference : tr("ui.layer.reference_about")),
+      h("h4", {}, tr("ui.layer.other_inis")),
+      files.length ? h("p", { class: "muted small" }, tr("ui.layer.other_inis_about")) : h("p", { class: "muted small" }, tr("ui.layer.no_other_inis")),
+      ...files];
+  }
+  // Preload & pipelines.
+  const modes = kind?.preloadModes ?? [];
+  const chosen = d.preloadMode || modes.find((m) => m.recommended)?.id || modes[0]?.id || "";
+  const pg = info?.page;
+  return [intro(tr("ui.layer.preload_about")),
+    modes.length ? h("div", { id: "preload-modes" }, ...modes.map((m) => h("label", { class: "check", style: "display:flex;gap:8px;margin:6px 0" },
+      h("input", { type: "radio", name: "preload-mode", value: m.id, checked: m.id === chosen, onchange: () => (d.preloadMode = m.recommended ? "" : m.id) }),
+      h("span", {}, h("b", {}, m.label), m.recommended ? h("span", { class: "badge" }, tr("ui.preload.recommended")) : null, h("div", { class: "muted small" }, m.about))))) : h("p", { class: "muted" }, tr("ui.layer.no_preload_modes")),
+    kind?.pipelineLibrary ? h("h4", {}, tr("ui.library.title")) : null,
+    kind?.pipelineLibrary ? (!d.id ? h("p", { class: "muted" }, tr("ui.layer.save_first")) : !pg ? loading() : h("div", { id: "layer-library" },
+      h("p", {}, pg.libraryMissing ? tr("ui.library.layer_missing", { n: pg.libraryMissing.toLocaleString(), total: pg.libraryPipelines.toLocaleString() }) : tr("ui.library.layer_has_all", { total: pg.libraryPipelines.toLocaleString() })),
+      h("div", { class: "row" }, btn(tr("ui.library.copy_in"), async () => {
+        const n = await api.pipelineSeed(d.id);
+        await loadLayerInfo(d.id);
+        return tr("ui.library.copied_in", { n: n.toLocaleString(), name: d.name });
+      }, "b primary", { id: "library-copy-in", disabled: !pg.libraryMissing || !!S.running }), h("span", { class: "muted small" }, tr("ui.library.copy_in_about"))))) : null];
+}
+
+/** One runtime on the Files tab: found or not, where, how the layer gets it, and its buttons. */
+function fileRow(d: Install, r: FileResult): HTMLElement {
+  const where = d.fileDirs![r.component] ?? "";
+  const copy = d.fileCopy![r.component] ?? "";
+  const folderName = r.folder.replace(/^.*[\\/]/, "") || ".";
+  const whereSel = h("select", { "data-file-where": r.component, onchange: async (e: Event) => {
+    if ((e.target as HTMLSelectElement).value === "chosen") {
+      const f = await pickFolder(where || r.folder);
+      if (f) d.fileDirs![r.component] = f;
+    } else delete d.fileDirs![r.component];
+    render();
+  } }, h("option", { value: "", selected: !where }, tr("ui.files.where_auto")), h("option", { value: "chosen", selected: !!where }, where ? tr("ui.files.where_chosen", { dir: where }) : tr("ui.files.where_choose")));
+  const howSel = h("select", { "data-file-how": r.component, onchange: (e: Event) => {
+    const v = (e.target as HTMLSelectElement).value;
+    if (v) d.fileCopy![r.component] = v; else delete d.fileCopy![r.component];
+  } }, h("option", { value: "", selected: !copy }, tr("ui.files.how_told")),
+    ...[...new Set([folderName, "dlss", "."])].map((sub) => h("option", { value: sub, selected: copy === sub }, sub === "." ? tr("ui.files.how_copy_exe") : tr("ui.files.how_copy", { sub }))));
+  const exeDir = exeFolder(d);
+  const args = scriptArgs(r.script, exeDir);
+  return h("div", { class: "checkline", "data-component": r.component },
+    h("div", { class: "row" }, h("span", { class: CLS[r.status] }, ICON[r.status]), h("b", {}, r.label), r.required ? h("span", { class: "badge" }, tr("ui.badge.required")) : null,
+      h("span", { class: "small" }, r.detail), h("span", { class: "spacer" }),
+      btn(tr("ui.files.find"), () => findFileDialog(d, r), "b small", { "data-find": r.component }),
+      btn(tr("ui.files.import"), async () => {
+        const f = await pickFile(undefined, ["dll"]);
+        if (!f) return;
+        const to = await api.importComponentFile(d.id, r.component, f);
+        await loadLayerInfo(d.id);
+        return tr("ui.files.imported", { to });
+      }, "b small"),
+      r.status === "ok" ? null : btn(tr("ui.files.get"), () => runScript(r.script, args, () => loadLayerInfo(d.id)), "b small", { title: r.script })),
+    h("div", { class: "muted small" }, r.purpose, " · ", r.folder),
+    h("div", { class: "row small" }, h("span", {}, tr("ui.files.where")), whereSel, h("span", {}, tr("ui.files.how")), howSel),
+    r.copyBlocked?.length ? h("div", { class: "row warn small" }, tr("ui.files.copy_blocked", { files: r.copyBlocked.join(", "), to: r.copyTo ?? "" }), h("span", { class: "spacer" }),
+      btn(tr("ui.files.replace"), async () => { const n = await api.replaceFileCopies(d.id, r.component); await loadLayerInfo(d.id); return tr("ui.files.replaced", { n }); }, "b small danger")) : null,
+    r.component === "FrameWarp" ? h("div", { class: "muted small" }, tr("ui.files.framewarp_note")) : null);
+}
+
+/** "Find on this PC": copies of a runtime's file in other layers, NVIDIA's folder and Downloads. */
+async function findFileDialog(d: Install, r: FileResult) {
+  modal(h("h2", {}, tr("ui.files.find_title", { label: r.label })), h("div", { class: "spinner" }));
+  const found = await api.findComponentFiles(r.component).catch((e) => { closeModal(); throw e; });
+  const use = (p: string) => async () => {
+    d.fileDirs![r.component] = p.replace(/[\\/][^\\/]*$/, "");
+    closeModal();
+    render();
+    return tr("ui.files.use_done", { dir: d.fileDirs![r.component] });
+  };
+  modal(h("h2", {}, tr("ui.files.find_title", { label: r.label })),
+    found.length ? h("div", {}, ...found.map((f) => h("div", { class: "row", "data-found-file": f.path },
+      h("span", {}, h("b", {}, f.path), h("div", { class: f.known ? "ok small" : "warn small" }, f.known ? tr("ui.files.known_build") : tr("ui.files.other_build"), " · ", kb(f.bytes), f.layer ? ` · ${f.layer}` : "")),
+      h("span", { class: "spacer" }), btn(tr("ui.files.use"), use(f.path), "b primary"),
+      btn(tr("ui.files.copy_here"), async () => { const to = await api.importComponentFile(d.id, r.component, f.path); closeModal(); await loadLayerInfo(d.id); return tr("ui.files.imported", { to }); }))))
+      : h("p", { class: "muted" }, tr("ui.files.none_found")),
+    h("p", { class: "muted small" }, tr("ui.files.use_about")),
+    h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.findDialog.close"), closeModal)));
+}
+
+/** The Launch options tab: named options, options found in the layer, command line, every-layer
+ *  lines and the extra environment. */
+function launchTab(d: Install, info: typeof layerInfo, kind: Kind | undefined, ver: string | null): Kid[] {
+  const opts = optionFields(d.kind, d.options, () => tr("ui.installForm.layer_default"), ver);
+  const pg = info?.page;
+  const named = new Set((kind?.launchOptions ?? []).map((o) => o.env).filter(Boolean) as string[]);
+  // Found in the layer.
+  const foundBox = h("div", { id: "found-options" });
+  const drawFound = (found: Found | null | undefined) => {
+    if (!d.id) { foundBox.replaceChildren(h("p", { class: "muted" }, tr("ui.layer.save_first"))); return; }
+    if (!found) {
+      foundBox.replaceChildren(h("p", { class: "muted small" }, tr("ui.found.not_yet")),
+        btn(tr("ui.found.look"), async () => { foundBox.replaceChildren(h("div", { class: "spinner" })); const f = await api.discoverOptions(d.id, false); if (layerInfo?.page) layerInfo.page.found = f; render(); }, "b primary", { id: "found-look" }));
+      return;
+    }
+    const vars = found.vars.filter((v) => !named.has(v.name));
+    const list = h("div", { class: "found-list" });
+    const fill = () => {
+      const q = foundSearch.toLowerCase();
+      const set = vars.filter((v) => d.foundEnv![v.name]);
+      const match = vars.filter((v) => !d.foundEnv![v.name] && (!q || `${v.name} ${v.about}`.toLowerCase().includes(q)))
+        .sort((a, b) => (a.source === b.source ? a.name.localeCompare(b.name) : a.source === "docs" ? -1 : 1));
+      const shown = [...set, ...match.slice(0, q ? 80 : 30)];
+      list.replaceChildren(...shown.map((v) => h("div", { class: "key", "data-found-var": v.name },
+        h("div", {}, h("b", { class: "mono" }, v.name), h("span", { class: "badge" }, v.source === "docs" ? tr("ui.found.documented") : tr("ui.found.in_program")),
+          h("div", { class: "desc" }, v.about || tr("ui.found.undocumented")), v.values || v.default ? h("div", { class: "desc" }, [v.values && tr("ui.found.values", { v: v.values }), v.default && tr("ui.found.default", { v: v.default })].filter(Boolean).join(" · ")) : null),
+        h("div", {}, h("input", { value: d.foundEnv![v.name] ?? "", placeholder: v.default || tr("ui.found.unset"), oninput: (e: Event) => { const x = (e.target as HTMLInputElement).value.trim(); if (x) d.foundEnv![v.name] = x; else delete d.foundEnv![v.name]; } })))),
+        match.length > shown.length - set.length ? h("p", { class: "muted small" }, tr("ui.found.more", { n: match.length - (shown.length - set.length) })) : "");
+    };
+    foundBox.replaceChildren(
+      h("div", { class: "row" }, h("input", { placeholder: tr("ui.renderEditor.search"), value: foundSearch, id: "found-search", oninput: (e: Event) => { foundSearch = (e.target as HTMLInputElement).value; fill(); } }),
+        h("span", { class: "muted small" }, tr("ui.found.count", { docs: vars.filter((v) => v.source === "docs").length, exe: vars.filter((v) => v.source === "exe").length })), h("span", { class: "spacer" }),
+        btn(tr("ui.found.look_again"), async () => { foundBox.replaceChildren(h("div", { class: "spinner" })); const f = await api.discoverOptions(d.id, true); if (layerInfo?.page) layerInfo.page.found = f; render(); })),
+      h("p", { class: "muted small" }, tr("ui.found.about")), list);
+    fill();
+  };
+  drawFound(pg?.found);
+  // Command line.
+  const flags = pg?.found?.flags ?? [];
+  const argBox = h("input", { id: "layer-args", value: joinArgs(d.args), placeholder: "--stream-budget 6000", oninput: (e: Event) => { d.args = [(e.target as HTMLInputElement).value]; preview(); } }) as HTMLInputElement;
+  const gameBox = h("input", { id: "layer-game-args", value: joinArgs(d.gameArgs), oninput: (e: Event) => { d.gameArgs = [(e.target as HTMLInputElement).value]; preview(); } }) as HTMLInputElement;
+  const shown = h("div", { class: "mono small", id: "command-preview" });
+  const preview = () => {
+    const exe = d.exe.replace(/^.*[\\/]/, "") || "layer.exe";
+    const play = (kind?.play ?? []).filter((a) => !a.startsWith("{") && a !== "--");
+    shown.textContent = [exe, ...play, argBox.value.trim(), "--", gameBox.value.trim()].filter(Boolean).join(" ").replace(/ --$/, "");
+  };
+  preview();
+  const add = (f: FoundFlag) => () => { argBox.value = `${argBox.value.trim()} ${f.flag}${f.value ? " " : ""}`.trim(); d.args = [argBox.value]; preview(); argBox.focus(); };
+  const cmd = fold("layer-command-line", { id: "layer-command-line" }, tr("ui.layer.command_line"),
+    h("p", { class: "muted small" }, tr("ui.layer.command_line_about")),
+    field(tr("ui.layer.args"), argBox), field(tr("ui.layer.game_args"), gameBox),
+    h("p", { class: "small" }, tr("ui.layer.command_preview")), shown,
+    flags.length ? h("div", { id: "help-flags" }, h("p", { class: "muted small" }, tr("ui.layer.help_flags")),
+      ...flags.filter((f) => !["--execute", "--console", "--lang"].includes(f.flag) && (!f.verb || f.verb === (kind?.play?.[0] ?? ""))).map((f) => h("div", { class: "row small", "data-flag": f.flag },
+        h("b", { class: "mono" }, `${f.flag}${f.value ? ` ${f.value}` : ""}`), h("span", { class: "muted" }, f.about), h("span", { class: "spacer" }), btn(tr("ui.layer.add_flag"), add(f), "b small")))) : h("p", { class: "muted small" }, tr("ui.layer.help_flags_none")));
+  // Every layer.
+  const glob = S.config.globalEnv ?? [];
+  const every = fold("layer-every", { id: "layer-every" }, tr("ui.everyLayer.on_layer_title", { n: glob.filter((g) => g.on).length }),
+    glob.length ? h("div", {}, ...glob.map((g) => h("label", { class: "check", style: "display:flex;gap:8px;margin:4px 0", "data-global": g.line },
+      h("input", { type: "checkbox", checked: !d.globalOff!.includes(lineName(g.line)), disabled: !g.on, onchange: (e: Event) => {
+        const n = lineName(g.line);
+        d.globalOff = d.globalOff!.filter((x) => x !== n);
+        if (!(e.target as HTMLInputElement).checked) d.globalOff.push(n);
+      } }), h("span", { class: g.on ? "mono" : "mono muted" }, g.line), g.on ? null : h("span", { class: "muted small" }, tr("ui.everyLayer.off_everywhere"))))) : h("p", { class: "muted small" }, tr("ui.everyLayer.none_yet")),
+    h("p", { class: "muted small" }, tr("ui.everyLayer.on_layer_about")));
+  const env = h("textarea", { oninput: (e: Event) => (d.extraEnv = (e.target as HTMLTextAreaElement).value.split(/\r?\n/)) }, d.extraEnv.join("\n"));
+  const envIni = pg?.envIni ? h("div", { class: "warn", id: "env-ini" }, tr("ui.layer.env_ini", { path: pg.envIni, names: Object.keys(pg.envIniValues).join(", ") || "-" })) : null;
+  return [h("p", { class: "muted small" }, tr("ui.layer.launch_about")), envIni,
+    opts.length ? h("h4", {}, tr("ui.installForm.launch_options")) : null,
+    opts.length ? h("p", { class: "muted small" }, tr("ui.installForm.layer_default_leaves_the_variable_unset")) : null,
+    ...opts,
+    fold("layer-found", { id: "layer-found" }, tr("ui.found.title", { n: Object.keys(d.foundEnv!).length }), foundBox),
+    cmd, every,
+    fold("layer-advanced", { id: "layer-advanced" }, tr("ui.layer.advanced"),
+      field(tr("ui.installForm.extra_environment_name_value_per_line"), env),
+      h("p", { class: "muted small" }, tr("ui.installForm.changing_a_larp_value_changes_the")))];
+}
+
+/** Options & paths → For every layer: NAME=value lines passed to every layer, each with a tick. */
+function everyLayerPanel(): HTMLElement {
+  const lines: GlobalVar[] = (S.config.globalEnv ?? []).map((g) => ({ ...g }));
+  const list = h("div", { id: "every-layer-list" });
+  const draw = () => list.replaceChildren(...lines.map((g, i) => h("div", { class: "row", "data-every": String(i) },
+    h("input", { type: "checkbox", checked: g.on, title: tr("ui.everyLayer.on"), onchange: (e: Event) => (g.on = (e.target as HTMLInputElement).checked) }),
+    h("input", { class: "mono", style: "flex:1", value: g.line, placeholder: "LARP_RT=HARDWARE", oninput: (e: Event) => (g.line = (e.target as HTMLInputElement).value) }),
+    btn(tr("ui.everyLayer.remove"), () => { lines.splice(i, 1); draw(); }, "b small"))),
+    lines.length ? "" : h("p", { class: "muted small" }, tr("ui.everyLayer.none_yet")));
+  draw();
+  return h("div", { class: "panel", id: "every-layer" }, h("h3", { style: "margin-top:0" }, tr("ui.everyLayer.title")),
+    h("p", { class: "muted small" }, tr("ui.everyLayer.about")), list,
+    h("div", { class: "row" }, btn(tr("ui.everyLayer.add"), () => { lines.push({ line: "", on: true }); draw(); (list.querySelector("[data-every]:last-child input.mono") as HTMLInputElement | null)?.focus(); }),
+      h("span", { class: "spacer" }),
+      btn(tr("ui.launcherOptions.save"), async () => {
+        const bad = lines.find((g) => g.line.trim() && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(g.line.trim()));
+        if (bad) throw new Error(tr("ui.everyLayer.bad_line", { line: bad.line }));
+        await api.saveGlobalEnv(lines.filter((g) => g.line.trim()));
+        await refresh();
+        return tr("ui.launcherOptions.saved");
+      }, "b primary", { id: "every-layer-save" })));
+}
+
+// ---------- preload choices ----------
+/** Steps still to run after the current one (a preload choice of several steps). */
+let pendingSteps: { steps: string[]; playerId: string; installId: string } | null = null;
+
+function preloadModesOf(inst: Install | null): PreloadMode[] {
+  return (inst && S.kindDefs?.[inst.kind]?.preloadModes) || [];
+}
+function chosenMode(inst: Install | null): PreloadMode | null {
+  const modes = preloadModesOf(inst);
+  return modes.find((m) => m.id === inst?.preloadMode) ?? modes.find((m) => m.recommended) ?? modes[0] ?? null;
+}
+
+/** Runs a preload choice: the layer's settings list first when it has none, then each step. */
+async function runPreload(p: Player, inst: Install, mode: PreloadMode | null) {
+  const steps = [...(mode?.steps ?? ["preload"])];
+  const iv = S.installs.find((x) => x.install.id === inst.id);
+  if (iv && !iv.reference && isLarpFamily(S.kindDefs?.[inst.kind])) steps.unshift("reference");
+  const first = steps.shift()!;
+  pendingSteps = steps.length ? { steps, playerId: p.id, installId: inst.id } : null;
+  await startRun(() => api.tool(first, p.id, inst.id));
+  if (first === "reference") toast(tr("ui.preload.reference_first"));
+}
+
+/** The ▾ beside Preload: the layer's choices, each with its sentence. */
+function preloadMenu(p: Player, inst: Install) {
+  const modes = preloadModesOf(inst);
+  const cur = chosenMode(inst);
+  modal(h("h2", {}, tr("ui.preload.title", { name: inst.name })),
+    h("p", { class: "muted small" }, tr("ui.preload.about")),
+    ...modes.map((m) => h("div", { class: "checkline", "data-preload-mode": m.id },
+      h("div", { class: "row" }, h("b", {}, m.label), m.recommended ? h("span", { class: "badge" }, tr("ui.preload.recommended")) : null, m.id === cur?.id ? h("span", { class: "badge" }, tr("ui.preload.chosen")) : null,
+        h("span", { class: "spacer" }), btn(tr("ui.preload.run"), () => { closeModal(); return runPreload(p, inst, m); }, "b primary", { disabled: !!S.running })),
+      h("div", { class: "muted small" }, m.about))),
+    h("p", { class: "muted small" }, tr("ui.preload.change_default")),
+    h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.findDialog.close"), closeModal)));
+}
+
+/** After a step of a preload choice: the next one, unless it failed. */
+async function nextPreloadStep(e: RunEnded) {
+  const q = pendingSteps;
+  if (!q) return;
+  const ok = e.code === 0 || e.mode === "reference";
+  if (!ok) { pendingSteps = null; toast(tr("ui.preload.stopped"), true); return; }
+  const next = q.steps.shift()!;
+  if (!q.steps.length) pendingSteps = null;
+  await startRun(() => api.tool(next, q.playerId, q.installId));
+}
+
+// ---------- Tools: pipeline library, portable copy ----------
+function libraryPanel(): HTMLElement {
+  const box = h("div", { id: "library" }, h("div", { class: "spinner" }));
+  const show = async () => {
+    const l = await api.pipelineLibrary();
+    box.replaceChildren(
+      h("p", {}, l.pipelines ? tr("ui.library.holds", { n: l.pipelines.toLocaleString(), size: kb(l.bytes) }) : tr("ui.library.empty")),
+      l.sources.length ? h("table", {}, h("tr", {}, h("th", {}, tr("ui.library.layer")), h("th", {}, tr("ui.library.added")), h("th", {}, tr("ui.library.when"))),
+        ...l.sources.map((s) => h("tr", {}, h("td", {}, s.layer), h("td", {}, s.added.toLocaleString()), h("td", { class: "small" }, when(s.time))))) : "",
+      h("div", { class: "row" }, btn(tr("ui.library.collect_now"), async () => { const n = await api.pipelineCollectAll(); await show(); return tr("ui.library.collected", { n: n.toLocaleString() }); }, "b", { id: "library-collect" }),
+        btn(tr("ui.modsDialog.open_folder"), () => api.open(l.folder))));
+  };
+  void show().catch((e) => box.replaceChildren(h("p", { class: "bad" }, String(e))));
+  return h("div", { class: "panel" }, h("p", { class: "muted small" }, tr("ui.library.about")), box);
+}
+
+async function portableDialog() {
+  modal(h("h2", {}, tr("ui.portable.title")), h("div", { class: "spinner" }));
+  const plan = await api.portablePlan().catch((e) => { closeModal(); throw e; });
+  const req: PortableRequest = { dest: "", layers: plan.layers.map((l) => ({ id: l.id, cache: "small" })), library: true, profiles: true, players: false };
+  const size = h("b", { id: "portable-size" });
+  const total = () => {
+    let b = 0;
+    for (const c of req.layers) {
+      const l = plan.layers.find((x) => x.id === c.id)!;
+      b += l.layerBytes + (c.cache === "whole" ? l.cacheBytes : c.cache === "small" ? l.smallBytes : 0);
+    }
+    if (req.library) b += plan.libraryBytes;
+    if (req.profiles) b += plan.profilesBytes;
+    if (req.players) b += plan.playersBytes;
+    size.textContent = kb(b);
+  };
+  const dest = h("input", { id: "portable-dest", style: "flex:1", placeholder: tr("ui.portable.dest_pick"), oninput: (e: Event) => (req.dest = (e.target as HTMLInputElement).value.trim()) }) as HTMLInputElement;
+  const tick = (label: string, on: boolean, set: (v: boolean) => void, note: string, id: string) =>
+    h("label", { class: "check", style: "display:flex;gap:8px;margin:4px 0" }, h("input", { type: "checkbox", id, checked: on, onchange: (e: Event) => { set((e.target as HTMLInputElement).checked); total(); } }), h("span", {}, label, h("span", { class: "muted small" }, ` · ${note}`)));
+  const layerRows = plan.layers.map((l) => {
+    const c = req.layers.find((x) => x.id === l.id)!;
+    const inc = { on: true };
+    const sel = h("select", { "data-portable-cache": l.id, onchange: (e: Event) => { c.cache = (e.target as HTMLSelectElement).value as "small"; total(); } },
+      h("option", { value: "small", selected: true }, tr("ui.portable.cache_small", { size: kb(l.smallBytes) })),
+      h("option", { value: "whole" }, tr("ui.portable.cache_whole", { size: kb(l.cacheBytes) })),
+      h("option", { value: "none" }, tr("ui.portable.cache_none")));
+    return h("div", { class: "row", "data-portable-layer": l.id },
+      h("input", { type: "checkbox", checked: true, onchange: (e: Event) => {
+        inc.on = (e.target as HTMLInputElement).checked;
+        req.layers = inc.on ? [...req.layers, c] : req.layers.filter((x) => x.id !== l.id);
+        total();
+      } }), h("b", {}, l.name), h("span", { class: "muted small" }, kb(l.layerBytes)), h("span", { class: "spacer" }), sel);
+  });
+  const bar = h("div", { style: "width:0%" });
+  const status = h("div", { class: "muted small", id: "portable-status" });
+  portableProgress = (p) => { bar.style.width = `${p.total ? (p.done / p.total) * 100 : 100}%`; status.textContent = tr("ui.portable.progress", { done: kb(p.done), total: kb(p.total), left: kb(Math.max(0, p.total - p.done)) }); };
+  const go = btn(tr("ui.portable.copy"), async () => {
+    if (!req.dest) throw new Error(tr("ui.portable.dest_pick"));
+    go.setAttribute("disabled", "");
+    try {
+      const out = await api.portableMake(req);
+      status.textContent = tr("ui.portable.done", { dest: out });
+      return tr("ui.portable.done", { dest: out });
+    } finally { go.removeAttribute("disabled"); }
+  }, "b primary", { id: "portable-go" });
+  modal(h("h2", {}, tr("ui.portable.title")), h("p", { class: "muted small" }, tr("ui.portable.about")),
+    h("h3", {}, tr("ui.portable.step_where")),
+    h("div", { class: "row" }, dest, btn(tr("ui.portable.choose"), async () => { const f = await pickFolder(); if (f) { req.dest = f; dest.value = f; } })),
+    h("h3", {}, tr("ui.portable.step_what")), ...layerRows,
+    h("p", { class: "muted small" }, tr("ui.portable.cache_about")),
+    tick(tr("ui.portable.library"), req.library, (v) => (req.library = v), kb(plan.libraryBytes), "portable-library"),
+    tick(tr("ui.portable.profiles"), req.profiles, (v) => (req.profiles = v), kb(plan.profilesBytes), "portable-profiles"),
+    tick(tr("ui.portable.players"), req.players, (v) => (req.players = v), tr("ui.portable.players_note", { size: kb(plan.playersBytes) }), "portable-players"),
+    h("h3", {}, tr("ui.portable.step_copy")),
+    h("p", {}, tr("ui.portable.total"), " ", size),
+    h("div", { class: "bar", style: "margin:8px 0 4px" }, bar), status,
+    h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.findDialog.close"), closeModal), go));
+  total();
+}
+let portableProgress: ((p: { done: number; total: number; file: string }) => void) | null = null;
+void listen<{ done: number; total: number; file: string }>("portable-progress", (ev) => portableProgress?.(ev.payload));
+
+// ---------- frame-rate details ----------
+/** A small line or scatter chart, drawn here (nothing is downloaded). */
+function chart(points: [number, number][], opts: { scatter?: boolean; xLabel: string; yLabel: string; id: string }): HTMLElement {
+  const W = 560, H = 180, L = 44, B = 28, T = 8, R = 8;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("class", "chart");
+  svg.setAttribute("id", opts.id);
+  const el = (tag: string, a: Record<string, string | number>, text?: string) => {
+    const e = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(a)) e.setAttribute(k, String(v));
+    if (text !== undefined) e.textContent = text;
+    svg.append(e);
+    return e;
+  };
+  if (!points.length) return h("p", { class: "muted small" }, tr("ui.details.no_data"));
+  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+  const [x0, x1] = [Math.min(...xs), Math.max(...xs) || 1];
+  const y1 = Math.max(...ys) * 1.05 || 1;
+  const X = (x: number) => L + ((x - x0) / (x1 - x0 || 1)) * (W - L - R);
+  const Y = (y: number) => T + (1 - y / y1) * (H - T - B);
+  for (let i = 0; i <= 4; i++) {
+    const v = (y1 * i) / 4;
+    el("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), class: "grid" });
+    el("text", { x: L - 4, y: Y(v) + 4, "text-anchor": "end", class: "axis" }, v.toFixed(0));
+  }
+  el("text", { x: L, y: H - 6, class: "axis" }, `${x0.toFixed(0)}`);
+  el("text", { x: W - R, y: H - 6, "text-anchor": "end", class: "axis" }, `${x1.toFixed(0)} ${opts.xLabel}`);
+  el("text", { x: L + 4, y: T + 10, class: "axis" }, opts.yLabel);
+  if (opts.scatter) for (const [x, y] of points) el("circle", { cx: X(x), cy: Y(y), r: 2.2, class: "dot" });
+  else el("polyline", { points: points.map(([x, y]) => `${X(x).toFixed(1)},${Y(y).toFixed(1)}`).join(" "), class: "line" });
+  return h("div", { class: "chart-box" }, svg as unknown as HTMLElement);
+}
+
+async function detailsDialog(log: string, title?: string) {
+  const d = await api.perfDetails(log);
+  if (!d) return tr("ui.details.none");
+  const t0 = d.samples.find((s) => s.t > 0)?.t ?? 0;
+  const mm = (t: number) => (t0 && t ? (t - t0) / 60 : 0);
+  const reading = d.fpsPer1000Draws != null && d.correlation != null
+    ? ((v) => Math.abs(d.correlation!) >= 0.5 ? tr("ui.details.draws_strong", v) : Math.abs(d.correlation!) >= 0.2 ? tr("ui.details.draws_some", v) : tr("ui.details.draws_weak", v))({ n: Math.abs(d.fpsPer1000Draws).toFixed(1), dir: d.fpsPer1000Draws >= 0 ? tr("ui.details.drops") : tr("ui.details.rises") })
+    : tr("ui.details.draws_none");
+  modal(h("div", { class: "row modal-head" }, h("h2", {}, title ?? tr("ui.details.title")), h("span", { class: "spacer" }), btn(tr("ui.findDialog.close"), closeModal)),
+    d.perf ? perfPanel(d.perf) : null,
+    h("h3", {}, tr("ui.details.over_time")), chart(d.samples.map((s, i) => [t0 ? mm(s.t) : i, s.fps]), { xLabel: tr("ui.details.min"), yLabel: tr("ui.details.fps"), id: "chart-time" }),
+    h("h3", {}, tr("ui.details.vs_draws")), h("p", { id: "draws-reading" }, reading),
+    chart(d.samples.filter((s) => s.draws != null).map((s) => [s.draws!, s.fps]), { scatter: true, xLabel: tr("ui.details.draws"), yLabel: tr("ui.details.fps"), id: "chart-draws" }),
+    d.bands.length ? h("table", { id: "bands" }, h("tr", {}, h("th", {}, tr("ui.details.draws_band")), h("th", {}, tr("ui.details.avg_fps")), h("th", {}, tr("ui.details.reports"))),
+      ...d.bands.map((b) => h("tr", {}, h("td", {}, `${b.drawsFrom.toFixed(0)}–${b.drawsTo.toFixed(0)}`), h("td", {}, b.avgFps.toFixed(1)), h("td", {}, String(b.count))))) : null,
+    h("h3", {}, tr("ui.details.other")),
+    h("p", {}, [d.avgPreparingMs != null && tr("ui.details.preparing", { ms: d.avgPreparingMs.toFixed(2) }), d.mostBeingMade != null && tr("ui.details.being_made", { n: d.mostBeingMade.toLocaleString() })].filter(Boolean).join(" · ") || tr("ui.details.no_data")),
+    d.worst.length ? h("div", {}, h("h3", {}, tr("ui.details.worst")), h("table", { id: "worst" }, h("tr", {}, h("th", {}, tr("ui.details.at")), h("th", {}, tr("ui.details.fps")), h("th", {}, tr("ui.details.draws")), h("th", {}, tr("ui.details.pipelines_being_made"))),
+      ...d.worst.map((s) => h("tr", {}, h("td", {}, t0 ? tr("ui.details.at_min", { m: mm(s.t).toFixed(1) }) : "?"), h("td", {}, s.fps.toFixed(1)), h("td", {}, s.draws != null ? s.draws.toFixed(0) : "?"), h("td", {}, s.beingMade != null ? String(s.beingMade) : "?"))))) : null);
 }
 
 const ICON: Record<string, string> = { ok: "✓", warn: "⚠", bad: "✗", info: "ℹ" };
@@ -1190,7 +1683,15 @@ async function afterAddInstall(inst: Install, added: boolean) {
       for (const c of res) checkResults[c.id] = c;
       adminBox.replaceChildren(...(res.length ? res.map((c) => checkRow(c, inst.id)) : [h("p", { class: "muted" }, tr("ui.afterAddInstall.nothing_to_check_on_this_pc"))]));
     }, "b primary")));
-  modal(h("h2", {}, added ? `${inst.name} added` : `${inst.name}`), h("h3", {}, tr("ui.afterAddInstall.install_files")), fileRows(f, exeFolder(inst), async () => { const f2 = await api.installFiles(inst.id); document.querySelector(".modal table.files")?.parentElement?.replaceWith(fileRows(f2, exeFolder(inst))); }),
+  const kindDef = S.kindDefs?.[inst.kind];
+  const lib = added && kindDef?.pipelineLibrary ? await api.layerPage(inst.id).catch(() => null) : null;
+  const libBox = lib && lib.libraryMissing ? h("div", { class: "panel inner", id: "offer-library" },
+    h("p", {}, tr("ui.library.offer", { n: lib.libraryMissing.toLocaleString() })),
+    h("div", { class: "row" }, btn(tr("ui.library.offer_yes"), async () => {
+      const n = await api.pipelineSeed(inst.id);
+      libBox!.replaceChildren(h("p", { class: "ok" }, tr("ui.library.copied_in", { n: n.toLocaleString(), name: inst.name })));
+    }, "b primary"))) : null;
+  modal(h("h2", {}, added ? tr("ui.afterAddInstall.added", { name: inst.name }) : `${inst.name}`), libBox, h("h3", {}, tr("ui.afterAddInstall.install_files")), fileRows(f, exeFolder(inst), async () => { const f2 = await api.installFiles(inst.id); document.querySelector(".modal table.files")?.parentElement?.replaceWith(fileRows(f2, exeFolder(inst))); }),
     h("h3", {}, tr("ui.afterAddInstall.pc_checks_that_need_administrator_rights")), adminBox,
     h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.afterAddInstall.close"), closeModal, "b primary")));
 }
@@ -1209,6 +1710,7 @@ function viewPaths(m: HTMLElement) {
       h("p", { class: "muted small" }, tr("ui.paths.launcher_data", { root: S.root, v1: S.portable ? tr("ui.paths.portable_paths_inside_the_launcher_folder") : tr("ui.paths.not_portable_put_portable_flag_beside") })),
       h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.paths.save"), async () => { await api.savePaths(c); await refresh(); return tr("ui.paths.saved"); }, "b primary"))));
   m.append(launcherOptions());
+  m.append(everyLayerPanel());
   viewSync(m);
   const cur = current();
   m.append(h("h3", {}, tr("ui.paths.import_into", { v0: cur ? cur.player.name : tr("ui.paths.pick_a_player_first") })));
@@ -1692,6 +2194,11 @@ function viewTools(m: HTMLElement) {
     h("div", { class: "row" }, h("span", { class: "muted small", style: "flex:1" }, tr("ui.dxcache.about")),
       btn(tr("ui.dxcache.show"), () => { showDx().catch((e) => dx.replaceChildren(h("p", { class: "bad" }, String(e)))); }, "b primary", { id: "dxcache-show" })), dx));
 
+  m.append(h("h3", {}, tr("ui.library.title")), libraryPanel());
+  m.append(h("h3", {}, tr("ui.portable.title")), h("div", { class: "panel" },
+    h("div", { class: "row" }, h("span", { class: "muted small", style: "flex:1" }, tr("ui.portable.tools_about")),
+      btn(tr("ui.portable.open"), portableDialog, "b primary", { id: "portable-open" }))));
+
   // Update from a release zip already downloaded: nothing goes online.
   m.append(h("h3", {}, tr("ui.update.title")), h("div", { class: "panel" },
     h("div", { class: "row" }, h("span", { class: "muted small", style: "flex:1" }, tr("ui.update.about", { version: S.version })),
@@ -1822,6 +2329,7 @@ function endedPanel(e: RunEnded) {
     h("div", { class: "panel" }, h("p", {}, e.summary), e.shaderSummary ? h("p", { id: "shader-summary" }, e.shaderSummary) : null,
       ...(e.notes ?? []).map((n) => h("p", { class: "warn small" }, `⚠ ${n}`))),
     e.perf ? perfPanel(e.perf) : null,
+    e.perf ? h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.details.open"), () => detailsDialog(e.log), "b", { id: "perf-details" })) : null,
     h("div", { class: "panel" },
       h("p", { class: "muted small" }, tr("ui.endedPanel.exit_code", { v0: e.code ?? "?", v1: e.code != null && e.code < 0 ? ` (0x${(e.code >>> 0).toString(16).toUpperCase()})` : "" })), btn(tr("ui.endedPanel.open_log"), () => api.open(e.log))),
     ...e.errors.map(errorPanel),
@@ -1903,7 +2411,8 @@ void listen<RunEnded>("run-ended", async (ev) => {
     view = "running";
     render();
   }
-  toast(lastRun.summary, (lastRun.code ?? 0) !== 0);
+  toast(lastRun.summary, (lastRun.code ?? 0) !== 0 && lastRun.mode !== "reference");
+  await run(() => nextPreloadStep(lastRun!));
 });
 
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });

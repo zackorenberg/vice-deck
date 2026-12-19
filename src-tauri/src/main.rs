@@ -496,6 +496,8 @@ struct InstallView {
     dlss5: String,
     /// The layer's version and whether its shader preparation takes the console.
     caps: caps::Caps,
+    /// The layer's own settings.ini is in its data folder (its settings list's source).
+    reference: bool,
 }
 
 #[derive(Serialize)]
@@ -603,6 +605,7 @@ fn get_state(st: S) -> R<AppView> {
                     .to_string()
                 },
                 caps: caps::caps(&st.root, i, kinds.kinds.get(&i.kind)),
+                reference: layerdata::reference_ini(&st.root, i).is_file(),
                 install: i.clone(),
             }
         })
@@ -728,6 +731,19 @@ fn layer_page(st: S, install_id: String) -> R<LayerPage> {
         library_missing: if lib { pipelines::missing(&st.root, &inst) } else { 0 },
         library_pipelines: if lib { pipelines::library(&st.root).pipelines } else { 0 },
     })
+}
+
+/// "Make it again": the layer's own settings.ini goes to `_to_delete`, so the next start in
+/// its data folder writes a fresh one.
+#[tauri::command]
+fn reference_set_aside(st: S, install_id: String) -> R<()> {
+    let cfg = st.cfg.lock().unwrap().clone();
+    let inst = cfg.install(&install_id).cloned().ok_or(tr!("main.add_an_install_first"))?;
+    let f = layerdata::reference_ini(&st.root, &inst);
+    if f.is_file() {
+        e(util::move_to_delete(&st.root.root, &f))?;
+    }
+    Ok(())
 }
 
 /// Looks for the options a layer has (its docs, its exe, its help); kept per exe.
@@ -928,6 +944,12 @@ fn save_install(
     install.args = install.args.iter().flat_map(|a| run::split_args(a)).collect();
     install.game_args = install.game_args.iter().flat_map(|a| run::split_args(a)).collect();
     install.extra_env.retain(|l| !l.trim().is_empty());
+    if let Some(a) = install.args.iter().find(|a| {
+        let f = a.split('=').next().unwrap_or("");
+        f == "--execute" || f == "--console" || f == "--"
+    }) {
+        return Err(tr!("main.argument_set_by_vice_deck", arg = a));
+    }
     let problems = run::validate_install(&st.root, &st.kinds.lock().unwrap(), &install);
     if !problems.is_empty() {
         return Err(problems.join("\n"));
@@ -2968,6 +2990,7 @@ fn main() {
             vram_last_run,
             save_global_env,
             layer_page,
+            reference_set_aside,
             discover_options,
             pipeline_library,
             pipeline_seed,
