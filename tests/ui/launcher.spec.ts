@@ -744,3 +744,26 @@ test.describe("For every layer, pipeline library, portable copy, frame-rate deta
     await expect(page.locator("#worst")).toContainText("41.0");
   });
 });
+
+test.describe("Quality presets", () => {
+  test("a preset writes the player's settings; pressing it again unsets it", async ({ page }) => {
+    const presets = page.locator("[data-quality='player.zac']");
+    await expect(presets.locator("button")).toHaveCount(4);
+    await page.evaluate(() => (window as unknown as { __calls: unknown[] }).__calls.splice(0));
+    await presets.locator("[data-preset='quality']").click();
+    let sent = await calls(page, "update_player");
+    expect((sent.at(-1)!.args.player as { overrides: Record<string, string> }).overrides).toEqual({ upscaler_mode: "quality", draw_scale: "100%", upscaler: "dlss" });
+    await expect(presets.locator("[data-preset='quality']")).toHaveAttribute("aria-pressed", "true");
+    // No extra button appears.
+    await expect(presets.locator("button")).toHaveCount(4);
+    await presets.locator("[data-preset='quality']").click();
+    sent = await calls(page, "update_player");
+    expect((sent.at(-1)!.args.player as { overrides: Record<string, string> }).overrides).toEqual({});
+    await expect(presets.locator("[data-preset='quality']")).toHaveAttribute("aria-pressed", "false");
+    // The row stays inside its own cell.
+    const row = await presets.boundingBox();
+    const cell = await presets.locator("xpath=..").boundingBox();
+    expect(row!.x + row!.width).toBeLessThanOrEqual(cell!.x + cell!.width + 1);
+    await page.locator(".panel.play .quick").first().screenshot({ path: "test-results/quality-presets.png" });
+  });
+});

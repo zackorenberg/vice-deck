@@ -517,29 +517,41 @@ function consoleNote(kindId: string | undefined, version: string | null, value: 
   return "";
 }
 
-/** Quality presets (Max FPS … Quality) for a player's own settings or a profile's, with Undo of
- *  exactly the keys the last one wrote. `undoKey` names whose record it is. */
+/** Quality presets (Max FPS … Quality) for a player's own settings or a profile's. Pressing the
+ *  preset in effect again unsets it: the keys it wrote get back the values they had before
+ *  (kept per player/profile under `undoKey`), or are removed when there is no such record. */
 function qualityRow(presets: QualityPreset[], effective: Record<string, string>, current: Record<string, string>, undoKey: string, write: (next: Record<string, string>) => Promise<unknown>): HTMLElement {
   const nvidia = gpu?.vendor === "nvidia";
   const settingsOf = (pr: QualityPreset) => ({ ...pr.settings, ...(nvidia ? pr.settingsNvidia : pr.settingsOther) });
   const key = `vd.undo.${undoKey}`;
-  const undo = (() => { try { return JSON.parse(localStorage.getItem(key) ?? "null") as { label: string; prev: Record<string, string | null> } | null; } catch { return null; } })();
+  const undo = (() => { try { return JSON.parse(localStorage.getItem(key) ?? "null") as { id?: string; label: string; prev: Record<string, string | null> } | null; } catch { return null; } })();
   const matches = (pr: QualityPreset) => Object.entries(settingsOf(pr)).every(([k, v]) => k === "frame_generation" || k === "frame_generator" || (effective[k] ?? "default") === v);
+  const unset = async (pr: QualityPreset) => {
+    const next = { ...current };
+    const prev = undo && (undo.id ?? undo.label) === (undo.id ? pr.id : pr.label) ? undo.prev : null;
+    for (const k of Object.keys(settingsOf(pr))) {
+      const v = prev ? prev[k] ?? null : null;
+      if (v === null) delete next[k]; else next[k] = v;
+    }
+    localStorage.removeItem(key);
+    await write(next);
+    return tr("ui.quality.undone", { label: pr.label });
+  };
+  const apply = async (pr: QualityPreset) => {
+    const set = settingsOf(pr);
+    // A preset over another keeps the values from before the first one, so unsetting goes all the way back.
+    const base = undo?.prev ?? {};
+    const prev = Object.fromEntries(Object.keys(set).map((k) => [k, k in base ? base[k] : current[k] ?? null]));
+    localStorage.setItem(key, JSON.stringify({ id: pr.id, label: pr.label, prev }));
+    await write({ ...current, ...set });
+    return tr("ui.quality.applied", { label: pr.label });
+  };
   return h("span", { class: "qrow wrap", "data-quality": undoKey },
-    ...presets.map((pr) => btn(pr.label, async () => {
-      const set = settingsOf(pr);
-      const prev = Object.fromEntries(Object.keys(set).map((k) => [k, current[k] ?? null]));
-      localStorage.setItem(key, JSON.stringify({ label: pr.label, prev }));
-      await write({ ...current, ...set });
-      return tr("ui.quality.applied", { label: pr.label });
-    }, matches(pr) ? "b small primary" : "b small", { title: pr.about, "data-preset": pr.id })),
-    undo ? btn(tr("ui.quality.undo", { label: undo.label }), async () => {
-      const next = { ...current };
-      for (const [k, v] of Object.entries(undo.prev)) { if (v === null) delete next[k]; else next[k] = v; }
-      localStorage.removeItem(key);
-      await write(next);
-      return tr("ui.quality.undone", { label: undo.label });
-    }, "b small", { id: `undo-${undoKey}` }) : null);
+    ...presets.map((pr) => {
+      const on = matches(pr);
+      return btn(pr.label, () => (on ? unset(pr) : apply(pr)), on ? "b small primary" : "b small",
+        { title: on ? tr("ui.quality.press_again_to_unset", { about: pr.about }) : pr.about, "data-preset": pr.id, "aria-pressed": on ? "true" : "false" });
+    }));
 }
 
 function editPlayer(p: Player) {

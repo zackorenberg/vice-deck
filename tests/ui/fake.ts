@@ -16,6 +16,12 @@ export const vodka: Kind = {
     option("dlss5", "DLSS 5 (experimental)", null, [["on", "On", null], ["off", "Off", null]]),
   ],
   mods: { dirEnv: "LARP_MODS_DIR", offEnv: "LARP_NO_MODS" },
+  qualityPresets: [
+    { id: "max-fps", label: "Max FPS", about: "Fast.", settings: { upscaler_mode: "performance", draw_scale: "50%" }, settingsNvidia: { upscaler: "dlss" }, settingsOther: { upscaler: "fsr" } },
+    { id: "performance", label: "Performance", about: "Smooth.", settings: { upscaler_mode: "balanced", draw_scale: "70%" }, settingsNvidia: { upscaler: "dlss" }, settingsOther: { upscaler: "fsr" } },
+    { id: "balanced", label: "Balanced", about: "Mix.", settings: { upscaler_mode: "quality", draw_scale: "80%" }, settingsNvidia: { upscaler: "dlss" }, settingsOther: { upscaler: "fsr" } },
+    { id: "quality", label: "Quality", about: "Sharp.", settings: { upscaler_mode: "quality", draw_scale: "100%" }, settingsNvidia: { upscaler: "dlss" }, settingsOther: { upscaler: "fsr" } },
+  ],
   play: ["run", "{gameExe}", "--execute"],
   pipelineLibrary: true,
   preloadModes: [
@@ -86,6 +92,8 @@ export function fakeState() {
     handle(cmd: string, a: Record<string, unknown>): unknown {
       switch (cmd) {
         case "get_state": return structuredClone(state);
+        case "gpu_summary": return { name: "NVIDIA GeForce RTX 5070 Ti", vendor: "nvidia", vramGib: 16 };
+        case "vram_last_run": return null;
         case "pc_check_list": return CHECKS;
         case "pc_checks": {
           if (a.beforePlay) return beforePlay;
