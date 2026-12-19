@@ -107,6 +107,13 @@ into the interface and the back end reads it with `include_str!`, so it ships in
   launch options, mods variables.
 - **`release-scripts/`:** the download scripts shipped in the release's `scripts` folder.
 - **`detect.rs`:** finding installs in a folder and filling in their paths.
+- **`layerdata.rs`:** a layer's own data folder: its untouched settings.ini (the settings
+  list's source, written by a short `Reference` start) and its other ini files.
+- **`discover.rs`:** the options a layer has, from its docs, its help and its exe; kept per exe.
+- **`pipelines.rs`:** the pipeline library (collect after a run, copy into a layer's cache).
+- **`portable.rs`:** the portable copy (plan with sizes, copy with progress, relative config).
+- **`perf.rs`:** the session's frame rate, and its details (per-report samples, draws per
+  frame, bands and the slowest moments), written as `run-<time>.perf.json`.
 - **`main.rs`:** the commands the UI calls.
 - **`src/main.ts`, `src/api.ts`, `src/style.css`:** the UI, plain TypeScript with no framework.
 - **`scripts/make-release.ps1`:** the release package.

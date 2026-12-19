@@ -14,6 +14,7 @@ The full manual. For an overview, see the [README](../README.md).
 7. [Settings profiles and overrides](#settings-profiles-and-overrides)
 8. [The archive](#the-archive)
 9. [Layers](#layers)
+   - [The layer page](#the-layer-page)
 10. [Options and paths](#options-and-paths)
 11. [Tools](#tools)
 12. [PC checks](#pc-checks)
@@ -86,6 +87,9 @@ Inside the launcher's data folder (the exe's folder in portable mode):
 | `errors.json` | The troubleshooting database. Written on first start. You can edit it. |
 | `profiles\<id>.json` | Settings profiles |
 | `schemas\<layer>.json` | Each layer's settings descriptions, read from its own `settings.ini` comments |
+| `schemas\options-<sha>.json` | What "Look for options" found in a layer's exe (kept per exe build) |
+| `layers\<layer>\data\` | The layer's own data folder: the untouched `settings.ini` it wrote (its settings list's source) and its other ini files. Never saves. |
+| `pipeline-library\` | Every pipeline any layer found (`drawn-pipelines.txt` and the others), and `sources.json` |
 | `players\<id>\` | One folder per player (below) |
 | `logs\launcher.log`, `logs\sync.log` | The launcher's own log, and the sync log |
 | `_to_delete\` | Anything the launcher "deletes" is moved here. Empty it yourself. |
@@ -100,7 +104,7 @@ A player's folder `players\<id>\`:
 | `data\bindings.ini` | Keyboard and mouse bindings. A new player gets a copy of the most recently changed one. |
 | `library\` | The archive: one folder per distinct save, in the same format as `save-manager\saves.ps1` |
 | `backups\saves-<time>.zip` | A zip of the whole saves folder after every session |
-| `logs\` | One log per run |
+| `logs\` | One log per run, and `run-<time>.perf.json` beside it: the session's frame-rate details |
 | `history.jsonl` | One line per session: time, layer, exit code, length, backup, saves archived |
 | `sync.json`, `sync-out\` | Sync state for this PC (only for synced players) |
 
@@ -201,6 +205,20 @@ and **▶ Play**, plus any warnings, such as no layer or the game exe not being 
    The log file is still written in full, and when the game exits the launcher reads it for
    errors and the session's FPS as usual. A warm-up (Tools) always shows its progress.
 
+### Preload choices
+
+**Preload** runs the layer's chosen preload; the **▾** beside it lists the others, each with one
+sentence. VODKA has **Full setup** (recommended for a new layer: Balanced shader preparation,
+then warm every known pipeline), **Warm pipelines** and **Prepare shaders: Full / Balanced /
+Fast**; Darner has **the pipelines runs used** and **every pipeline**; larp, MiniXS and
+larp-more-better have their own preload. The button's choice is set on the layer's page
+(Preload & pipelines). The choices come from `preloadModes` in `layer_kinds.json`.
+
+When the layer has no settings list of its own yet, Preload first starts the game for a moment in
+the layer's own data folder: the layer writes its `settings.ini`, Vice Deck closes the game once
+the file stops changing (three minutes at most) and reads the settings list from it. Then the
+preload runs as usual, with the player's settings. A step that fails stops the rest.
+
 ## After the game closes
 
 For a Play session, the launcher does the following:
@@ -226,7 +244,15 @@ For a Play session, the launcher does the following:
    game, the layer or the CPU set the pace), or **at the game's frame limit** when the frame
    time sat at the interval the game asked for at that point (it can change during a run, for
    example 30 fps in play and 60 in menus). When the GPU load couldn't be read for most of the
-   run, it says so and shows no split. The same line ends the run's summary.
+   run, it says so and shows no split. The same line ends the run's summary. larp-more-better's
+   reports, which have no total interval, are read too.
+   **Details…** opens charts of the session: FPS over time, FPS against draws per frame (with a
+   table by bands of draws and a one-line reading, such as "it drops about 5 FPS for every
+   1,000 more draws per frame"), the time spent preparing each frame, the most pipelines being
+   made at once, and the five slowest moments. They are kept beside the session's log, and
+   **Saves → Sessions** lists every session's average and 1 % low, to compare layers on the same
+   save. A layer that writes its frame rate to its own file: set **The layer's own log file** on
+   its Basics tab.
 7. **Records the session.** A line goes into `history.jsonl`, and the card shows a summary.
 
 ## Settings profiles and overrides
@@ -406,6 +432,47 @@ The table warns about:
 
 One layer is the default. Each player can use another.
 
+### The layer page
+
+**Edit** opens the layer's page, with tabs. **Save** keeps the changes of every tab; **Cancel**
+drops them.
+
+- **Basics:** name, kind, exe, cache folder, **the layer's own data folder** (empty =
+  `layers\<layer>\data`), console, **the layer's own log file**, make default.
+- **Files:** every file the layer can use (Agility SDK, DLSS, Frame Warp, Streamline, FSR,
+  XeSS, SDL, DLSS 5...), found or missing, and for each:
+  - **Where it is:** Automatic, or a folder you choose;
+  - **How the layer gets it:** *Told where it is* (its variable, such as `LARP_DLSS_PATH`), or
+    *Copied into* a folder beside the exe (such as `dlss\` for a layer with DLSS 5 built in)
+    before each Play and Preload. A different file already there is never overwritten: the row
+    says so, and **Replace** moves the old one to `_to_delete` first;
+  - **Find on this PC** (other layers' folders, NVIDIA's download folder, Downloads, the
+    desktop; "the build Vice Deck knows" when its hash matches), **Import a file…**, **Get…**
+    (the download script). Frame Warp's `nvngx_latewarp.dll` has its own row and
+    `Get-FrameWarp.cmd`; turn Frame Warp on per profile with the `frame_warp` setting.
+  - The older folder fields (shader replace, DLSS, Streamline, SDL, DLSS 5) are folded at the
+    bottom.
+- **Launch options:** the named options as before, then:
+  - **Options found in this layer:** **Look for options** reads the layer's own docs (Markdown
+    tables such as larp-more-better's `docs\environment-variables.md`), its help (`--help`)
+    and the names in its exe. Documented ones come first with their values and default; the
+    others are marked "in the program". A value typed there is passed for every player on the
+    layer. It is done once per exe build; **Look again** redoes it.
+  - **Command line:** extra arguments for the layer (before `--`) and for the game (after it),
+    the arguments the layer's help lists with **Add**, and the command Play runs. `--execute`
+    and `--console` are refused (Vice Deck sets them).
+  - **From every layer:** the lines set under Options & paths, with a tick to leave one out for
+    this layer.
+  - **Advanced:** the extra environment lines.
+  - A warning when the layer reads an `env.ini` beside its exe, whose values win over Vice Deck's.
+- **Settings files:** whether the layer's own `settings.ini` is there (**Make it now** / **Make
+  it again**), and the **other ini files** the layer wrote in its data folder (such as
+  `7952987A\menu_style.ini`) with a field per key for this layer's value. Settings profiles have
+  the same section. A value set is written into the player's copy before each Play and Preload
+  (profile over layer); a file with nothing set is left to the layer.
+- **Preload & pipelines:** the Preload button's choice, and the **pipeline library**: how many of
+  its pipelines this layer doesn't have yet, and **Copy in** (the next Preload builds them).
+
 ### MiniXS, Darner and mandy
 
 Each kind names its own settings with its own prefix, and Vice Deck uses that prefix for
@@ -477,6 +544,11 @@ Nothing is saved until you press **Save**.
   except the three that need administrator rights (pagefile, NVIDIA profile, GPU scheduling).
   A check that fails shows "Before you play", with its fix, **Play anyway** and **Cancel**.
 
+**For every layer:** `NAME=value` lines passed to every layer, each with an on/off tick, such as
+`LARP_OWNED=1` or `LARP_RT=HARDWARE`. A layer's own lines and launch options win over them; on a
+layer with another prefix (Darner, mandy) a `LARP_` name is passed with that prefix. A layer can
+leave a line out on its Launch options tab.
+
 **Paths:**
 
 - **Game folder:** where `game_scarlett_master.exe` is.
@@ -518,6 +590,14 @@ These run for the selected player with its layer:
   page opens, with what each one says it does and a **Run** button. See
   [Running a download script](#running-a-download-script).
 - **NVIDIA shader cache:** see below.
+- **Pipeline library:** how many pipelines it holds and which layers added them. It fills by
+  itself after every game and preload on VODKA, larp, larp-more-better and MiniXS (the lists in
+  `<cache>\pipelines\`, never the compiled pipelines). **Collect from every layer now** fills it
+  from every layer at once. A new layer is offered the library when it is added.
+- **Make a portable copy…:** a folder with Vice Deck, the layers you tick (each with its shaders
+  and pipeline lists, its whole cache or no cache), the pipeline library and the profiles;
+  players and their saves only if ticked. `config.json` there points inside the folder; on the
+  other PC start `vice-deck.exe` there and choose the game folder. Nothing is overwritten.
 
 ### NVIDIA shader cache
 
