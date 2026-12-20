@@ -389,10 +389,12 @@ impl Kinds {
     /// What `--console` gets for a console value: a console profile's console (on any kind
     /// that has one), else the value as it is.
     pub fn console_of(&self, value: &str) -> String {
-        self.kinds
-            .values()
-            .find_map(|k| k.console_profile(value).map(|p| p.console.clone()))
-            .unwrap_or_else(|| value.to_string())
+        // Only real consoles go to --console; anything else (PS5 Pro, now a preset) is the layer's own.
+        let _ = &self.kinds;
+        match value {
+            "series-x" | "series-s" => value.to_string(),
+            _ => String::new(),
+        }
     }
 
     pub fn process_names(&self) -> Vec<String> {

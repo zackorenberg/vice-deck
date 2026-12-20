@@ -537,7 +537,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         bail!("{}", problems.join("\n"));
     }
     let game_exe = root.resolve(&cfg.game_dir).join(&cfg.game_exe_name);
-    if matches!(l.mode, Mode::Play | Mode::Preload) && !game_exe.is_file() {
+    if matches!(l.mode, Mode::Play | Mode::Preload | Mode::Reference) && !game_exe.is_file() {
         bail!(tr!(
             "run.game_executable_not_found",
             a0 = game_exe.display()
@@ -545,9 +545,12 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
     }
     let players_root = cfg.players_root(&root);
     let pp = PlayerPaths::new(&players_root, &l.player.id);
-    pp.ensure()?;
-    if let Some(r) = under_larp_root(&pp.data()) {
-        bail!(tr!("run.the_player_s_data_folder_is", a0 = r.display()));
+    // The settings-list start runs in the layer's own folder and needs no player.
+    if l.mode != Mode::Reference {
+        pp.ensure()?;
+        if let Some(r) = under_larp_root(&pp.data()) {
+            bail!(tr!("run.the_player_s_data_folder_is", a0 = r.display()));
+        }
     }
     let reference = l.mode == Mode::Reference;
     // The run's data folder: the player's, or for the settings-list start the layer's own.
@@ -2088,7 +2091,7 @@ mod tests {
         let pro = vodka.console_profile("ps5-pro").unwrap();
         assert_eq!(pro.settings.len(), 47);
         assert_eq!(pro.since, "0.8.0");
-        assert_eq!(kinds.console_of("ps5-pro"), "series-x");
+        assert_eq!(kinds.console_of("ps5-pro"), "");
         assert_eq!(kinds.console_of("series-s"), "series-s");
         let lmb = kinds.kinds["larp-more-better"].console_profile("ps5-pro").unwrap();
         assert_eq!(lmb.env["LARP_FG_BACKEND"], "streamline");

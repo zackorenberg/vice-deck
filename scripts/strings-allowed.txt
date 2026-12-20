@@ -21,3 +21,4 @@ scripts\Get-DLSS5.cmd
 {k} = {v}{nl}
 mono muted
 --stream-budget 6000
+LARP_RT=HARDWARE

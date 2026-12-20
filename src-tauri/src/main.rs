@@ -1634,30 +1634,18 @@ struct ConsoleParts {
     env: Vec<(String, String)>,
 }
 
-fn console_parts(st: &AppState, kind: &kinds::Kind, inst: &Install, value: &str) -> ConsoleParts {
-    let plain = ConsoleParts {
+fn console_parts(st: &AppState, _kind: &kinds::Kind, _inst: &Install, value: &str) -> ConsoleParts {
+    // The console is only a console (Series X / Series S). PS5 Pro is a quality preset now (its
+    // settings.ini values, for any layer); a value saved as PS5 Pro before starts with the
+    // layer's own console, never `--console series-x` with changed settings.
+    ConsoleParts {
         console: st.kinds.lock().unwrap().console_of(value),
         settings: BTreeMap::new(),
         env: vec![],
-    };
-    let Some(cp) = kind.console_profile(value) else {
-        return plain;
-    };
-    if !kinds::has_since(&cp.since, caps::version(&st.root, inst, kind)) {
-        return plain;
-    }
-    let exe = st.root.resolve(&inst.exe);
-    let mut settings = console_profile_file(&exe, &cp.settings_file).unwrap_or(cp.settings.clone());
-    if setup::main_gpu().is_some_and(|(_, v)| v == "nvidia") {
-        settings.extend(cp.settings_nvidia.clone());
-    }
-    ConsoleParts {
-        console: cp.console.clone(),
-        settings,
-        env: cp.env.clone().into_iter().collect(),
     }
 }
 
+#[allow(dead_code)]
 /// A console profile's `key = value` list from the layer's own files (larp-more-better's
 /// `bin\presets\launcher\PS5 Pro.ini`), looked for beside the exe and in the folders above.
 /// Lines naming the launcher's own keys (`launcher.*`, `game.*`) are left out.
@@ -1685,10 +1673,14 @@ fn console_profile_file(exe: &Path, rel: &str) -> Option<BTreeMap<String, String
 /// The console value in effect: the player's own, else the install's (a settings profile's
 /// is put there by `launch_parts`).
 fn console_value(player: &Player, install: &Install) -> String {
-    if player.console.is_empty() {
+    // A value that isn't a console (PS5 Pro, saved before it became a preset) counts as unset.
+    let real = |c: &str| matches!(c, "series-x" | "series-s");
+    if real(&player.console) {
+        player.console.clone()
+    } else if real(&install.console) {
         install.console.clone()
     } else {
-        player.console.clone()
+        String::new()
     }
 }
 
@@ -1756,7 +1748,19 @@ fn tool(
     player_id: Option<String>,
     install_id: Option<String>,
 ) -> R<run::RunInfo> {
-    let (player, install, kind) = e(launch_parts(&st, player_id, install_id))?;
+    // The settings-list start ("reference") needs a layer only, not a player.
+    let parts = match launch_parts(&st, player_id, install_id.clone()) {
+        Err(_) if tool == "reference" => {
+            let cfg = st.cfg.lock().unwrap().clone();
+            let inst = install_id
+                .and_then(|id| cfg.install(&id).cloned())
+                .ok_or(tr!("main.no_install_selected_add_one_under"))?;
+            let kind = st.kinds.lock().unwrap().kinds.get(&inst.kind).cloned().unwrap_or_default();
+            Ok((Player::default(), inst, kind))
+        }
+        r => r,
+    };
+    let (player, install, kind) = e(parts)?;
     let cfg = st.cfg.lock().unwrap().clone();
     let cp = console_parts(&st, &kind, &install, &console_value(&player, &install));
     let console = cp.console.clone();
@@ -2208,14 +2212,28 @@ fn default_saves_folder() -> String {
 }
 
 #[tauri::command]
-fn open_path(path: String) -> R<()> {
-    let p = PathBuf::from(&path);
-    let mut cmd = std::process::Command::new("explorer");
-    if p.is_file() {
-        cmd.arg(format!("/select,{}", p.display()));
-    } else {
-        cmd.arg(&p);
+fn open_path(st: S, path: String) -> R<()> {
+    // Explorer opens Documents for anything it can't read: a relative path (`.\cache`), forward
+    // slashes, a folder that doesn't exist yet, or `/select,` quoted as one argument.
+    let mut p = st.root.resolve(&path.trim().replace('/', "\\"));
+    while !p.exists() {
+        match p.parent() {
+            Some(up) if !up.as_os_str().is_empty() => p = up.to_path_buf(),
+            _ => return Err(tr!("main.folder_not_found", path = path)),
+        }
     }
+    let mut cmd = std::process::Command::new("explorer");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if p.is_file() {
+            cmd.raw_arg(format!("/select,\"{}\"", p.display()));
+        } else {
+            cmd.raw_arg(format!("\"{}\"", p.display()));
+        }
+    }
+    #[cfg(not(windows))]
+    cmd.arg(&p);
     cmd.spawn().map(|_| ()).map_err(|x| x.to_string())
 }
 

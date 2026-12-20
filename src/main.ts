@@ -299,10 +299,11 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
     quick(tr("ui.playPanel.install"), sel("q-install", p.install, [["", tr("ui.playPanel.default", { v0: defInst?.name ?? tr("ui.common.none") })], ...S.config.installs.map((i) => [i.id, i.name] as [string, string])], (v) => save({ install: v }))),
     quick(tr("ui.playPanel.profile"), sel("q-profile", p.profile, [["", tr("ui.playPanel.default", { v0: S.profiles.find((x) => x.id === S.config.defaultProfile)?.name ?? tr("ui.common.none") })], ...S.profiles.map((x) => [x.id, x.name] as [string, string])], (v) => save({ profile: v })),
       [brings, tr("ui.playPanel.setting_override", { overrides: overrides })].filter(Boolean).join(" · ")),
-    quick(tr("ui.playPanel.console"), sel("q-console", p.console, [["", prof?.options?.console ? tr("ui.playPanel.profile_s", { v0: consoleName[prof.options.console] ?? prof.options.console }) : tr("ui.playPanel.the_install_s", { v0: consoleName[inst?.console ?? ""] ?? tr("ui.playPanel.layer_default") })], ["series-x", tr("ui.playPanel.series_x")], ["series-s", tr("ui.playPanel.series_s")], ...consoleProfileChoices(inst?.kind, ver)], (v) => save({ console: v })), cNote || undefined),
+    quick(tr("ui.playPanel.console"), sel("q-console", p.console, [["", prof?.options?.console ? tr("ui.playPanel.profile_s", { v0: consoleName[prof.options.console] ?? prof.options.console }) : tr("ui.playPanel.the_install_s", { v0: consoleName[inst?.console ?? ""] ?? tr("ui.playPanel.layer_default") })], ["series-x", tr("ui.playPanel.series_x")], ["series-s", tr("ui.playPanel.series_s")]], (v) => save({ console: v })), cNote || undefined),
   ];
-  if (kind?.qualityPresets?.length) {
-    items.push(quick(tr("ui.quality.presets"), qualityRow(kind.qualityPresets, effValues, p.overrides, `player.${p.id}`, (next) => save({ overrides: next })),
+  const presets = presetsFor(inst?.id);
+  if (presets.length) {
+    items.push(quick(tr("ui.quality.presets"), qualityRow(presets, effValues, p.overrides, `player.${p.id}`, (next) => save({ overrides: next })),
       tr("ui.quality.for_player", { name: p.name })));
   }
   if (kind?.mods) {
@@ -355,9 +356,22 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
     h("span", {}, tr("ui.playPanel.for_every_player_also_under_options"))));
   const optRow = (o: LaunchOption) => quick(o.label,
     optControl(o, p.options[o.key] ?? "", `${above(o.key)[0]} (${choiceLabel(o, above(o.key)[1]) ?? above(o.key)[1] ?? tr("ui.playPanel.layer_default")})`, kind?.label ?? "", ver, (v) => setOpt(o.key, v), `q-opt-${o.key}`));
-  const more = rest.length ? fold("play-launch-options", { class: "more-opts", id: "q-more" },
+  // The layer's extra environment lines and command line, here too (they are the layer's).
+  const extra = inst ? (() => {
+    const env = h("textarea", { id: "q-extra-env", rows: 3, placeholder: "LARP_RT=HARDWARE" }, inst.extraEnv.join("\n")) as HTMLTextAreaElement;
+    const args = h("input", { id: "q-extra-args", value: joinArgs(inst.args), placeholder: "--stream-budget 6000" }) as HTMLInputElement;
+    return h("div", { id: "q-extra" }, h("h4", {}, tr("ui.playPanel.extra_title", { name: inst.name })),
+      h("p", { class: "muted small" }, tr("ui.playPanel.extra_about")),
+      field(tr("ui.installForm.extra_environment_name_value_per_line"), env), field(tr("ui.layer.args"), args),
+      h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.launcherOptions.save"), async () => {
+        await api.saveInstall({ ...inst, extraEnv: env.value.split(/\r?\n/), args: [args.value] }, false);
+        await refresh();
+        return tr("ui.layer.saved", { name: inst.name });
+      }, "b primary", { id: "q-extra-save" })));
+  })() : null;
+  const more = rest.length || extra ? fold("play-launch-options", { class: "more-opts", id: "q-more" },
     tr("ui.playPanel.launch_options", { v0: changed ? tr("ui.playPanel.set_for", { changed: changed, name: p.name }) : "" }),
-    h("div", { class: "quick" }, ...groupedOptions(rest, optRow, "play", (kids) => h("div", { class: "quick" }, ...kids)))) : null;
+    h("div", { class: "quick" }, ...groupedOptions(rest, optRow, "play", (kids) => h("div", { class: "quick" }, ...kids))), extra) : null;
   const vram = h("p", { class: "small", id: "q-vram" });
   void api.vramLastRun(p.id).then((r) => {
     if (!r) return;
@@ -489,32 +503,46 @@ function groupedOptions(opts: LaunchOption[], row: (o: LaunchOption) => HTMLElem
   return out;
 }
 
-/** The console profiles (PS5 Pro) a layer of this kind and version offers, as select choices. */
-function consoleProfileChoices(kindId: string | undefined, version: string | null): [string, string][] {
-  const cps = (kindId ? S.kindDefs?.[kindId]?.consoleProfiles : undefined) ?? [];
-  return cps.filter((cp) => hasSince(cp.since, version)).map((cp) => [cp.id, lowVram(cp) ? tr("ui.console.low_vram_label", { label: cp.label }) : cp.label]);
-}
 const lowVram = (cp: ConsoleProfile) => !!gpu && gpu.vramGib > 0 && gpu.vramGib < cp.minVramGiB;
-/** Every kind's console profile names, for "the install's (…)" labels. */
+/** Every kind's console profile names, for a console value saved before PS5 Pro became a preset. */
 const consoleProfileNames = (): Record<string, string> => Object.fromEntries(Object.values(S.kindDefs ?? {}).flatMap((k) => (k.consoleProfiles ?? []).map((cp) => [cp.id, cp.label])));
 
-/** A note on the console in effect: what a console profile brings, a card with too little memory,
- *  a layer too old for it, or settings that already match it. */
-function consoleNote(kindId: string | undefined, version: string | null, value: string, values: Record<string, string>): string {
-  const kind = kindId ? S.kindDefs?.[kindId] : undefined;
-  for (const cp of kind?.consoleProfiles ?? []) {
-    if (value === cp.id) {
-      if (!hasSince(cp.since, version)) return tr("ui.console.profile_needs_version", { label: cp.label, kind: kind!.label, since: cp.since });
-      const n = Object.keys(cp.settings).length;
-      return [tr("ui.console.profile_brings", { label: cp.label, n }), lowVram(cp) ? tr("ui.console.low_vram", { label: cp.label, need: cp.minVramGiB, have: gpu!.vramGib.toFixed(1) }) : ""].filter(Boolean).join(" ");
-    }
-    if (value === "series-x" || value === "") {
-      const keys = Object.keys(cp.settings);
-      const same = keys.filter((k) => (values[k] ?? "default") === cp.settings[k]).length;
-      if (keys.length && same > keys.length / 2) return tr("ui.console.matches_profile", { label: cp.label, same, n: keys.length });
-    }
-  }
-  return "";
+/** A note on the console value: one saved as PS5 Pro (now a quality preset) starts with the layer's
+ *  own console, and says so. */
+function consoleNote(_kindId: string | undefined, _version: string | null, value: string, _values: Record<string, string>): string {
+  const name = consoleProfileNames()[value];
+  return name ? tr("ui.console.now_a_preset", { label: name }) : "";
+}
+
+/** The settings keys each layer's settings list has (loaded once per layer), so a preset made for
+ *  another layer sets only keys this one reads. */
+const schemaKeys: Record<string, Set<string> | null> = {};
+async function loadSchemaKeys(installId: string | undefined) {
+  if (!installId || installId in schemaKeys) return;
+  schemaKeys[installId] = null;
+  const sc = await api.schema(installId).catch(() => null);
+  if (sc) { schemaKeys[installId] = new Set(sc.keys.map((k) => k.key)); render(); }
+}
+
+/** The quality presets for a layer: its kind's own (Max FPS … Quality), else another kind's, then
+ *  PS5 Pro (its kind's own list, else another's). They only set settings.ini values, so every layer
+ *  can use them: keys the layer's settings list doesn't have are left out, and a preset with none
+ *  left is not offered. */
+function presetsFor(installId: string | undefined): QualityPreset[] {
+  const inst = S.config.installs.find((i) => i.id === installId);
+  const kinds = Object.values(S.kindDefs ?? {});
+  const kind = inst ? S.kindDefs?.[inst.kind] : undefined;
+  const ownBase = !!kind?.qualityPresets?.length, ownCp = !!kind?.consoleProfiles?.length;
+  const base = ownBase ? kind!.qualityPresets! : kinds.find((k) => k.qualityPresets?.length)?.qualityPresets ?? [];
+  const cps = ownCp ? kind!.consoleProfiles! : kinds.find((k) => k.consoleProfiles?.length)?.consoleProfiles ?? [];
+  const fromConsole: QualityPreset[] = cps.map((cp) => ({ id: cp.id, label: lowVram(cp) ? tr("ui.console.low_vram_label", { label: cp.label }) : cp.label, about: cp.about, settings: cp.settings, settingsNvidia: cp.settingsNvidia, settingsOther: {} }));
+  // A layer's own presets are made for it; ones borrowed from another kind keep only its keys.
+  void loadSchemaKeys(installId);
+  const keys = installId ? schemaKeys[installId] : null;
+  const only = (m: Record<string, string>) => (keys ? Object.fromEntries(Object.entries(m).filter(([k]) => keys.has(k))) : m);
+  const fit = (pr: QualityPreset) => ({ ...pr, settings: only(pr.settings), settingsNvidia: only(pr.settingsNvidia), settingsOther: only(pr.settingsOther) });
+  return [...base.map((pr) => (ownBase ? pr : fit(pr))), ...fromConsole.map((pr) => (ownCp ? pr : fit(pr)))]
+    .filter((pr) => Object.keys(pr.settings).length + Object.keys(pr.settingsNvidia).length > 0);
 }
 
 /** Quality presets (Max FPS … Quality) for a player's own settings or a profile's. Pressing the
@@ -563,7 +591,7 @@ function editPlayer(p: Player) {
   const install = h("select", { onchange: (e: Event) => (d.install = (e.target as HTMLSelectElement).value) },
     h("option", { value: "" }, tr("ui.editPlayer.default_install")), ...S.config.installs.map((i) => h("option", { value: i.id, selected: i.id === d.install }, i.name)));
   const consoleSel = h("select", { onchange: (e: Event) => (d.console = (e.target as HTMLSelectElement).value) },
-    ...[["", tr("ui.editPlayer.the_install_s")], ["series-x", tr("ui.editPlayer.series_x")], ["series-s", tr("ui.editPlayer.series_s")], ...consoleProfileChoices(pInst?.kind, layerVersion(pInst?.id))].map(([v, l]) => h("option", { value: v, selected: v === d.console }, l)));
+    ...[["", tr("ui.editPlayer.the_install_s")], ["series-x", tr("ui.editPlayer.series_x")], ["series-s", tr("ui.editPlayer.series_s")]].map(([v, l]) => h("option", { value: v, selected: v === d.console }, l)));
   const locked = h("input", { type: "checkbox", checked: d.locked, onchange: (e: Event) => (d.locked = (e.target as HTMLInputElement).checked) });
   const toSm = h("input", { type: "checkbox", checked: d.copyToSaveManager, onchange: (e: Event) => (d.copyToSaveManager = (e.target as HTMLInputElement).checked) });
   const toLarp = h("input", { type: "checkbox", checked: d.syncLarpFolder, onchange: (e: Event) => (d.syncLarpFolder = (e.target as HTMLInputElement).checked) });
@@ -961,13 +989,14 @@ async function renderEditor(el: HTMLElement) {
       render();
       return tr("ui.renderEditor.keys_read_from", { n: n, path: f });
     }, "b", { id: "read-schema" })));
-  if (!settingsTarget) {
-    el.append(h("p", { class: "muted" }, tr("ui.renderEditor.pick_a_profile_or_a_player")));
-    return;
-  }
   const schema: Schema | null = settingsInstall ? await api.schema(settingsInstall) : null;
   if (!schema) {
-    el.append(h("p", { class: "warn" }, tr("ui.renderEditor.no_settings_schema_for_this_install")));
+    el.append(h("p", { class: "warn" }, tr("ui.renderEditor.no_settings_schema_for_this_install")),
+      btn(tr("ui.layer.make_now"), () => startRun(() => api.tool("reference", current()?.player.id, settingsInstall)), "b primary", { id: "make-reference-settings", disabled: !!S.running }));
+    return;
+  }
+  if (!settingsTarget) {
+    el.append(h("p", { class: "muted" }, tr("ui.renderEditor.pick_a_profile_or_a_player")));
     return;
   }
   const inst = S.config.installs.find((i) => i.id === settingsInstall);
@@ -1219,7 +1248,7 @@ function layerTabBody(d: Install, tab: LayerTab, info: typeof layerInfo, kind: K
     const name = h("input", { value: d.name, oninput: (e: Event) => (d.name = (e.target as HTMLInputElement).value) });
     const kindSel = h("select", { onchange: (e: Event) => { d.kind = (e.target as HTMLSelectElement).value; render(); } }, ...S.kinds.map((k) => h("option", { value: k, selected: k === d.kind }, k)));
     const consoleSel = h("select", { onchange: (e: Event) => (d.console = (e.target as HTMLSelectElement).value) },
-      ...[["", tr("ui.installForm.layer_default")], ["series-x", tr("ui.installForm.series_x")], ["series-s", tr("ui.installForm.series_s")], ...consoleProfileChoices(d.kind, ver)].map(([v, l]) => h("option", { value: v, selected: v === d.console }, l)));
+      ...[["", tr("ui.installForm.layer_default")], ["series-x", tr("ui.installForm.series_x")], ["series-s", tr("ui.installForm.series_s")]].map(([v, l]) => h("option", { value: v, selected: v === d.console }, l)));
     const data = path("dataDir");
     (data[0] as HTMLInputElement).placeholder = info?.page?.dataDir ?? tr("ui.layer.data_default");
     (data[0] as HTMLInputElement).id = "install-data-dir";
@@ -1256,11 +1285,10 @@ function layerTabBody(d: Install, tab: LayerTab, info: typeof layerInfo, kind: K
     if (!pg) return [intro(tr("ui.layer.inis_about")), loading()];
     const cur = current();
     const make = (again: boolean) => btn(again ? tr("ui.layer.make_again") : tr("ui.layer.make_now"), async () => {
-      if (!cur) return tr("ui.playPanel.pick_a_player_first");
       if (again) await api.referenceSetAside(d.id);
       editingInstall = null;
       layerInfo = null;
-      await startRun(() => api.tool("reference", cur.player.id, d.id));
+      await startRun(() => api.tool("reference", cur?.player.id, d.id));
     }, again ? "b" : "b primary", { id: "make-reference", disabled: !!S.running });
     const files = pg.otherInis.map((f) => {
       const vals = (d.iniValues![f.path] ??= {});
@@ -1521,7 +1549,8 @@ function libraryPanel(): HTMLElement {
 }
 
 async function portableDialog() {
-  modal(h("h2", {}, tr("ui.portable.title")), h("div", { class: "spinner" }));
+  // Measuring every layer's folder and cache can take a while: say what is happening meanwhile.
+  modal(h("h2", {}, tr("ui.portable.title")), h("div", { class: "spinner" }), h("p", { class: "muted", id: "portable-indexing" }, tr("ui.portable.indexing")));
   const plan = await api.portablePlan().catch((e) => { closeModal(); throw e; });
   const req: PortableRequest = { dest: "", layers: plan.layers.map((l) => ({ id: l.id, cache: "small" })), library: true, profiles: true, players: false };
   const size = h("b", { id: "portable-size" });
@@ -1555,10 +1584,11 @@ async function portableDialog() {
   });
   const bar = h("div", { style: "width:0%" });
   const status = h("div", { class: "muted small", id: "portable-status" });
-  portableProgress = (p) => { bar.style.width = `${p.total ? (p.done / p.total) * 100 : 100}%`; status.textContent = tr("ui.portable.progress", { done: kb(p.done), total: kb(p.total), left: kb(Math.max(0, p.total - p.done)) }); };
+  portableProgress = (p) => { bar.style.width = `${p.total ? (p.done / p.total) * 100 : 100}%`; status.textContent = `${tr("ui.portable.progress", { done: kb(p.done), total: kb(p.total), left: kb(Math.max(0, p.total - p.done)) })} · ${tr("ui.portable.copying_file", { file: p.file.split(/[\\/]/).slice(-2).join("\\") })}`; };
   const go = btn(tr("ui.portable.copy"), async () => {
     if (!req.dest) throw new Error(tr("ui.portable.dest_pick"));
     go.setAttribute("disabled", "");
+    status.textContent = tr("ui.portable.starting");
     try {
       const out = await api.portableMake(req);
       status.textContent = tr("ui.portable.done", { dest: out });
@@ -1954,10 +1984,10 @@ function profileLinks(profile: Profile, inst: Install | undefined): HTMLElement 
         }),
         h("span", { class: "muted small" }, tr("ui.profileLinks.a_player_s_own_choice_wins"))),
       h("label", { class: "q" }, h("span", { class: "ql" }, tr("ui.profileLinks.console")),
-        sel("pl-console", profile.options?.console ?? "", [["", tr("ui.profileLinks.not_set_the_install_s", { v0: consoleName[inst?.console ?? ""] ?? tr("ui.profileLinks.layer_default") })], ["series-x", tr("ui.profileLinks.series_x")], ["series-s", tr("ui.profileLinks.series_s")], ...consoleProfileChoices(inst?.kind, ver)], (v) => setOpt("console", v)),
+        sel("pl-console", profile.options?.console ?? "", [["", tr("ui.profileLinks.not_set_the_install_s", { v0: consoleName[inst?.console ?? ""] ?? tr("ui.profileLinks.layer_default") })], ["series-x", tr("ui.profileLinks.series_x")], ["series-s", tr("ui.profileLinks.series_s")]], (v) => setOpt("console", v)),
         h("span", { class: "muted small" }, [tr("ui.profileLinks.a_player_s_own_console_wins"), cNote].filter(Boolean).join(" "))),
-      kind?.qualityPresets?.length ? h("label", { class: "q" }, h("span", { class: "ql" }, tr("ui.quality.presets")),
-        qualityRow(kind.qualityPresets, profile.values, profile.values, `profile.${profile.id}`, (next) => save({ values: next })),
+      presetsFor(inst?.id).length ? h("label", { class: "q" }, h("span", { class: "ql" }, tr("ui.quality.presets")),
+        qualityRow(presetsFor(inst?.id), profile.values, profile.values, `profile.${profile.id}`, (next) => save({ values: next })),
         h("span", { class: "muted small" }, tr("ui.quality.for_profile"))) : null),
     others.length ? fold("profile-launch-options", { class: "more-opts", id: "pl-more" },
       tr("ui.profileLinks.launch_options", { v0: setCount ? tr("ui.profileLinks.set", { setCount: setCount }) : "" }),
@@ -1983,6 +2013,23 @@ async function presetDialog() {
         }, "b small")),
       h("div", { class: "small" }, pr.about),
       h("div", { class: "muted small" }, [keyValues(pr.values), pr.options.dlss5 ? tr("ui.presetDialog.dlss_5", { dlss5: pr.options.dlss5 }) : ""].filter(Boolean).join(" · ")))),
+    // The quality presets (Max FPS … Quality, PS5 Pro), for the layer the editor shows.
+    ...presetsFor(settingsInstall || S.config.defaultInstall).map((q) => {
+      const values = { ...q.settings, ...(gpu?.vendor === "nvidia" ? q.settingsNvidia : q.settingsOther) };
+      return h("div", { class: "panel", "data-preset": `quality-${q.id}` },
+        h("div", { class: "row" }, h("b", {}, q.label), h("span", { class: "spacer" }),
+          btn(tr("ui.presetDialog.make_this_profile"), async () => {
+            const n = prompt(tr("ui.presetDialog.profile_name"), q.label);
+            if (!n) return;
+            const p = await api.saveProfile({ version: 1, id: "", name: n, values, about: q.about }, false);
+            settingsTarget = { kind: "profile", id: p.id };
+            closeModal();
+            await refresh();
+            return tr("ui.presetDialog.profile_made", { name: p.name });
+          }, "b small")),
+        h("div", { class: "small" }, q.about),
+        h("div", { class: "muted small" }, tr("ui.presetDialog.quality_values", { n: Object.keys(values).length })));
+    }),
     h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.presetDialog.close"), closeModal)));
 }
 
