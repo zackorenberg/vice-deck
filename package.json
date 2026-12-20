@@ -1,6 +1,6 @@
 {
   "name": "vice-deck",
-  "version": "1.0.0-rc.4a1",
+  "version": "1.0.0-rc.3a2",
   "private": true,
   "type": "module",
   "scripts": {
