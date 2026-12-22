@@ -57,7 +57,7 @@ const NOT_PREFIXES: [&str; 20] = [
 /// Whether a path stays in the folder it is about: no drive, no way up, and only a folder of the
 /// layer's own in front (`{exeDir}\D3D12`).
 fn stays_inside(p: &str) -> bool {
-    let rest = ["{exeDir}", "{dataDir}", "{cacheDir}"].iter().find_map(|t| p.strip_prefix(t));
+    let rest = ["{exeDir}", "{dataDir}", "{cacheDir}", "{layerDir}"].iter().find_map(|t| p.strip_prefix(t));
     let inner = match rest {
         Some(r) => r.strip_prefix(['\\', '/']).unwrap_or(r),
         None => p,
@@ -102,6 +102,14 @@ pub fn merge(base: &mut Value, over: &Value) {
                     (None, false) => b.push(x.clone()),
                 }
             }
+        }
+        // `"game": "NAME"` is short for `"game": { "env": "NAME" }`, on either side.
+        (Value::Object(b), Value::String(s)) if b.contains_key("env") => {
+            b.insert("env".into(), s.clone().into());
+        }
+        (b @ Value::String(_), Value::Object(o)) if o.contains_key("look") || o.contains_key("file") => {
+            *b = serde_json::json!({ "env": b.take() });
+            merge(b, over);
         }
         // An object laid on nothing still loses its nulls.
         (b, Value::Object(o)) => {
@@ -262,11 +270,23 @@ fn check(id: &str, k: &Kind) -> Result<()> {
     if let Some(n) = k.detect.exe_names.iter().find(|n| !n.to_lowercase().ends_with(".exe") || n.contains(['\\', '/', ':'])) {
         bail!(tr!("layertypes.bad_exe_name", name = n));
     }
+    let looks = k.paths.values().flat_map(|p| &p.look).chain(k.libraries.values().flat_map(|l| &l.look));
+    if let Some(p) = looks.clone().find(|p| !p.starts_with("{layerDir}") && !p.starts_with("{exeDir}")) {
+        bail!(tr!("layertypes.bad_look", path = p));
+    }
+    // `*` alone would make any folder part of a layer.
+    if let Some(p) = k.detect.exe_folders.iter().find(|p| p.is_empty() || p.starts_with(['*', '{'])) {
+        bail!(tr!("layertypes.bad_exe_folder", path = p));
+    }
     let places = k.libraries.values().filter_map(|l| l.place.as_ref())
         .chain(k.paths.values().filter_map(|p| p.file.as_ref()))
         .chain(k.settings_list.iter().map(|s| &s.path))
         .chain(k.console_profiles.iter().map(|c| &c.settings_file))
         .chain(&k.detect.markers)
+        .chain(&k.detect.exe_folders)
+        .chain(&k.detect.settings_scripts)
+        .chain(k.libraries.values().map(|l| &l.look_for))
+        .chain(looks)
         .chain([&k.default_data]);
     if let Some(p) = places.into_iter().find(|p| !stays_inside(p)) {
         bail!(tr!("layertypes.path_leaves_layer", path = p));
@@ -458,7 +478,7 @@ mod tests {
       "processNames": ["victory-suspect", "bogdy"],
       "prefixes": ["SUSPECT", "VICTORY", "BOGDY"],
       "versions": [{ "before": "1.1.0", "renamePrefix": { "from": "SUSPECT", "to": "BOGDY" } }],
-      "paths": { "mods": { "env": "SUSPECT_MODS_DIR", "always": true } },
+      "paths": { "mods": { "env": "SUSPECT_MODS_DIR", "always": true }, "cache": "SUSPECT_CACHE_DIR" },
       "fixed": { "SUSPECT_PRELOAD_THREADS": "max" },
       "startRows": { "env": "VICTORY_F10_START", "join": ";" },
       "options": ["resolution", { "key": "vignette", "label": "Vignette", "to": "startRow", "choices": ["off", "on"] }]
@@ -475,6 +495,7 @@ mod tests {
         let s = &k.kinds["victory-suspect"];
         assert_eq!(s.prefix(), "SUSPECT");
         assert_eq!(s.paths["game"].env, "SUSPECT_GAME_DIR");
+        assert_eq!(s.paths["cache"].look, ["{exeDir}/cache"], "naming the variable keeps the rest");
         assert_eq!(s.libraries["dlss"].env.as_deref(), Some("SUSPECT_DLSS_PATH"));
         assert_eq!(s.launch_options[0].env.as_deref(), Some("SUSPECT_RESOLUTION"));
         assert_eq!(s.mods.as_ref().unwrap().dir_env.as_deref(), Some("SUSPECT_MODS_DIR"));
@@ -520,6 +541,9 @@ mod tests {
             (format!("{{ {ok}, \"extends\": \"larp-family\", \"libraries\": {{ \"d3d12\": {{ \"place\": \"{{exeDir}}\\\\..\\\\x\" }} }} }}"), ".."),
             (format!("{{ {ok}, \"extends\": \"larp-family\", \"defaultData\": \"C:\\\\Windows\" }}"), "Windows"),
             (r#"{ "format": 1, "id": "x", "label": "X", "extends": "larp-family", "detect": { "exeNames": ["..\\cmd.exe"] } }"#.into(), "cmd.exe"),
+            (format!("{{ {ok}, \"extends\": \"larp-family\", \"paths\": {{ \"cache\": {{ \"look\": [\"C:/x\"] }} }} }}"), "C:/x"),
+            (format!("{{ {ok}, \"extends\": \"larp-family\", \"paths\": {{ \"cache\": {{ \"look\": [\"{{layerDir}}/../x\"] }} }} }}"), "/../x"),
+            (r#"{ "format": 1, "id": "x", "label": "X", "extends": "larp-family", "detect": { "exeNames": ["x.exe"], "exeFolders": ["*/bin"] } }"#.into(), "*/bin"),
         ] {
             let k = build(&[("bad.json".into(), text.clone()), ("good.json".into(), SUSPECT.into())]);
             assert_eq!(k.problems.len(), 1, "{text}");

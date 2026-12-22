@@ -8,11 +8,15 @@
       "larp.exe"
     ],
     "folderNames": [
-      "larp-more-better"
+      "larp-more-better",
+      "larpmorebetter"
     ],
     "sourceCommit": "larp-more-better",
     "markers": [
-      "ps5-pro.cmd"
+      "ps5-pro.cmd",
+      "recomplauncher.json",
+      "launcher/recomplauncher.json",
+      "packaging/frontier-launcher/ps5-pro.cmd"
     ],
     "prefixInExe": "LARP"
   },
@@ -23,6 +27,13 @@
     "how": "short-start"
   },
   "paths": {
+    "cache": {
+      "look": [
+        "{exeDir}/cache",
+        "{layerDir}/cache",
+        "{layerDir}/cache-v06"
+      ]
+    },
     "bindings": {
       "env": "{prefix}_BINDINGS_INI",
       "file": "bindings.ini"

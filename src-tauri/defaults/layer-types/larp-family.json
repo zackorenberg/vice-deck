@@ -40,21 +40,58 @@
   "mods": {
     "offEnv": "{prefix}_NO_MODS"
   },
+  "detect": {
+    "exeFolders": [
+      "target/*",
+      "target/*/*",
+      "bin",
+      "dist"
+    ]
+  },
   "paths": {
-    "game": "{prefix}_GAME_DIR",
-    "cache": "{prefix}_CACHE_DIR",
+    "game": {
+      "env": "{prefix}_GAME_DIR",
+      "look": [
+        "{exeDir}/game-dir.txt",
+        "{layerDir}/game-dir.txt"
+      ]
+    },
+    "cache": {
+      "env": "{prefix}_CACHE_DIR",
+      "look": [
+        "{exeDir}/cache"
+      ]
+    },
     "data": "{prefix}_DATA_DIR",
-    "shaderReplace": "{prefix}_SHADER_REPLACE"
+    "shaderReplace": {
+      "env": "{prefix}_SHADER_REPLACE",
+      "look": [
+        "{layerDir}/target/shader-replace",
+        "{exeDir}/shader-replace"
+      ]
+    }
   },
   "libraries": {
     "dlss": {
-      "env": "{prefix}_DLSS_PATH"
+      "env": "{prefix}_DLSS_PATH",
+      "look": [
+        "{exeDir}/dlss"
+      ],
+      "lookFor": "nvngx_dlss.dll"
     },
     "streamline": {
-      "env": "{prefix}_STREAMLINE_DIR"
+      "env": "{prefix}_STREAMLINE_DIR",
+      "look": [
+        "{exeDir}/streamline"
+      ],
+      "lookFor": "sl.interposer.dll"
     },
     "sdl3": {
-      "env": "{prefix}_SDL_PATH"
+      "env": "{prefix}_SDL_PATH",
+      "look": [
+        "{exeDir}"
+      ],
+      "lookFor": "SDL3.dll"
     },
     "fsr": {
       "env": "{prefix}_FSR_PATH"

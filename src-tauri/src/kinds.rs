@@ -200,6 +200,11 @@ pub struct Detect {
     pub source_commit: String,
     /// Files beside it that no other type has.
     pub markers: Vec<String>,
+    /// Where the exe is inside the layer's own folder (`bin`, `target/*`), so the folder above is
+    /// the layer. `*` is any one name.
+    pub exe_folders: Vec<String>,
+    /// Scripts of the layer's that hold its settings, besides `<type>-env.cmd`.
+    pub settings_scripts: Vec<String>,
 }
 
 /// A folder or file a layer is told about by a variable: `"NAME"`, or an object.
@@ -210,6 +215,9 @@ pub struct PathVar {
     /// The file inside the folder that the variable names, for a role that is a file.
     pub file: Option<String>,
     pub always: bool,
+    /// Where it is when a layer is added, best first (`{layerDir}/cache`). A `.txt` is a file that
+    /// holds the folder's path.
+    pub look: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -223,6 +231,8 @@ enum PathVarText {
         file: Option<String>,
         #[serde(default)]
         always: bool,
+        #[serde(default)]
+        look: Vec<String>,
     },
 }
 
@@ -230,7 +240,7 @@ impl From<PathVarText> for PathVar {
     fn from(t: PathVarText) -> PathVar {
         match t {
             PathVarText::Name(env) => PathVar { env, ..Default::default() },
-            PathVarText::Full { env, file, always } => PathVar { env, file, always },
+            PathVarText::Full { env, file, always, look } => PathVar { env, file, always, look },
         }
     }
 }
@@ -247,6 +257,9 @@ pub struct Library {
     /// What the variable holds: `folder` (the default) or `file`.
     pub value: String,
     pub required: bool,
+    /// Folders it is in when a layer is added, best first, and the file that has to be there.
+    pub look: Vec<String>,
+    pub look_for: String,
 }
 
 /// Values that go together in one variable, `key=value` each (Suspect's F10 start rows).

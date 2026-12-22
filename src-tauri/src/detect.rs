@@ -1,12 +1,12 @@
 //! Find layer installs inside a folder and fill in every path that can be found.
 //!
-//! Layouts handled:
-//! - source build: `<repo>\target\release\{larp,vodka}.exe`, shaders in `<repo>\target\shader-replace`,
-//!   settings in `<repo>\{larp,vodka}-env.cmd`;
-//! - portable export (`export-portable.cmd`): `<dir>\{larp,vodka}.exe` beside `shader-replace\`,
-//!   `streamline\`, `dlss\`, `cache\`, `SDL3.dll` and `{larp,vodka}-env.cmd`, either still inside
-//!   the repo (`<repo>\portable`) or copied anywhere;
-//! - release download: the exe at the top of the folder with its files beside it.
+//! Where a layer keeps its exe and its files comes from its type (`detect.exeFolders`, and `look`
+//! on its paths and libraries), so another layout is a changed type file. The ones the built-in
+//! types know:
+//! - source build: `<repo>\target\release\<exe>`, also `target\<triple>\release`, `target\dist\dist`
+//!   and `dist`, with shaders in `<repo>\target\shader-replace`;
+//! - release download: the exe at the top of its folder or in `bin\`, its files beside the exe;
+//! - portable export (`export-portable.cmd`), inside the repo (`<repo>\portable`) or anywhere.
 //!
 //! The env script is read first (its `set "NAME=value"` lines, with `%~dp0` and earlier variables
 //! expanded); what it doesn't name is looked for on disk.
@@ -135,6 +135,35 @@ fn has(dir: &Path, file: &str) -> bool {
     dir.join(file).is_file()
 }
 
+/// The layer's folder: `exe_dir`, less the longest of `patterns` (`bin`, `target/*`) it ends with.
+fn layer_dir<'a>(exe_dir: &Path, patterns: impl IntoIterator<Item = &'a String>) -> PathBuf {
+    let names: Vec<String> = exe_dir.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect();
+    let fits = |p: &str| -> Option<usize> {
+        let want: Vec<String> = p.split(['/', '\\']).filter(|x| !x.is_empty()).map(str::to_lowercase).collect();
+        let tail = &names[names.len().checked_sub(want.len())?..];
+        tail.iter().zip(&want).all(|(n, w)| w == "*" || n == w).then_some(want.len())
+    };
+    let mut up: Vec<usize> = patterns.into_iter().filter_map(|p| fits(p)).collect();
+    up.sort();
+    // Never a whole drive.
+    up.iter()
+        .rev()
+        .filter_map(|n| exe_dir.ancestors().nth(*n))
+        .find(|d| d.file_name().is_some())
+        .unwrap_or(exe_dir)
+        .to_path_buf()
+}
+
+/// A `look` entry of a layer type as a path.
+fn looked(entry: &str, layer: &Path, exe_dir: &Path) -> PathBuf {
+    let (base, rest) = match (entry.strip_prefix("{layerDir}"), entry.strip_prefix("{exeDir}")) {
+        (Some(r), _) => (layer, r),
+        (_, Some(r)) => (exe_dir, r),
+        _ => (exe_dir, entry),
+    };
+    rest.split(['/', '\\']).filter(|p| !p.is_empty()).fold(base.to_path_buf(), |p, x| p.join(x))
+}
+
 /// Settings the launcher sets itself (per player or from the install fields), after the prefix.
 const MANAGED: [&str; 10] = [
     "GAME_DIR",
@@ -151,36 +180,19 @@ const MANAGED: [&str; 10] = [
 
 pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
     let exe_dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
-    let in_target = exe_dir.parent().is_some_and(|p| {
-        p.file_name()
-            .is_some_and(|n| n.eq_ignore_ascii_case("target"))
-    });
-    let repo = if in_target {
-        exe_dir.parent().unwrap().parent().unwrap().to_path_buf()
-    } else if exe_dir
-        .file_name()
-        .is_some_and(|n| n.eq_ignore_ascii_case("portable"))
-        && exe_dir
-            .parent()
-            .is_some_and(|p| p.join(".larp-root").exists())
-    {
-        exe_dir.parent().unwrap().to_path_buf()
-    } else {
-        exe_dir.clone()
-    };
-    // An older mandy checkout builds its runtime in `<mandy>\d3d12\target`: the checkout is mandy.
-    let repo = match repo.parent() {
-        Some(up)
-            if in_target
-                && repo
-                    .file_name()
-                    .is_some_and(|n| n.eq_ignore_ascii_case("d3d12")) =>
-        {
-            up.to_path_buf()
-        }
-        _ => repo,
-    };
-    let Recognised { kind, maybe } = recognise(kinds, exe, &[&repo, &exe_dir]);
+    // The layer's own folder, by what the types with this exe name say about where the exe is.
+    let exe_name = exe.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    let named = kinds.kinds.values().filter(|k| k.detect.exe_names.iter().any(|n| n.to_lowercase() == exe_name));
+    let first = layer_dir(&exe_dir, named.flat_map(|k| &k.detect.exe_folders));
+    let Recognised { kind, maybe } = recognise(kinds, exe, &[&first, &exe_dir]);
+    let by_type = kinds.kinds.get(&kind).map(|k| layer_dir(&exe_dir, &k.detect.exe_folders)).unwrap_or(first);
+    // An export made inside a checkout is part of it, but has files of its own.
+    let exported = exe_dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("portable"))
+        && exe_dir.parent().is_some_and(|p| p.join(".larp-root").exists());
+    let repo = if exported { exe_dir.parent().unwrap().to_path_buf() } else { by_type };
+    let in_target = exe_dir
+        .strip_prefix(&repo)
+        .is_ok_and(|p| p.components().any(|c| c.as_os_str().eq_ignore_ascii_case("target")));
     let base = repo.file_name().unwrap_or_default().to_string_lossy().into_owned();
     // As its version needs it: an older one can have other variable names.
     let of_kind: Kind = kinds
@@ -195,6 +207,7 @@ pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
             script_names.push(n);
         }
     }
+    script_names.extend(of_kind.detect.settings_scripts.iter().cloned());
     let layout = if in_target {
         "build"
     } else if script_names.iter().any(|n| has(&exe_dir, n)) || exe_dir.join("cache").is_dir() {
@@ -224,7 +237,7 @@ pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
     // The env script beside the exe (portable) or at the repo's top (build).
     // The repo's script describes its build; a portable folder has its own.
     let mut scripts: Vec<PathBuf> = script_names.iter().map(|n| exe_dir.join(n)).collect();
-    if in_target {
+    if !exported && repo != exe_dir {
         scripts.extend(script_names.iter().map(|n| repo.join(n)));
     }
     let script = scripts.into_iter().find(|p| p.is_file());
@@ -253,74 +266,60 @@ pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
             .map(|p| norm(&p))
     };
 
-    let shader_replace = from_env(
-        &shaders_var,
-        &mut found,
-        tr!("detect.shader_replace"),
-    )
-    .or_else(|| {
-        let r = first_dir(
-            vec![
-                repo.join("target").join("shader-replace"),
-                exe_dir.join("shader-replace"),
-            ],
-            &|p| {
-                fs::read_dir(p)
-                    .map(|mut r| r.next().is_some())
-                    .unwrap_or(false)
-            },
-        );
+    let at = |look: &[String]| -> Vec<PathBuf> { look.iter().map(|l| looked(l, &repo, &exe_dir)).collect() };
+    let role = |name: &str| of_kind.paths.get(name).map(|p| at(&p.look)).unwrap_or_default();
+    // Where a library is, and the file that shows it is there.
+    let held = |id: &str| of_kind.libraries.get(id).map(|l| (at(&l.look), l.look_for.clone())).unwrap_or_default();
+    let holds = |p: &Path, file: &str| !file.is_empty() && has(p, file);
+
+    let shader_replace = from_env(&shaders_var, &mut found, tr!("detect.shader_replace")).or_else(|| {
+        let r = first_dir(role("shaderReplace"), &|p| fs::read_dir(p).is_ok_and(|mut r| r.next().is_some()));
         if r.is_some() {
             found.push(tr!("detect.shader_replace_found_on_disk").to_string());
         }
         r
     });
-    let streamline =
-        from_env(&streamline_var, &mut found, tr!("detect.streamline")).or_else(|| {
-            let r = first_dir(vec![exe_dir.join("streamline")], &|p| {
-                has(p, "sl.interposer.dll")
-            });
-            if r.is_some() {
-                found.push(tr!("detect.streamline_streamline_beside_the_exe").to_string());
-            }
-            r
+    let streamline = from_env(&streamline_var, &mut found, tr!("detect.streamline")).or_else(|| {
+        let (dirs, file) = held("streamline");
+        let r = first_dir(dirs, &|p| holds(p, &file))?;
+        found.push(if r == norm(&exe_dir.join("streamline")) {
+            tr!("detect.streamline_streamline_beside_the_exe").to_string()
+        } else {
+            tr!("detect.found_at", label = tr!("detect.streamline"), d = r)
         });
+        Some(r)
+    });
     let dlss = from_env(&dlss_var, &mut found, "DLSS").or_else(|| {
-        let mut cands = vec![exe_dir.join("dlss")];
+        let (mut dirs, file) = held("dlss");
         // A DLSS SDK unpacked next to the layers (dlss-310.9.16\bin\x64).
-        if let Some(parent) = repo.parent() {
-            if let Ok(rd) = fs::read_dir(parent) {
-                let mut sdks: Vec<PathBuf> = rd
-                    .flatten()
-                    .map(|e| e.path())
-                    .filter(|p| {
-                        p.is_dir()
-                            && p.file_name().is_some_and(|n| {
-                                n.to_string_lossy().to_lowercase().starts_with("dlss")
-                            })
-                    })
-                    .collect();
-                sdks.sort();
-                sdks.reverse();
-                for s in sdks {
-                    cands.push(s.join("bin").join("x64"));
-                    cands.push(s);
-                }
-            }
+        let beside = repo.parent().and_then(|p| fs::read_dir(p).ok());
+        let mut sdks: Vec<PathBuf> = beside
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().to_lowercase().starts_with("dlss"))
+            .map(|e| e.path())
+            .collect();
+        sdks.sort();
+        for s in sdks.into_iter().rev() {
+            dirs.push(s.join("bin").join("x64"));
+            dirs.push(s);
         }
-        let r = first_dir(cands, &|p| has(p, "nvngx_dlss.dll"));
+        let r = first_dir(dirs, &|p| holds(p, &file));
         if let Some(d) = &r {
             found.push(tr!("detect.dlss_found_on_disk", d = d));
         }
         r
     });
     let sdl = from_env(&sdl_var, &mut found, "SDL").or_else(|| {
-        if has(&exe_dir, "SDL3.dll") {
-            found.push(tr!("detect.sdl_sdl3_dll_beside_the_exe").to_string());
-            Some(norm(&exe_dir))
+        let (dirs, file) = held("sdl3");
+        let r = first_dir(dirs, &|p| holds(p, &file))?;
+        found.push(if r == norm(&exe_dir) {
+            tr!("detect.sdl_sdl3_dll_beside_the_exe").to_string()
         } else {
-            None
-        }
+            tr!("detect.found_at", label = "SDL", d = r)
+        });
+        Some(r)
     });
     // The cache: the script's, else cache\ beside the exe, else <repo>-cache next to the repo.
     // Inside a .larp-root tree is refused only by a source build; elsewhere it's just noted.
@@ -343,17 +342,27 @@ pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
         other => other,
     };
     let cache = env_cache.or_else(|| {
-        let own = exe_dir.join("cache");
-        if own.is_dir() && (!source || under_larp_root(&own).is_none()) {
-            found.push(tr!("detect.cache_cache_beside_the_exe").to_string());
+        let refused = |p: &Path| source && under_larp_root(p).is_some();
+        if let Some(own) = role("cache").into_iter().find(|p| p.is_dir() && !refused(p)) {
+            let beside = own == exe_dir.join("cache");
+            let d = norm(&own);
+            found.push(if beside {
+                tr!("detect.cache_cache_beside_the_exe").to_string()
+            } else {
+                tr!("detect.found_at", label = tr!("detect.cache"), d = d)
+            });
             if under_larp_root(&own).is_some() {
-                check.push(tr!("detect.cache_cache_beside_the_exe_is").to_string());
+                check.push(if beside {
+                    tr!("detect.cache_cache_beside_the_exe_is").to_string()
+                } else {
+                    tr!("detect.cache_is_inside_a_folder_holding", c = d)
+                });
             }
-            return Some(norm(&own));
+            return Some(d);
         }
         let sib = repo.with_file_name(format!(
             "{}-cache",
-            repo.file_name().unwrap().to_string_lossy()
+            repo.file_name().unwrap_or_default().to_string_lossy()
         ));
         if sib.is_dir() {
             found.push(tr!("detect.cache_the_folder_named_install_cache").to_string());
@@ -419,11 +428,15 @@ pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
         .filter(|g| Path::new(g).join("game_scarlett_master.exe").is_file())
         .cloned()
         .or_else(|| {
-            // Portable exports remember it in game-dir.txt.
-            crate::util::read_text(&exe_dir.join("game-dir.txt"))
-                .ok()
-                .map(|t| t.trim().trim_matches('"').to_string())
-                .filter(|g| Path::new(g).join("game_scarlett_master.exe").is_file())
+            // A layer's own launcher and portable exports remember it in a file.
+            role("game").into_iter().find_map(|p| {
+                let dir = if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("txt")) {
+                    crate::util::read_text(&p).ok()?.trim().trim_matches('"').to_string()
+                } else {
+                    norm(&p)
+                };
+                has(Path::new(&dir), "game_scarlett_master.exe").then_some(dir)
+            })
         });
 
     let mut name = base.replace("-v", " v");
@@ -431,7 +444,7 @@ pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
     for f in of_kind.detect.folder_names.iter().filter(|f| f.eq_ignore_ascii_case(&of_kind.label)) {
         name = name.replace(f.as_str(), &of_kind.label);
     }
-    if layout == "portable" && exe_dir != repo {
+    if exported {
         name.push_str(" (portable)");
     }
     Detected {
@@ -628,6 +641,80 @@ mod tests {
         );
         assert!(p.check.iter().any(|c| c.contains(".larp-root")));
         assert!(!p.check.is_empty());
+    }
+
+    /// Lays out empty files (`x/`: a folder) under `top`.
+    fn tree(top: &Path, files: &str) {
+        for f in files.split_whitespace() {
+            let p = top.join(f);
+            if f.ends_with('/') {
+                fs::create_dir_all(p).unwrap();
+            } else {
+                fs::create_dir_all(p.parent().unwrap()).unwrap();
+                fs::write(p, "x").unwrap();
+            }
+        }
+    }
+
+    /// Unpacked releases and fresh source builds, as each project makes them: nothing of the
+    /// person's own in them (no `*-env.cmd`, SOURCE-COMMIT.txt or named version folder).
+    #[test]
+    fn releases_and_clean_source_builds() {
+        let t = tempfile::tempdir().unwrap();
+        // (folder, its files, type, layout, name, shader folder, streamline folder)
+        let cases = [
+            ("vodka-win64", "vodka.exe vodka-launcher.exe shader-replace/a.bin scripts/get-runtimes.ps1 linux/run.sh",
+                "vodka", "release", "VODKA-win64", "shader-replace", ""),
+            ("vodka", "Cargo.toml target/x86_64-pc-windows-msvc/release/vodka.exe target/shader-replace/a.bin",
+                "vodka", "build", "VODKA", "target\\shader-replace", ""),
+            ("Larp", "configure.cmd series-x.cmd options.ini bin/larp.exe bin/dlss/nvngx_dlss.dll bin/streamline/sl.interposer.dll bin/shader-replace/a.bin",
+                "larp", "release", "Larp", "bin\\shader-replace", "bin\\streamline"),
+            ("larp-main", "Cargo.toml target/release/larp.exe target/shader-replace/a.bin",
+                "larp", "build", "larp-main", "target\\shader-replace", ""),
+            ("LarpMoreBetter-0.8.1", "larp-launcher.exe recomplauncher.json bin/larp.exe bin/larp-znver5.exe bin/SDL3.dll bin/dlss/nvngx_dlssd.dll bin/streamline/sl.interposer.dll bin/shader-replace/MANIFEST.json cache-v06/",
+                "larp-more-better", "release", "LarpMoreBetter-0.8.1", "bin\\shader-replace", "bin\\streamline"),
+            ("renamed", "Cargo.toml packaging/frontier-launcher/ps5-pro.cmd launcher/recomplauncher.json target/release/larp.exe",
+                "larp-more-better", "build", "renamed", "", ""),
+            ("Darner-win", "Play-Darner.cmd darner-3d-rtx-pareto-residency.exe",
+                "darner", "release", "Darner-win", "", ""),
+            ("Darner-src", "Play-Darner.cmd target/fast/darner.exe",
+                "darner", "build", "Darner-src", "", ""),
+            ("mandy-main", "d3d12/Cargo.toml d3d12/target/diag/leonida.exe",
+                "mandy", "build", "mandy-main", "", ""),
+        ];
+        let game = t.path().join("game");
+        tree(&game, "game_scarlett_master.exe");
+        for (folder, files, kind, layout, name, shaders, streamline) in cases {
+            let top = t.path().join(folder);
+            tree(&top, files);
+            fs::write(top.join("game-dir.txt"), format!("\"{}\"\r\n", game.display())).unwrap();
+            let all = detect(&Kinds::built_in(), &top);
+            assert_eq!(all.len(), 1, "{folder}");
+            let (d, i) = (&all[0], &all[0].install);
+            assert_eq!((i.kind.as_str(), d.layout.as_str(), i.name.as_str()), (kind, layout, name), "{folder}");
+            let at = |p: &str| if p.is_empty() { String::new() } else { norm(&top.join(p)) };
+            assert_eq!((&i.shader_replace, &i.streamline_dir), (&at(shaders), &at(streamline)), "{folder}");
+            assert_eq!(d.game_dir.as_deref(), Some(norm(&game).as_str()), "{folder}");
+            assert_eq!(d.maybe, Vec::<String>::new(), "{folder}");
+        }
+        let lmb = &detect(&Kinds::built_in(), &t.path().join("LarpMoreBetter-0.8.1"))[0].install;
+        assert!(lmb.cache_dir.ends_with("cache-v06") && lmb.sdl_path.ends_with("bin"), "{lmb:?}");
+    }
+
+    /// A changed layout is a new type file, not a new launcher.
+    #[test]
+    fn a_type_file_says_where_the_exe_and_its_files_are() {
+        let t = tempfile::tempdir().unwrap();
+        let top = t.path().join("Next");
+        tree(&top, "app/win64/larp.exe libs/sl/sl.interposer.dll shaders/a.bin");
+        let kinds = crate::layertypes::build(&[("larp.json".into(), r#"{ "format": 1, "id": "larp",
+            "detect": { "exeFolders": ["app/*"] },
+            "paths": { "shaderReplace": { "look": ["{layerDir}/shaders"] } },
+            "libraries": { "streamline": { "look": ["{layerDir}/libs/sl"] } } }"#.into())]);
+        assert_eq!(kinds.problems, []);
+        let i = &detect(&kinds, &top)[0].install;
+        assert_eq!((i.name.as_str(), i.kind.as_str()), ("Next", "larp"));
+        assert!(i.shader_replace.ends_with("Next\\shaders") && i.streamline_dir.ends_with("libs\\sl"), "{i:?}");
     }
 
     /// The real folders under VD_REAL_DIR (skipped when it isn't set).
