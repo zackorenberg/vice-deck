@@ -132,7 +132,7 @@ fn layer_steps(kind: &Kind, choice: &str) -> Result<Vec<String>> {
         id => kind
             .preload_modes
             .iter()
-            .find(|m| m.id == id)
+            .find(|m| id.strip_prefix("mode:") == Some(m.id.as_str()))
             .map(|m| m.steps.clone())
             .unwrap_or_default(),
     };
@@ -453,9 +453,10 @@ fn run_steps(
         }
         steps[i].state = StepState::Running;
         show(steps);
-        let (mut state, note) = run(&steps[i].id.clone());
+        let (mut state, mut note) = run(&steps[i].id.clone());
         if stopping() && !state.finished() {
             state = StepState::Stopped;
+            note = tr!("prepare.stopped").into();
         }
         steps[i].state = state;
         steps[i].note = note;
@@ -467,7 +468,8 @@ fn run_steps(
     true
 }
 
-/// Starts the job. `choice`: `quick`, `full`, or a preload mode's id (which leaves no record).
+/// Starts the job. `choice`: `quick`, `full`, or `mode:` and a preload mode's id (which leaves no record).
+/// A mode's own id can be `full` too, so it never goes without the `mode:`.
 pub fn start(app: tauri::AppHandle, st: Arc<AppState>, s: Subject, choice: String) -> Result<Job> {
     let needs_list = !crate::layerdata::reference_ini(&st.root, &s.inst).is_file();
     let steps = plan(&s.kind, &choice, needs_list)?;
@@ -646,8 +648,9 @@ mod tests {
         let v = &kinds.kinds["vodka"];
         assert_eq!(ids(&plan(v, "quick", true).unwrap()), ["check", "reference", "seed", "translate:balanced", "preload"]);
         assert_eq!(ids(&plan(v, "full", false).unwrap()), ["check", "seed", "translate:full", "preload"]);
-        assert_eq!(ids(&plan(v, "fast", false).unwrap()), ["check", "seed", "translate:fast"]);
-        assert!(plan(v, "no such", false).is_err());
+        assert_eq!(ids(&plan(v, "mode:fast", false).unwrap()), ["check", "seed", "translate:fast"]);
+        assert_eq!(ids(&plan(v, "mode:full", false).unwrap()), ["check", "seed", "translate:full"]);
+        assert!(plan(v, "fast", false).is_err());
         assert_eq!(ids(&plan(&kinds.kinds["darner"], "full", true).unwrap()), ["check", "preload:all"]);
     }
 

@@ -730,7 +730,7 @@ test.describe("Prepare", () => {
     await page.locator("#prepare-open").click();
     await page.locator("#prepare-advanced summary").click();
     await page.locator('[data-preload-mode="warm"] button').click();
-    expect((await calls(page, "prepare_start"))[1].args.choice).toBe("warm");
+    expect((await calls(page, "prepare_start"))[1].args.choice).toBe("mode:warm");
   });
 
   test("the steps show as they go, Stop is one call, and nothing else can start meanwhile", async ({ page }) => {

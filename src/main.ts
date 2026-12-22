@@ -1544,7 +1544,7 @@ function prepareDialog(p: Player, inst: Install, st: PrepareStatus | null) {
     modes.length > 1 ? h("details", { id: "prepare-advanced" }, h("summary", {}, tr("ui.prepare.advanced")),
       h("p", { class: "muted small" }, tr("ui.prepare.advanced_about")),
       ...modes.map((m) => h("div", { class: "checkline", "data-preload-mode": m.id },
-        h("div", { class: "row" }, h("b", {}, m.label), h("span", { class: "spacer" }), go(m.id, tr("ui.preload.run"), "b")),
+        h("div", { class: "row" }, h("b", {}, m.label), h("span", { class: "spacer" }), go(`mode:${m.id}`, tr("ui.preload.run"), "b")),
         h("div", { class: "muted small" }, m.about)))) : null,
     h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.findDialog.close"), closeModal)));
   // Asked for now, before hours of work, and not in the middle of it.

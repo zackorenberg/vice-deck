@@ -1266,6 +1266,7 @@
   "layertypes.unknown_placeholder": "{token} isn't something Vice Deck can fill in",
   "layertypes.unknown_field": "nothing reads the field {field}: check its spelling",
   "prepare.nothing_for_layer": "{name} has nothing to prepare",
+  "prepare.stopped": "Stopped. Prepare carries on with this step.",
   "prepare.already_running": "A preparation is running: wait for it, or stop it first",
   "prepare.lost_the_run": "The step ended without a result",
   "prepare.ended_with_code": "It ended with code {code}. The log has the details.",
