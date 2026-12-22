@@ -99,13 +99,12 @@ test.describe("Tools: install files and shader preparation", () => {
     await expect(page.locator(".toast")).toContainText("Get-DLSS5.cmd finished");
   });
 
-  test("the three preparation modes start translate with the mode", async ({ page }) => {
+  test("Tools has one Prepare button, the same as the one on Play", async ({ page }) => {
     await nav(page, "Tools");
-    const prep = page.locator("#prepare");
-    await expect(prep.locator("button")).toHaveText(["Full", "Balanced", "Fast"]);
-    await prep.locator("button", { hasText: "Balanced" }).click();
-    expect((await calls(page, "tool"))[0].args.tool).toBe("translate:balanced");
-    await expect(page.locator("main h2")).toContainText("Shader preparation");
+    await page.locator("#tools-prepare").click();
+    await page.locator('[data-prepare="quick"]').click();
+    expect((await calls(page, "prepare_start"))[0].args).toEqual({ playerId: "zac", installId: "vodka-070", choice: "quick" });
+    expect(await calls(page, "tool")).toHaveLength(0);
   });
 });
 
@@ -159,13 +158,13 @@ test.describe("Launch options", () => {
   });
 
   test("a player's options start at the install's", async ({ page }) => {
-    await page.locator(".card button.more").first().click();
-    const res = page.locator('.modal select[data-option="resolution"]');
+    await page.locator("#q-more > summary").click();
+    const res = page.locator('#q-more select[data-option="resolution"]');
     await expect(res).toHaveValue("");
-    await expect(res.locator("option").first()).toHaveText("The layer's (2560 × 1440)");
-    await expect(page.locator('.modal select[data-option="dlss_preset"] option').first()).toHaveText("The layer's (layer default)");
+    await expect(res.locator("option").first()).toHaveText("Layer's (2560 × 1440)");
+    await expect(page.locator('#q-more select[data-option="dlss_preset"] option').first()).toHaveText("Layer's (layer default)");
     await res.selectOption("1920x1080");
-    await page.locator(".modal button", { hasText: "Save" }).click();
+    await expect.poll(async () => (await calls(page, "update_player")).length).toBe(1);
     const p = (await calls(page, "update_player"))[0].args.player as { options: Record<string, string>; mods: string };
     expect(p.options).toEqual({ resolution: "1920x1080" });
     expect(p.mods).toBe("");
@@ -305,9 +304,6 @@ test.describe("Play", () => {
   });
 
   test("a shader preparation run ends with its counts and warnings", async ({ page }) => {
-    await nav(page, "Tools");
-    await page.locator("#prepare button", { hasText: "Full" }).click();
-    await page.evaluate(() => { (window as unknown as { __fake: { state: { running: unknown } } }).__fake.state.running = null; });
     await emit(page, "run-ended", {
       mode: "translate", playerId: "zac", code: 0, elapsedSecs: 120, summary: "Translate ended (code 0) after 2 min", backup: null, archived: 0, settingsChanges: [], errors: [], log: "x", crash: null,
       shaderSummary: "Shader preparation finished: 40 / 40 · 30 cached · 8 newly translated · 1200 pipelines · 2 skipped",

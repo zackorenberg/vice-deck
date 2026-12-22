@@ -127,6 +127,18 @@ const FILES: [(&str, &str); 6] = [
     ("FrameWarp", "framewarp"),
 ];
 
+/// What the names of Windows' variables that a layer of this type never gets start with.
+pub fn own_prefixes(kind: &Kind) -> Vec<String> {
+    let mut v: Vec<String> = vec![];
+    for p in ["LARP", "VODKA"].into_iter().chain(kind.prefixes.iter().map(String::as_str)) {
+        let p = format!("{}_", p.to_ascii_uppercase());
+        if !v.contains(&p) {
+            v.push(p);
+        }
+    }
+    v
+}
+
 /// The environment of spec 3.2: the parent's minus every LARP_* / VODKA_* (and the kind's own
 /// prefix), plus the launch's, named with the kind's prefix.
 fn build_env(
@@ -137,11 +149,7 @@ fn build_env(
     kind: &Kind,
     data_dir: &Path,
 ) -> Vec<(String, String)> {
-    let own: Vec<String> = ["LARP", "VODKA"]
-        .into_iter()
-        .chain(kind.prefixes.iter().map(String::as_str))
-        .map(|p| format!("{}_", p.to_ascii_uppercase()))
-        .collect();
+    let own = own_prefixes(kind);
     let mut env: Vec<(String, String)> = parent
         .filter(|(k, _)| {
             let u = k.to_ascii_uppercase();
@@ -473,6 +481,31 @@ pub fn dlss5_not_ready(root: &Root, kind: &Kind, inst: &Install, player: &Player
         && !crate::dlss5::status(&root.resolve(&inst.exe)).ready
 }
 
+/// The variables DLSS 5 adds to a start (none when it's off or this type doesn't have it),
+/// touching no file; the error is why Play would refuse.
+pub fn dlss5_env(root: &Root, exe: &Path, kind: &Kind, inst: &Install, player: &Player, player_mods: &Path) -> Result<Vec<(String, String)>> {
+    if dlss5_pick(inst, player).is_none() || !kind.launch_options.iter().any(|o| o.key == "dlss5") {
+        return Ok(vec![]);
+    }
+    if let Some(var) = mods_off_in_extra_env(inst, kind) {
+        anyhow::bail!(tr!("run.dlss_5_is_on_but_s", name = inst.name, var = var));
+    }
+    let mut env = crate::dlss5::look(exe, kind.library_env("dlss").unwrap_or("LARP_DLSS_PATH"), kind.mods.as_ref(), &player.mods, player_mods)?.env;
+    if let Some(id) = reshade_profile(inst, player) {
+        reshade_base(&mut env, &crate::reshade::dir(&root.root, &id));
+    }
+    Ok(env)
+}
+
+/// ReShade's settings, presets, shaders and textures come from a ReShade profile's folder.
+fn reshade_base(env: &mut [(String, String)], dir: &Path) {
+    for (k, v) in env.iter_mut() {
+        if k == "RESHADE_BASE_PATH_OVERRIDE" {
+            *v = dir.display().to_string();
+        }
+    }
+}
+
 /// DLSS 5 for this run: with the `dlss5` launch option on, the environment that points the layer
 /// at `dlss5\` (and ReShade copied where it can't be pointed); off, earlier copies turned off.
 fn dlss5_for_run(
@@ -525,11 +558,7 @@ fn dlss5_for_run(
             .unwrap_or_else(|| crate::dlss5::reshade_dir(exe));
         let model = crate::dlss5::folder(exe).join(crate::dlss5::MODEL);
         let dir = crate::reshade::prepare(&root.root, &id, &addons, &model)?;
-        for (k, v) in plan.env.iter_mut() {
-            if k == "RESHADE_BASE_PATH_OVERRIDE" {
-                *v = dir.display().to_string();
-            }
-        }
+        reshade_base(&mut plan.env, &dir);
     }
     crate::log(root, &format!("DLSS 5 on: {:?}", plan.env));
     Ok(plan.env)
@@ -778,6 +807,12 @@ pub fn tool_start(
     })
 }
 
+/// A start as one line to read or paste.
+pub fn command_line(exe: &Path, args: &[String]) -> String {
+    let quoted = |a: &String| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() };
+    format!("\"{}\" {}", exe.display(), args.iter().map(quoted).collect::<Vec<_>>().join(" "))
+}
+
 /// Prepare and start; returns at once. The waiter thread does the post-run steps and emits `run-ended`.
 pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo> {
     let cfg = state.cfg.lock().unwrap().clone();
@@ -942,18 +977,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
     }
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
-    let command_line = format!(
-        "\"{}\" {}",
-        exe.display(),
-        args.iter()
-            .map(|a| if a.contains(' ') {
-                format!("\"{a}\"")
-            } else {
-                a.clone()
-            })
-            .collect::<Vec<_>>()
-            .join(" ")
-    );
+    let command_line = command_line(&exe, &args);
     let started_unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs().saturating_sub(5))

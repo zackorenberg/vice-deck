@@ -25,3 +25,5 @@ mono muted
 LARP_RT=HARDWARE
 Get-Library.cmd
 env.ini: {v}
+set " = "
+cd /d " "

@@ -24,6 +24,7 @@ mod portable;
 mod prepare;
 mod pipelines;
 mod presets;
+mod preview;
 mod procs;
 mod reshade;
 mod run;
@@ -35,6 +36,7 @@ mod setup;
 mod starts;
 mod store;
 mod sync;
+mod trash;
 mod update;
 mod util;
 
@@ -1632,6 +1634,19 @@ fn launch_parts(
         bail!(tr!("main.pick_a_player_first"));
     }
     let player = model::load_player(&cfg.players_root(&st.root), &pid)?;
+    let kinds = st.kinds.lock().unwrap();
+    parts_for(&st.root, &cfg, &kinds, player, install_id)
+}
+
+/// The player, layer and type of a start, with the settings profile's launch options and the
+/// shared libraries put into the layer.
+fn parts_for(
+    root: &Root,
+    cfg: &Config,
+    kinds: &kinds::Kinds,
+    player: Player,
+    install_id: Option<String>,
+) -> Result<(Player, Install, kinds::Kind)> {
     let iid = install_id
         .filter(|s| !s.is_empty())
         .or(Some(player.install.clone()).filter(|s| !s.is_empty()))
@@ -1644,7 +1659,7 @@ fn launch_parts(
     inst.options.remove("dlss5");
     inst.options.remove(run::RESHADE_KEY);
     // The player's settings profile sits between the install and the player.
-    if let (Some(p), _) = model::effective(&st.root, &cfg, &player) {
+    if let (Some(p), _) = model::effective(root, cfg, &player) {
         for (k, v) in p.options {
             if !v.is_empty() {
                 inst.options.insert(k, v);
@@ -1660,11 +1675,11 @@ fn launch_parts(
             inst.console = c;
         }
     }
-    let version = caps::version_of(&st.root.resolve(&inst.exe), &inst.name);
-    let Some(kind) = st.kinds.lock().unwrap().for_version(&inst.kind, version) else {
+    let version = caps::version_of(&root.resolve(&inst.exe), &inst.name);
+    let Some(kind) = kinds.for_version(&inst.kind, version) else {
         bail!(tr!("main.unknown_kind", kind = inst.kind))
     };
-    libraries::effective(&st.root, &cfg, &kind, &mut inst);
+    libraries::effective(root, cfg, &kind, &mut inst);
     Ok((player, inst, kind))
 }
 
@@ -2982,7 +2997,10 @@ fn main() {
             libraries::libraries_remove_unused,
             libraries::libraries_set_dir,
             libraries::libraries_use,
-            libraries::libraries_replace
+            libraries::libraries_replace,
+            preview::start_preview,
+            trash::trash_view,
+            trash::trash_empty
         ])
         .run(tauri::generate_context!())
         .expect("error while running the launcher");
