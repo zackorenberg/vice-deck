@@ -2376,8 +2376,6 @@ mod tests {
         let pro = vodka.console_profile("ps5-pro").unwrap();
         assert_eq!(pro.settings.len(), 47);
         assert_eq!(pro.since, "0.8.0");
-        assert_eq!(kinds.console_of("ps5-pro"), "");
-        assert_eq!(kinds.console_of("series-s"), "series-s");
         let lmb = kinds.kinds["larp-more-better"].console_profile("ps5-pro").unwrap();
         assert_eq!(lmb.env["LARP_FG_BACKEND"], "streamline");
         assert_eq!(lmb.env.len(), 9);

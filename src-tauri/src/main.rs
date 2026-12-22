@@ -254,19 +254,6 @@ fn set_sync(st: S, folder: String, machine_name: String) -> R<()> {
     Ok(())
 }
 
-#[tauri::command]
-fn sync_status(st: S, player_id: String) -> R<sync::Status> {
-    let (ctx, _, pp) = e(synced(&st, &player_id))?;
-    let here = st
-        .run
-        .lock()
-        .unwrap()
-        .as_ref()
-        .is_some_and(|r| r.player_id == player_id);
-    let p = e(model::load_player(&players_root(&st), &player_id))?;
-    Ok(sync::status(&ctx, &pp, &p.sync_id, here))
-}
-
 /// Before Play on a synced player: runs off the UI thread (the lock check waits 15 s).
 #[tauri::command]
 async fn sync_prepare(st: State<'_, Arc<AppState>>, player_id: String) -> R<sync::Prepared> {
@@ -1308,11 +1295,6 @@ async fn find_settings_files(st: S<'_>, extra: Option<String>) -> R<Vec<presets:
         .map_err(|x| x.to_string())
 }
 
-#[tauri::command]
-fn reshade_list(st: S) -> Vec<reshade::View> {
-    reshade::list(&st.root.root)
-}
-
 /// A ReShade profile: empty, from a folder holding a ReShade.ini, or from a zip.
 #[tauri::command]
 fn reshade_create(st: S, name: String, from: Option<String>) -> R<reshade::View> {
@@ -1853,11 +1835,6 @@ fn stop(st: S, force: bool) -> R<()> {
         run::close_gracefully(r.pid)
     }
     Ok(())
-}
-
-#[tauri::command]
-fn run_status(st: S) -> Option<run::RunInfo> {
-    st.run.lock().unwrap().clone()
 }
 
 #[tauri::command]
@@ -2727,13 +2704,6 @@ fn mods_add_reshade(
     ))
 }
 
-#[tauri::command]
-fn read_log_tail(path: String, lines: usize) -> R<String> {
-    let t = e(util::read_text(Path::new(&path)))?;
-    let v: Vec<&str> = t.lines().collect();
-    Ok(v[v.len().saturating_sub(lines)..].join("\n"))
-}
-
 /// Checks, in the background, what each layer's exe takes (once per exe), then tells the
 /// interface to read the state again.
 fn probe_layers(app: tauri::AppHandle, st: Arc<AppState>) {
@@ -2927,7 +2897,6 @@ fn main() {
             profile_presets,
             profile_from_preset,
             find_settings_files,
-            reshade_list,
             reshade_create,
             reshade_from_dlss5,
             reshade_duplicate,
@@ -2945,7 +2914,6 @@ fn main() {
             play,
             tool,
             stop,
-            run_status,
             error_db,
             backup_now,
             archive_view,
@@ -2959,7 +2927,6 @@ fn main() {
             import_library,
             default_saves_folder,
             open_path,
-            read_log_tail,
             pc_check_list,
             save_launcher_options,
             pc_checks,
@@ -2976,7 +2943,6 @@ fn main() {
             dlss5_copy_dlss,
             dlss5_remove,
             set_sync,
-            sync_status,
             sync_prepare,
             sync_now,
             sync_resolve,
