@@ -65,9 +65,9 @@ A release zip holds only the program and its documents (`vice-deck.exe`, `portab
 2. Unzip the new release **into the launcher's folder**, replacing the files it asks about.
    Your players, saves, profiles, ReShade profiles, layers and settings are untouched: none of
    them are in the zip.
-3. Start `vice-deck.exe`. If the release ships newer `layer_kinds.json` or `errors.json`
-   defaults, it puts them in place and keeps yours as `<name>.v<N>.bak`; `chapters.json` the
-   same way.
+3. Start `vice-deck.exe`. If the release ships a newer chapter list, it is put in place with the
+   missions you assigned, and your old file is kept as `chapters.v<N>.json.bak`. From 1.0: the
+   old `layer_kinds.json` and `errors.json` are kept as `<name>.old` and no longer read.
 
 From 0.12.x: the exe is now `vice-deck.exe`; the old `playthrough-launcher.exe` can be deleted.
 To try a new version first, unzip it into a new folder and copy `config.json`, `players\`,
@@ -82,9 +82,7 @@ Inside the launcher's data folder (the exe's folder in portable mode):
 | Path | What it holds |
 | --- | --- |
 | `config.json` | Layers, paths, the default layer and profile, the sync folder, this PC's name |
-| `layer_kinds.json` | How to run each kind of layer (arguments, preload, progress patterns). Written on first start. You can edit it. |
 | `chapters.json` | The chapter list used to sort the archive. Written on first start. You can edit it. |
-| `errors.json` | The troubleshooting database. Written on first start. You can edit it. |
 | `profiles\<id>.json` | Settings profiles |
 | `schemas\<layer>.json` | Each layer's settings descriptions, read from its own `settings.ini` comments |
 | `schemas\options-<sha>.json` | What "Look for options" found in a layer's exe (kept per exe build) |
@@ -212,7 +210,7 @@ sentence. VODKA has **Full setup** (recommended for a new layer: Balanced shader
 then warm every known pipeline), **Warm pipelines** and **Prepare shaders: Full / Balanced /
 Fast**; Darner has **the pipelines runs used** and **every pipeline**; larp, MiniXS and
 larp-more-better have their own preload. The button's choice is set on the layer's page
-(Preload & pipelines). The choices come from `preloadModes` in `layer_kinds.json`.
+(Preload & pipelines). The choices come from the layer type.
 
 When the layer has no settings list of its own yet, Preload first starts the game for a moment in
 the layer's own data folder: the layer writes its `settings.ini`, Vice Deck closes the game once
@@ -232,7 +230,7 @@ For a Play session, the launcher does the following:
    - **Keep for this player** makes it an override.
    - **Save to profile** writes it into the profile.
    - **Discard** drops it. The next launch rewrites `settings.ini` anyway.
-4. **Matches errors.** The exit code and the end of the log are checked against `errors.json`,
+4. **Matches errors.** The exit code and the end of the log are checked against the troubleshooting list,
    and matching troubleshooting entries are shown.
 5. **Syncs.** For a synced player, it sends the saves and releases the lock.
 6. **Frame rate.** The **Frame rate** panel shows the average, median and 1% low FPS, from the
@@ -696,7 +694,7 @@ All of them run `get-runtimes.ps1` with the list in `runtimes.json` (URLs and ha
 
 ## Launch options
 
-Named options per layer kind, from `layer_kinds.json` (`launchOptions`). Each sets an
+Named options per layer type. Each sets an
 environment variable or adds a game argument after `--`:
 
 - VODKA: Resolution (`LARP_RESOLUTION`; VODKA takes it at launch only), Ultrawide, DLSS preset (`LARP_DLSS_PRESET`),
@@ -821,7 +819,7 @@ script pins exactly which files it accepts, but nobody can vouch for what's in t
 
 ## Troubleshooting
 
-This lists the entries in `errors.json`, with a search box:
+This lists the known problems, with a search box:
 
 - device removed or GPU reset;
 - device hung;
@@ -840,8 +838,8 @@ fault site (`module+0xoffset`). Entries can match a site: a 30-second hang watch
 `ttdb_graphics.ttpf` or `appdata0.rpf`, a damaged `.rpf`, the DLAA-on-Series-S assertion, the
 NVIDIA driver or Frame Generation, the AMD shader compiler, game code, an illegal instruction,
 an Agility SDK problem, out of memory, a GPU without ray tracing. The most specific entry shows
-first, and the crash record itself is shown under it. `errors.json` and `layer_kinds.json` are
-replaced by newer shipped versions on start (the old file is kept as `<name>.v<N>.bak`).
+first, and the crash record itself is shown under it. The list is part of the program and comes
+up to date with each version.
 
 ---
 

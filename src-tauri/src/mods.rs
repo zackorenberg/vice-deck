@@ -182,10 +182,7 @@ fn park(file: &Path, to_delete: &Path) -> Result<PathBuf> {
     let dest_dir = to_delete.join(format!("mods-{}", crate::util::now_stamp()));
     fs::create_dir_all(&dest_dir)?;
     let dest = dest_dir.join(file.file_name().context(tr!("mods.no_file_name"))?);
-    if fs::rename(file, &dest).is_err() {
-        fs::copy(file, &dest)?;
-        fs::remove_file(file)?;
-    }
+    crate::util::move_path(file, &dest)?;
     Ok(dest)
 }
 

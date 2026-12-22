@@ -246,9 +246,7 @@ pub fn make(root: &Root, cfg: &Config, req: &Request, tick: &mut dyn FnMut(Progr
         out.default_install = out.installs.first().map(|i| i.id.clone()).unwrap_or_default();
     }
     let rr = &root.root;
-    for f in ["layer_kinds.json", "chapters.json", "errors.json"] {
-        jobs.push(Job { from: rr.join(f), to: dest.join(f), skip: vec![] });
-    }
+    jobs.push(Job { from: rr.join("chapters.json"), to: dest.join("chapters.json"), skip: vec![] });
     jobs.push(Job { from: rr.join("schemas"), to: dest.join("schemas"), skip: vec![] });
     if req.library {
         jobs.push(Job { from: crate::pipelines::library_dir(root), to: dest.join("pipeline-library"), skip: vec![] });

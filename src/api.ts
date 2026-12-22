@@ -102,6 +102,8 @@ export type ReshadeProfile = { version: number; id: string; name: string; about:
 export type InstallView = { install: Install; problems: string[]; warnings: string[]; sharesCacheWith: string[]; hasSchema: boolean; dlss5: string; caps?: LayerCaps; reference?: boolean };
 export type RunInfo = { pid: number; mode: string; installId: string; installName: string; playerId: string; started: string; log: string; command: string; live: boolean };
 export type AppView = {
+  /** Edited data files of an older version, kept but no longer read. */
+  setAside?: string[];
   version: string; root: string; exeDir: string; portable: boolean; config: Config; players: PlayerCard[]; profiles: Profile[]; reshadeProfiles: ReshadeProfile[];
   installs: InstallView[]; kinds: string[]; kindDefs: Record<string, Kind>; running: RunInfo | null; runningLayers: string[]; gameExeFound: boolean;
 };

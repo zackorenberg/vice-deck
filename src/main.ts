@@ -139,8 +139,8 @@ async function pickFiles(ext?: string[]) {
     setTimeout(() => (picking = false), 500);
   }
 }
-function pathInput(value: string, onchange: (v: string) => void, file = false, ext?: string[]): [HTMLElement, HTMLElement] {
-  const i = h("input", { value, onchange: () => onchange(i.value) }) as HTMLInputElement;
+function pathInput(value: string, onchange: (v: string) => void, file = false, ext?: string[], live = false): [HTMLElement, HTMLElement] {
+  const i = h("input", { value, onchange: () => onchange(i.value), ...(live ? { oninput: () => onchange(i.value) } : {}) }) as HTMLInputElement;
   const b = btn("…", async () => {
     const p = file ? await pickFile(i.value, ext) : await pickFolder(i.value);
     if (p) {
@@ -159,6 +159,19 @@ function modal(...kids: Kid[]) {
 function closeModal() {
   document.querySelector(".modal-bg:not(.ask)")?.remove();
 }
+
+// ---------- forms ----------
+/** What each form holds, by name. An edited form keeps its values through any redraw (another
+ *  panel's Save, a change elsewhere, coming back to the window) until it is saved. */
+const forms = new Map<string, { base: string; d: object }>();
+function form<T extends object>(name: string, fresh: T): T {
+  const f = forms.get(name);
+  if (f && JSON.stringify(f.d) !== f.base) return f.d as T;
+  const d = structuredClone(fresh);
+  forms.set(name, { base: JSON.stringify(fresh), d });
+  return d;
+}
+const formSaved = (name: string) => forms.delete(name);
 
 // ---------- render ----------
 async function refresh() {
@@ -182,7 +195,15 @@ function render() {
   const main = h("main", { "data-view": view });
   const views: Record<View, (m: HTMLElement) => void> = { players: viewPlayers, settings: viewSettings, installs: viewInstalls, paths: viewPaths, tools: viewTools, trouble: viewTrouble, running: viewRunning };
   views[view](main);
+  // Typing goes on where it was: the field keeps the cursor when the page is drawn again.
+  const at = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+  const typing = at?.id && at.closest("main") && /^(INPUT|TEXTAREA)$/.test(at.tagName) ? { id: at.id, from: at.selectionStart, to: at.selectionEnd } : null;
   app.replaceChildren(nav, main);
+  const back = typing ? (document.getElementById(typing.id) as HTMLInputElement | null) : null;
+  if (back && typing) {
+    back.focus({ preventScroll: true });
+    if (typing.from !== null) back.setSelectionRange(typing.from, typing.to);
+  }
   main.scrollTop = keep;
   restoreScroll = keep;
 }
@@ -358,13 +379,16 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
     optControl(o, p.options[o.key] ?? "", `${above(o.key)[0]} (${choiceLabel(o, above(o.key)[1]) ?? above(o.key)[1] ?? tr("ui.playPanel.layer_default")})`, kind?.label ?? "", ver, (v) => setOpt(o.key, v), `q-opt-${o.key}`));
   // The layer's extra environment lines and command line, here too (they are the layer's).
   const extra = inst ? (() => {
-    const env = h("textarea", { id: "q-extra-env", rows: 3, placeholder: "LARP_RT=HARDWARE" }, inst.extraEnv.join("\n")) as HTMLTextAreaElement;
-    const args = h("input", { id: "q-extra-args", value: joinArgs(inst.args), placeholder: "--stream-budget 6000" }) as HTMLInputElement;
+    const name = `extra:${inst.id}`;
+    const d = form(name, { env: inst.extraEnv.join("\n"), args: joinArgs(inst.args) });
+    const env = h("textarea", { id: "q-extra-env", rows: 3, placeholder: "LARP_RT=HARDWARE", oninput: () => (d.env = env.value) }, d.env) as HTMLTextAreaElement;
+    const args = h("input", { id: "q-extra-args", value: d.args, placeholder: "--stream-budget 6000", oninput: () => (d.args = args.value) }) as HTMLInputElement;
     return h("div", { id: "q-extra" }, h("h4", {}, tr("ui.playPanel.extra_title", { name: inst.name })),
       h("p", { class: "muted small" }, tr("ui.playPanel.extra_about")),
       field(tr("ui.installForm.extra_environment_name_value_per_line"), env), field(tr("ui.layer.args"), args),
       h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.launcherOptions.save"), async () => {
-        await api.saveInstall({ ...inst, extraEnv: env.value.split(/\r?\n/), args: [args.value] }, false);
+        await api.saveInstall({ ...inst, extraEnv: d.env.split(/\r?\n/), args: [d.args] }, false);
+        formSaved(name);
         await refresh();
         return tr("ui.layer.saved", { name: inst.name });
       }, "b primary", { id: "q-extra-save" })));
@@ -771,17 +795,17 @@ function syncSection(p: Player): HTMLElement[] {
 }
 
 function viewSync(m: HTMLElement) {
-  const d = { folder: S.config.syncFolder, name: S.config.machineName };
+  const d = form("sync", { folder: S.config.syncFolder, name: S.config.machineName });
   const name = h("input", { value: d.name, oninput: (e: Event) => (d.name = (e.target as HTMLInputElement).value) });
   m.append(h("h3", {}, tr("ui.sync.sync_between_pcs_optional")),
     h("div", { class: "panel" },
       h("p", { class: "muted small" }, tr("ui.sync.off_until_you_choose_a_folder")),
-      field(tr("ui.sync.sync_folder"), ...pathInput(d.folder, (v) => (d.folder = v))), field(tr("ui.sync.this_pc_s_name"), name),
+      field(tr("ui.sync.sync_folder"), ...pathInput(d.folder, (v) => (d.folder = v), false, undefined, true)), field(tr("ui.sync.this_pc_s_name"), name),
       h("div", { class: "row" },
-        S.config.syncFolder ? btn(tr("ui.sync.turn_sync_off"), async () => { if (!await ask(tr("ui.sync.turn_sync_off_on_this_pc"))) return; await api.setSync("", d.name); await refresh(); return tr("ui.sync.sync_is_off"); }) : null,
+        S.config.syncFolder ? btn(tr("ui.sync.turn_sync_off"), async () => { if (!await ask(tr("ui.sync.turn_sync_off_on_this_pc"))) return; await api.setSync("", d.name); formSaved("sync"); await refresh(); return tr("ui.sync.sync_is_off"); }) : null,
         h("span", { class: "spacer" }),
         btn(tr("ui.sync.open_sync_log"), () => api.open(`${S.root}\\logs\\sync.log`)),
-        btn(tr("ui.sync.save"), async () => { await api.setSync(d.folder, d.name); await refresh(); return d.folder ? tr("ui.sync.sync_folder_saved_now_share_a") : tr("ui.sync.sync_is_off"); }, "b primary"))));
+        btn(tr("ui.sync.save"), async () => { await api.setSync(d.folder, d.name); formSaved("sync"); await refresh(); return d.folder ? tr("ui.sync.sync_folder_saved_now_share_a") : tr("ui.sync.sync_is_off"); }, "b primary"))));
   if (!S.config.syncFolder) return;
   const unshared = S.players.filter((x) => !x.player.syncId);
   if (unshared.length) {
@@ -1105,6 +1129,7 @@ function viewInstalls(m: HTMLElement) {
     }, "b primary"),
     btn(tr("ui.installs.find_installs_next_to_the_launcher"), () => findDialog(), "b", { id: "find-installs" }),
     btn(tr("ui.installs.add"), () => { editingInstall = blankInstall(); layerTab = "basics"; layerInfo = null; render(); })));
+  for (const f of S.setAside ?? []) m.append(h("div", { class: "warn", "data-set-aside": f }, tr("ui.installs.set_aside", { file: f })));
   const t = h("table", {}, h("tr", {}, ...[tr("ui.installs.name"), tr("ui.installs.kind"), tr("ui.installs.cache"), tr("ui.installs.status"), ""].map((x) => h("th", {}, x))));
   for (const v of S.installs) {
     const i = v.install;
@@ -1463,7 +1488,7 @@ function launchTab(d: Install, info: typeof layerInfo, kind: Kind | undefined, v
 
 /** Options & paths → For every layer: NAME=value lines passed to every layer, each with a tick. */
 function everyLayerPanel(): HTMLElement {
-  const lines: GlobalVar[] = (S.config.globalEnv ?? []).map((g) => ({ ...g }));
+  const { lines } = form("every-layer", { lines: (S.config.globalEnv ?? []) as GlobalVar[] });
   const list = h("div", { id: "every-layer-list" });
   const draw = () => list.replaceChildren(...lines.map((g, i) => h("div", { class: "row", "data-every": String(i) },
     h("input", { type: "checkbox", checked: g.on, title: tr("ui.everyLayer.on"), onchange: (e: Event) => (g.on = (e.target as HTMLInputElement).checked) }),
@@ -1479,6 +1504,7 @@ function everyLayerPanel(): HTMLElement {
         const bad = lines.find((g) => g.line.trim() && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(g.line.trim()));
         if (bad) throw new Error(tr("ui.everyLayer.bad_line", { line: bad.line }));
         await api.saveGlobalEnv(lines.filter((g) => g.line.trim()));
+        formSaved("every-layer");
         await refresh();
         return tr("ui.launcherOptions.saved");
       }, "b primary", { id: "every-layer-save" })));
@@ -1519,6 +1545,12 @@ function preloadMenu(p: Player, inst: Install) {
       h("div", { class: "muted small" }, m.about))),
     h("p", { class: "muted small" }, tr("ui.preload.change_default")),
     h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.findDialog.close"), closeModal)));
+}
+
+/** Stop: the layer closes and no later step of the preload starts. */
+function stopRun(force: boolean) {
+  pendingSteps = null;
+  return api.stop(force);
 }
 
 /** After a step of a preload choice: the next one, unless it failed. */
@@ -1740,17 +1772,17 @@ async function afterAddInstall(inst: Install, added: boolean) {
 
 // ---------- paths & import ----------
 function viewPaths(m: HTMLElement) {
-  const c = { gameDir: S.config.gameDir, gameExeName: S.config.gameExeName, playersRoot: S.config.playersRoot, backupKeep: S.config.backupKeep, saveManagerDir: S.config.saveManagerDir, theme: S.config.theme };
+  const c = form("paths", { gameDir: S.config.gameDir, gameExeName: S.config.gameExeName, playersRoot: S.config.playersRoot, backupKeep: S.config.backupKeep, saveManagerDir: S.config.saveManagerDir, theme: S.config.theme });
   const keep = h("input", { type: "number", min: "1", value: c.backupKeep, oninput: (e: Event) => (c.backupKeep = Number((e.target as HTMLInputElement).value)) });
   const exeName = h("input", { value: c.gameExeName, oninput: (e: Event) => (c.gameExeName = (e.target as HTMLInputElement).value) });
   const theme = h("select", { onchange: (e: Event) => (c.theme = (e.target as HTMLSelectElement).value) }, ...["dark", "light"].map((t) => h("option", { value: t, selected: t === c.theme }, t)));
   m.append(h("h2", {}, tr("ui.paths.paths_import")),
     h("div", { class: "panel" },
-      field(tr("ui.paths.game_folder"), ...pathInput(c.gameDir, (v) => (c.gameDir = v))), field(tr("ui.paths.game_exe_name"), exeName),
-      field(tr("ui.paths.players_folder"), ...pathInput(c.playersRoot, (v) => (c.playersRoot = v))), field(tr("ui.paths.backups_kept_per_player"), keep),
-      field(tr("ui.paths.save_manager_folder_import_players_can"), ...pathInput(c.saveManagerDir, (v) => (c.saveManagerDir = v))), field(tr("ui.paths.theme"), theme),
+      field(tr("ui.paths.game_folder"), ...pathInput(c.gameDir, (v) => (c.gameDir = v), false, undefined, true)), field(tr("ui.paths.game_exe_name"), exeName),
+      field(tr("ui.paths.players_folder"), ...pathInput(c.playersRoot, (v) => (c.playersRoot = v), false, undefined, true)), field(tr("ui.paths.backups_kept_per_player"), keep),
+      field(tr("ui.paths.save_manager_folder_import_players_can"), ...pathInput(c.saveManagerDir, (v) => (c.saveManagerDir = v), false, undefined, true)), field(tr("ui.paths.theme"), theme),
       h("p", { class: "muted small" }, tr("ui.paths.launcher_data", { root: S.root, v1: S.portable ? tr("ui.paths.portable_paths_inside_the_launcher_folder") : tr("ui.paths.not_portable_put_portable_flag_beside") })),
-      h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.paths.save"), async () => { await api.savePaths(c); await refresh(); return tr("ui.paths.saved"); }, "b primary"))));
+      h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.paths.save"), async () => { await api.savePaths(c); formSaved("paths"); await refresh(); return tr("ui.paths.saved"); }, "b primary"))));
   m.append(launcherOptions());
   m.append(everyLayerPanel());
   viewSync(m);
@@ -1788,7 +1820,7 @@ function viewPaths(m: HTMLElement) {
 }
 
 function launcherOptions(): HTMLElement {
-  const o = { showFps: S.config.showFps ?? true, minimizeWhilePlaying: S.config.minimizeWhilePlaying ?? false, checksBeforePlay: { ...(S.config.checksBeforePlay ?? {}) } };
+  const o = form("launcher", { showFps: S.config.showFps ?? true, minimizeWhilePlaying: S.config.minimizeWhilePlaying ?? false, checksBeforePlay: { ...(S.config.checksBeforePlay ?? {}) } as Record<string, boolean> });
   const box = h("div", { class: "panel", id: "launcher-options" }, h("h3", { style: "margin-top:0" }, tr("ui.launcherOptions.launcher_options")));
   const tick = (label: string, on: boolean, set: (v: boolean) => void, note: string, id: string) =>
     h("label", { class: "check", style: "display:flex;gap:8px;margin:4px 0" }, h("input", { type: "checkbox", id, checked: on, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }), h("span", {}, label, h("span", { class: "muted small" }, ` · ${note}`)));
@@ -1797,7 +1829,7 @@ function launcherOptions(): HTMLElement {
     tick(tr("ui.launcherOptions.minimize_while_playing"), o.minimizeWhilePlaying, (v) => (o.minimizeWhilePlaying = v), tr("ui.launcherOptions.the_launcher_stays_idle_no_log"), "opt-minimize"),
     h("h4", {}, tr("ui.launcherOptions.checks_before_play")));
   const list = h("div", { id: "before-play" });
-  box.append(list, h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.launcherOptions.save"), async () => { await api.saveLauncherOptions(o); await refresh(); return tr("ui.launcherOptions.saved"); }, "b primary")));
+  box.append(list, h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.launcherOptions.save"), async () => { await api.saveLauncherOptions(o); formSaved("launcher"); await refresh(); return tr("ui.launcherOptions.saved"); }, "b primary")));
   const fill = () => list.replaceChildren(...checkInfos.map((c) => {
     const on = o.checksBeforePlay[c.id] ?? !c.admin;
     return tick(c.title, on, (v) => (o.checksBeforePlay[c.id] = v), c.admin ? tr("ui.launcherOptions.off_by_default", { about: c.about }) : c.about, `bp-${c.id}`);
@@ -2337,8 +2369,8 @@ function runPanel() {
     return h("div", { class: "panel", id: "runpanel" },
       h("div", { class: "row" }, h("span", {}, readingLog ? tr("ui.runPanel.the_game_has_exited_reading_the") : tr("ui.runPanel.minimized_while_playing_the_launcher_is")),
         h("span", { class: "spacer" }), liveSwitch,
-        readingLog ? null : btn(tr("ui.runPanel.stop"), async () => { await api.stop(false); return tr("ui.runPanel.asked_the_game_to_close"); }),
-        readingLog ? null : btn(tr("ui.runPanel.force_stop"), async () => { if (await ask(tr("ui.runPanel.terminate_the_layer_now"))) await api.stop(true); }, "b danger")),
+        readingLog ? null : btn(tr("ui.runPanel.stop"), async () => { await stopRun(false); return tr("ui.runPanel.asked_the_game_to_close"); }),
+        readingLog ? null : btn(tr("ui.runPanel.force_stop"), async () => { if (await ask(tr("ui.runPanel.terminate_the_layer_now"))) await stopRun(true); }, "b danger")),
       readingLog ? h("div", { class: "spinner" }) : h("p", { class: "muted small" }, tr("ui.runPanel.no_log_or_progress_is_shown")));
   }
   const fps = S.config.showFps !== false && p?.fps ? h("span", { class: "fps", id: "fps" }, tr("ui.runPanel.fps_ms", { fps: p.fps.toFixed(0), v1: p.frameMs?.toFixed(1) ?? "?" })) : null;
@@ -2349,8 +2381,8 @@ function runPanel() {
       !p?.complete && p?.rate ? h("span", { class: "muted" }, tr("ui.runPanel.rate", { rate: p.rate.toFixed(0) })) : null,
       !p?.complete && p?.etaSecs ? h("span", {}, tr("ui.runPanel.eta", { v0: mins(p.etaSecs) })) : null,
       h("span", { class: "spacer" }), liveSwitch,
-      btn(tr("ui.runPanel.stop"), async () => { await api.stop(false); return tr("ui.runPanel.asked_the_game_to_close_if"); }),
-      btn(tr("ui.runPanel.force_stop"), async () => { if (await ask(tr("ui.runPanel.terminate_the_layer_now_work_already"))) await api.stop(true); }, "b danger")),
+      btn(tr("ui.runPanel.stop"), async () => { await stopRun(false); return tr("ui.runPanel.asked_the_game_to_close_if"); }),
+      btn(tr("ui.runPanel.force_stop"), async () => { if (await ask(tr("ui.runPanel.terminate_the_layer_now_work_already"))) await stopRun(true); }, "b danger")),
     frac !== null ? h("div", { class: "bar", style: "margin-top:8px" }, h("div", { style: `width:${(frac * 100).toFixed(1)}%` })) : null,
     r.mode === "play" && !liveOn ? h("p", { class: "muted small", id: "live-off" }, tr("ui.runPanel.live_log_off_the_game_s")) : null,
     r.mode !== "play" ? h("p", { class: "muted small" }, tr("ui.runPanel.the_first_minutes_are_slow_the")) : null);

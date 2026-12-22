@@ -767,3 +767,44 @@ test.describe("Quality presets", () => {
     await page.locator(".panel.play .quick").first().screenshot({ path: "test-results/quality-presets.png" });
   });
 });
+
+test("Stop during a preload of several steps starts no later step", async ({ page }) => {
+  const end = (mode: string) => emit(page, "run-ended", { mode, playerId: "zac", code: 0, elapsedSecs: 5, summary: "done", backup: null, archived: 0, settingsChanges: [], log: "C:\\L\\x.log", notes: [], shaderSummary: null, crash: null, errors: [] });
+  await page.locator("#preload").click();
+  const n = (await calls(page, "tool")).length;
+  expect(n).toBe(1);
+  await page.locator("#runpanel button", { hasText: "Stop" }).first().click();
+  expect(await calls(page, "stop")).toHaveLength(1);
+  await end("translate");
+  await expect(page.locator(".toast")).toContainText("done");
+  await page.waitForTimeout(200);
+  expect((await calls(page, "tool")).length).toBe(n);
+});
+
+test("text typed and not saved survives redraws, on Play and in each Options panel", async ({ page }) => {
+  await page.locator("#q-more summary").click();
+  await page.locator("#q-extra-args").fill("--mine 1");
+  await page.locator("#q-extra-env").fill("LARP_THING=1");
+  // Coming back to the window draws the page again; the cursor stays in its field.
+  const before = (await calls(page, "get_state")).length;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(async () => (await calls(page, "get_state")).length).toBeGreaterThan(before);
+  await expect(page.locator("#q-extra-args")).toHaveValue("--mine 1");
+  await expect(page.locator("#q-extra-env")).toBeFocused();
+  // So does another choice on the same page.
+  await page.locator("#q-minimize").check();
+  await expect(page.locator("#q-extra-env")).toHaveValue("LARP_THING=1");
+  await page.locator("#q-extra-save").click();
+  await expect.poll(async () => (await calls(page, "save_install")).length).toBe(1);
+  expect(JSON.stringify((await calls(page, "save_install"))[0].args)).toContain("--mine 1");
+
+  await nav(page, "Options");
+  await page.locator("#every-layer button", { hasText: "Add" }).click();
+  await page.locator("#every-layer [data-every] input.mono").last().fill("LARP_KEEP=1");
+  await page.locator("#launcher-options #opt-fps").uncheck();
+  await page.locator("#launcher-options button", { hasText: "Save" }).click();
+  await expect(page.locator(".toast")).toBeVisible();
+  await expect(page.locator("#every-layer [data-every] input.mono").last()).toHaveValue("LARP_KEEP=1");
+  await page.locator("#every-layer-save").click();
+  await expect.poll(async () => JSON.stringify((await calls(page, "save_global_env")).at(-1)?.args ?? "")).toContain("LARP_KEEP=1");
+});

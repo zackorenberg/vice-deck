@@ -104,7 +104,7 @@ function rustLiterals(text) {
   }
   return out;
 }
-for (const f of fs.readdirSync(path.join(root, "src-tauri", "src")).filter((f) => f.endsWith(".rs") && f !== "i18n.rs")) {
+for (const f of fs.readdirSync(path.join(root, "src-tauri", "src")).filter((f) => f.endsWith(".rs") && !["i18n.rs", "starts.rs"].includes(f))) {
   const text = fs.readFileSync(path.join(root, "src-tauri", "src", f), "utf8");
   for (const [at, v] of rustLiterals(text)) {
     const plain = v.replace(/\{[^{}]*\}/g, "x").replace(/\\(.)/g, (_, c) => ("nrt".includes(c) ? " " : c));

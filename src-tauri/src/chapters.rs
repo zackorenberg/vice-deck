@@ -4,6 +4,9 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+/// The version of chapters.json this launcher ships.
+const NEWEST: u64 = 2;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum TitleRule {
@@ -75,7 +78,7 @@ pub struct Placement {
 
 impl Chapters {
     pub fn load(path: &Path) -> Result<Chapters> {
-        crate::util::read_json(path)
+        crate::util::read_json_up_to(path, NEWEST)
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
@@ -305,6 +308,29 @@ mod tests {
         assert_eq!(g[5], "≈ Chapter 2 or later");
         assert_eq!(g[6], "≈ Chapter 1: Just Like Paradise");
         assert_eq!(g[7], "Unknown");
+    }
+
+    #[test]
+    fn an_assigned_mission_is_still_there_after_a_restart() {
+        assert_eq!(shipped().version as u64, NEWEST);
+        let t = tempfile::tempdir().unwrap();
+        let root = crate::store::Root { exe_dir: t.path().into(), root: t.path().into(), portable: true };
+        root.ensure_defaults().unwrap();
+        let p = t.path().join("chapters.json");
+        let mut c = Chapters::load(&p).unwrap();
+        c.assign("My Own Mission", "Chapter 2: Paradise Lost");
+        c.save(&p).unwrap();
+        root.ensure_defaults().unwrap();
+        assert_eq!(Chapters::load(&p).unwrap().chapter_of("my own mission"), Some(1));
+        // One from the first version is brought up to date, with what was assigned.
+        let mut old = shipped();
+        old.version = 1;
+        old.assign("Another", "Chapter 2: Paradise Lost");
+        old.save(&p).unwrap();
+        root.ensure_defaults().unwrap();
+        let up = Chapters::load(&p).unwrap();
+        assert_eq!((up.version, up.chapter_of("another")), (2, Some(1)));
+        assert!(t.path().join("chapters.v1.json.bak").is_file());
     }
 
     #[test]

@@ -87,58 +87,27 @@ impl Root {
 
     /// Write the shipped data files the first time, never over the user's copies.
     pub fn ensure_defaults(&self) -> Result<()> {
-        for (name, text) in [
-            (
-                "layer_kinds.json",
-                include_str!("../defaults/layer_kinds.json"),
-            ),
-            ("chapters.json", include_str!("../defaults/chapters.json")),
-            ("errors.json", include_str!("../defaults/errors.json")),
-        ] {
+        for name in RETIRED {
             let p = self.root.join(name);
-            if !p.exists() {
-                crate::util::atomic_write(&p, text.as_bytes(), false)?;
-            } else if name != "chapters.json" {
-                // layer_kinds.json and errors.json: a newer shipped file replaces an older one
-                // (the old one is kept as <name>.v<N>.bak).
-                let shipped: serde_json::Value = serde_json::from_str(text)?;
-                let old: Option<serde_json::Value> = crate::util::read_json(&p).ok();
-                let ver =
-                    |v: &serde_json::Value| v.get("version").and_then(|x| x.as_u64()).unwrap_or(0);
-                if let Some(old) = old {
-                    if ver(&old) < ver(&shipped) {
-                        let _ =
-                            std::fs::copy(&p, self.root.join(format!("{name}.v{}.bak", ver(&old))));
-                        let mut new = shipped.clone();
-                        if name == "layer_kinds.json" && keep_done_lines(&old, &mut new) {
-                            crate::util::write_json(&p, &new, false)?;
-                        } else {
-                            crate::util::atomic_write(&p, text.as_bytes(), false)?;
-                        }
-                        crate::log(
-                            self,
-                            &format!(
-                                "{name}: version {} replaced by the shipped version {} (old copy kept as {name}.v{}.bak)",
-                                ver(&old),
-                                ver(&shipped),
-                                ver(&old)
-                            ),
-                        );
-                    }
-                }
-            } else {
-                // A newer shipped list replaces an older one, keeping what the user assigned.
-                let shipped: crate::chapters::Chapters = serde_json::from_str(text)?;
-                if let Ok(old) = crate::chapters::Chapters::load(&p) {
-                    if old.version < shipped.version {
-                        let _ = std::fs::copy(
-                            &p,
-                            self.root
-                                .join(format!("chapters.v{}.json.bak", old.version)),
-                        );
-                        crate::chapters::Chapters::upgrade(&old, &shipped).save(&p)?;
-                    }
-                }
+            if p.is_file() {
+                let to = free_name(&self.root.join(format!("{name}.old")));
+                std::fs::rename(&p, &to)?;
+                crate::log(self, &format!("{name} is part of the program now: the old file is kept as {}", to.display()));
+            }
+        }
+        let text = include_str!("../defaults/chapters.json");
+        let p = self.root.join("chapters.json");
+        if !p.exists() {
+            crate::util::atomic_write(&p, text.as_bytes(), false)?;
+        } else if let Ok(old) = crate::chapters::Chapters::load(&p) {
+            // A newer shipped list replaces an older one, keeping what the user assigned.
+            let shipped: crate::chapters::Chapters = serde_json::from_str(text)?;
+            if old.version < shipped.version {
+                let _ = std::fs::copy(
+                    &p,
+                    self.root.join(format!("chapters.v{}.json.bak", old.version)),
+                );
+                crate::chapters::Chapters::upgrade(&old, &shipped).save(&p)?;
             }
         }
         for d in ["profiles", "schemas", "logs", "_to_delete"] {
@@ -148,46 +117,54 @@ impl Root {
     }
 }
 
-/// Completion lines of an older layer_kinds.json (any kind's preload `doneLine`, the user's
-/// own included) are kept beside the new shipped lines, so an edited line still counts.
-/// True when something was kept.
-fn keep_done_lines(old: &serde_json::Value, new: &mut serde_json::Value) -> bool {
-    let mut kept = false;
-    let Some(kinds) = old.get("kinds").and_then(|k| k.as_object()) else {
-        return false;
-    };
-    for (id, k) in kinds {
-        let lines: Vec<String> = match k.pointer("/preload/doneLine") {
-            Some(serde_json::Value::String(s)) => vec![s.clone()],
-            Some(serde_json::Value::Array(a)) => a
-                .iter()
-                .filter_map(|x| x.as_str().map(String::from))
-                .collect(),
-            _ => continue,
-        };
-        let Some(pre) = new
-            .pointer_mut(&format!("/kinds/{id}/preload"))
-            .and_then(|p| p.as_object_mut())
-        else {
-            continue;
-        };
-        let mut have: Vec<String> = match pre.get("doneLine") {
-            Some(serde_json::Value::String(s)) => vec![s.clone()],
-            Some(serde_json::Value::Array(a)) => a
-                .iter()
-                .filter_map(|x| x.as_str().map(String::from))
-                .collect(),
-            _ => vec![],
-        };
-        for l in lines {
-            if !l.is_empty() && !have.contains(&l) {
-                have.push(l);
-                kept = true;
+/// Data files that older versions wrote in the launcher's folder and that are now inside the
+/// program (layer types can still be added and changed: see `layer-types\`). They stopped being
+/// read when their format moved past version 1, so bringing one back would hide newer options.
+const RETIRED: [&str; 2] = ["layer_kinds.json", "errors.json"];
+
+/// SHA-256 (with LF line ends) of every version of those files that shipped.
+const SHIPPED: [&str; 10] = [
+    "b3cccaa8b1d3e7e55cca13527c0a2847907cef9063dff33dbcf77aff5bfcd593",
+    "ab65159ed056b84e00456cc305823da4a3e404a54e46bfed72d393a63471af22",
+    "359d4a83ed3bf1dc57a3e765f7d2c7a577553896adddf6f35a7da5ec22aa77a7",
+    "f8974111ae13688cd758f2c6977bb31a773c8a278d0792de449607de4c80c301",
+    "8d2b385c0b046c3afd5bb9b59bfa1e6678f4342329cff7a0ff9016933b250dca",
+    "6fe4f33f4098734e4d8d0136cc36eb58a8eaa320380f917b8a956d3db0a4c950",
+    "7d5e10634b154004746e04d4718c1a1321b805ad2e7095b49e7515fd6d8f192e",
+    "59aecf8c67b6f9c52b35e9fce31eba2b74196bdc2448be6b94f3e80311f09aa6",
+    "229f6fbc748c4e7126dff840bd007c3d56414bfe2fd45011d67167c8ce3044b4",
+    "88c966800411b5ea20fbb24755311f697b53be0a87c5b71140d192315f5641fa",
+];
+
+fn free_name(p: &Path) -> PathBuf {
+    let mut to = p.to_path_buf();
+    let mut n = 2;
+    while to.exists() {
+        to = crate::util::with_suffix(p, &format!("{n}"));
+        n += 1;
+    }
+    to
+}
+
+impl Root {
+    /// The set-aside data files that differ from every shipped version: someone edited them.
+    pub fn set_aside(&self) -> Vec<String> {
+        use sha2::Digest;
+        let mut v = vec![];
+        for e in std::fs::read_dir(&self.root).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !RETIRED.iter().any(|r| name.starts_with(&format!("{r}.old"))) {
+                continue;
+            }
+            let Ok(text) = crate::util::read_text(&e.path()) else { continue };
+            let sha = crate::util::hex(&sha2::Sha256::digest(text.replace("\r\n", "\n")));
+            if !SHIPPED.contains(&sha.as_str()) {
+                v.push(e.path().display().to_string());
             }
         }
-        pre.insert("doneLine".into(), serde_json::json!(have));
+        v.sort();
+        v
     }
-    kept
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -387,52 +364,25 @@ mod upgrade_tests {
     use super::*;
 
     #[test]
-    fn older_kinds_and_errors_files_are_replaced_and_kept() {
+    fn old_data_files_are_set_aside_and_only_edited_ones_are_named() {
         let t = tempfile::tempdir().unwrap();
         let root = Root {
             exe_dir: t.path().into(),
             root: t.path().into(),
             portable: true,
         };
-        std::fs::write(
-            t.path().join("layer_kinds.json"),
-            r#"{"version":1,"kinds":{}}"#,
-        )
-        .unwrap();
-        std::fs::write(
-            t.path().join("errors.json"),
-            r#"{"version":9,"entries":[]}"#,
-        )
-        .unwrap();
+        // As Windows wrote it: CRLF. The shipped text still counts as shipped.
+        let shipped = include_str!("../defaults/errors.json").replace("\r\n", "\n").replace('\n', "\r\n");
+        std::fs::write(t.path().join("errors.json"), shipped).unwrap();
+        std::fs::write(t.path().join("layer_kinds.json"), r#"{"version":4,"kinds":{}}"#).unwrap();
         root.ensure_defaults().unwrap();
-        let kinds = std::fs::read_to_string(t.path().join("layer_kinds.json")).unwrap();
-        assert!(kinds.contains("launchOptions"), "upgraded");
-        assert!(t.path().join("layer_kinds.json.v1.bak").is_file());
-        let errors = std::fs::read_to_string(t.path().join("errors.json")).unwrap();
-        assert!(
-            errors.contains(r#""version":9"#),
-            "a newer user file is left alone"
-        );
-        // Running again changes nothing.
+        assert!(!t.path().join("layer_kinds.json").exists() && !t.path().join("errors.json").exists());
+        assert!(t.path().join("errors.json.old").is_file());
+        assert_eq!(root.set_aside(), [t.path().join("layer_kinds.json.old").display().to_string()]);
+        // Going back to 1.0 and forward again keeps both.
+        std::fs::write(t.path().join("layer_kinds.json"), "{}").unwrap();
         root.ensure_defaults().unwrap();
-        assert_eq!(
-            std::fs::read_to_string(t.path().join("layer_kinds.json")).unwrap(),
-            kinds
-        );
-    }
-
-    #[test]
-    fn done_lines_of_an_older_kinds_file_are_kept() {
-        let old = serde_json::json!({"version": 5, "kinds": {"vodka": {"preload": {"doneLine": "my own line"}}}});
-        let mut new: serde_json::Value =
-            serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap();
-        assert!(keep_done_lines(&old, &mut new));
-        let lines = new.pointer("/kinds/vodka/preload/doneLine").unwrap();
-        assert_eq!(lines.as_array().unwrap().len(), 3);
-        // The old shipped line is already in the new list: nothing to keep.
-        let old = serde_json::json!({"version": 5, "kinds": {"vodka": {"preload": {"doneLine": "pipelines: every queued one is made"}}}});
-        let mut new: serde_json::Value =
-            serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap();
-        assert!(!keep_done_lines(&old, &mut new));
+        root.ensure_defaults().unwrap();
+        assert_eq!(root.set_aside().len(), 2);
     }
 }

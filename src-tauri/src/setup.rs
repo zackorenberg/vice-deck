@@ -678,10 +678,7 @@ pub fn replace_copies(inst: &Install, root: &Root, id: &str) -> anyhow::Result<u
     for name in &blocked {
         fs::create_dir_all(&bin)?;
         let p = target.join(name);
-        if fs::rename(&p, bin.join(name)).is_err() {
-            fs::copy(&p, bin.join(name))?;
-            fs::remove_file(&p)?;
-        }
+        crate::util::move_path(&p, &bin.join(name))?;
     }
     let n = blocked.len();
     copy_for_run(inst, root);

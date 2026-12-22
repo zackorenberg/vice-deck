@@ -509,6 +509,8 @@ struct AppView {
     root: String,
     exe_dir: String,
     portable: bool,
+    /// Edited data files of an older version, kept but no longer read.
+    set_aside: Vec<String>,
     config: Config,
     players: Vec<PlayerCard>,
     profiles: Vec<Profile>,
@@ -617,6 +619,7 @@ fn get_state(st: S) -> R<AppView> {
         root: st.root.root.display().to_string(),
         exe_dir: st.root.exe_dir.display().to_string(),
         portable: st.root.portable,
+        set_aside: st.root.set_aside(),
         game_exe_found: !cfg.game_dir.is_empty()
             && st
                 .root
@@ -1874,7 +1877,8 @@ fn archive_view(st: S, player_id: String) -> R<ArchiveView> {
 
 #[tauri::command]
 fn assign_chapter(st: S, mission: String, chapter: String) -> R<()> {
-    let mut ch = load_chapters(&st);
+    // A list that can't be read is an error here: saving over it would lose what it holds.
+    let mut ch = e(Chapters::load(&chapters_path(&st)))?;
     ch.assign(&mission, &chapter);
     e(ch.save(&chapters_path(&st)))
 }
@@ -2741,12 +2745,9 @@ fn main() {
         );
         Config::default()
     });
-    let kinds: kinds::Kinds =
-        util::read_json(&root.root.join("layer_kinds.json")).unwrap_or_else(|_| {
-            serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap()
-        });
-    let errs: errors::ErrorDb = util::read_json(&root.root.join("errors.json"))
-        .unwrap_or_else(|_| serde_json::from_str(include_str!("../defaults/errors.json")).unwrap());
+    let kinds = kinds::Kinds::built_in();
+    let errs: errors::ErrorDb =
+        serde_json::from_str(include_str!("../defaults/errors.json")).unwrap();
     log(
         &root,
         &format!(

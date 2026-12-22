@@ -642,6 +642,7 @@
   "ui.installs.nothing_new_found_in_pick_the": "Nothing new found in {f}. Pick the layer's folder, its portable folder or target\\release.",
   "ui.installs.remove": "Remove",
   "ui.installs.remove_from_the_list_its_files": "Remove {name} from the list? Its files stay.",
+  "ui.installs.set_aside": "{file} has changes someone made, but this version no longer reads it. The file is kept. If you still want those changes, add them to a file in the layer-types folder.",
   "ui.installs.shared_with": "shared with {sharesCacheWith}",
   "ui.installs.status": "Status",
   "ui.keyValues.all_defaults": "all defaults",
@@ -1235,6 +1236,6 @@
   "update.not_a_release": "{path} isn't a Vice Deck release: it has no vice-deck.exe and VERSION.txt.",
   "update.not_a_zip": "{path} isn't a zip file.",
   "update.not_verified": "The vice-deck.exe in the {version} zip doesn't match the SHA-256 in its VERSION.txt, so it wasn't used. Download the zip again.",
-  "util.has_version_this_launcher_reads_version": "{a0} has version {v}; this launcher reads version 1",
+  "util.has_version_this_launcher_reads_version": "{a0} has version {v}; this launcher reads up to version {newest}",
   "util.moving_to": "moving {a0} to {a1}"
 }

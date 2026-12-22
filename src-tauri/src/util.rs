@@ -34,15 +34,21 @@ pub fn write_json<T: serde::Serialize>(path: &Path, value: &T, keep_bak: bool) -
 
 /// Read JSON, tolerating a UTF-8 BOM (PowerShell writes one), and refuse unknown major versions.
 pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
+    read_json_up_to(path, 1)
+}
+
+/// As `read_json`, for a file whose format is now at version `newest`: older ones are read too.
+pub fn read_json_up_to<T: serde::de::DeserializeOwned>(path: &Path, newest: u64) -> Result<T> {
     let text = read_text(path)?;
     let value: serde_json::Value =
         serde_json::from_str(&text).with_context(|| tr!("io.parsing", path = path.display()))?;
     if let Some(v) = value.get("version").and_then(|v| v.as_u64()) {
-        if v != 1 {
+        if v == 0 || v > newest {
             bail!(tr!(
                 "util.has_version_this_launcher_reads_version",
                 a0 = path.display(),
-                v = v
+                v = v,
+                newest = newest
             ));
         }
     }
@@ -116,6 +122,48 @@ pub fn copy_tree(from: &Path, to: &Path) -> Result<u64> {
     Ok(n)
 }
 
+/// Move a file or folder, also to another drive (where Windows can't rename): there it is
+/// copied, the copy checked, and only then the original taken away. A failure of any other kind,
+/// such as a file in use, moves nothing.
+pub fn move_path(from: &Path, to: &Path) -> std::io::Result<()> {
+    match fs::rename(from, to) {
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => move_by_copy(from, to),
+        r => r,
+    }
+}
+
+fn move_by_copy(from: &Path, to: &Path) -> std::io::Result<()> {
+    /// Copies `from` to `to` and gives back (files, bytes) read again from the copy.
+    fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+        if !from.is_dir() {
+            let n = fs::copy(from, to)?;
+            if fs::metadata(to)?.len() != n || fs::metadata(from)?.len() != n {
+                return Err(std::io::Error::other(format!("{}: copy differs", from.display())));
+            }
+            return Ok(());
+        }
+        fs::create_dir_all(to)?;
+        for e in fs::read_dir(from)? {
+            let e = e?;
+            copy(&e.path(), &to.join(e.file_name()))?;
+        }
+        Ok(())
+    }
+    if let Err(e) = copy(from, to) {
+        // The original is whole: take the unfinished copy away again.
+        let _ = if to.is_dir() { fs::remove_dir_all(to) } else { fs::remove_file(to) };
+        return Err(e);
+    }
+    if fs::symlink_metadata(from)?.file_type().is_symlink() {
+        // A link (junction): only the link goes, never what it points at.
+        fs::remove_dir(from).or_else(|_| fs::remove_file(from))
+    } else if from.is_dir() {
+        fs::remove_dir_all(from)
+    } else {
+        fs::remove_file(from)
+    }
+}
+
 /// Never delete: move into `<root>\_to_delete\<name>-<time>`.
 pub fn move_to_delete(root: &Path, path: &Path) -> Result<PathBuf> {
     let bin = root.join("_to_delete");
@@ -131,7 +179,7 @@ pub fn move_to_delete(root: &Path, path: &Path) -> Result<PathBuf> {
         dest = bin.join(format!("{name}-{stamp}-{n}"));
         n += 1;
     }
-    fs::rename(path, &dest)
+    move_path(path, &dest)
         .with_context(|| tr!("util.moving_to", a0 = path.display(), a1 = dest.display()))?;
     Ok(dest)
 }
@@ -151,6 +199,27 @@ pub fn under_larp_root(path: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn moving_copies_checks_and_then_removes() {
+        let t = tempfile::tempdir().unwrap();
+        // The build folder is on the project's drive, which may not be the temp folder's.
+        let other = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        for by_copy in [true, false] {
+            let from = t.path().join("a");
+            fs::create_dir_all(from.join("sub")).unwrap();
+            fs::write(from.join("sub").join("x"), "text").unwrap();
+            let to = other.path().join(format!("moved-{by_copy}"));
+            if by_copy { move_by_copy(&from, &to) } else { move_path(&from, &to) }.unwrap();
+            assert_eq!(fs::read_to_string(to.join("sub").join("x")).unwrap(), "text");
+            assert!(!from.exists());
+        }
+        let f = t.path().join("f");
+        fs::write(&f, "one").unwrap();
+        let moved = move_to_delete(other.path(), &f).unwrap();
+        assert!(moved.is_file() && !f.exists());
+        assert!(move_path(&f, &other.path().join("g")).is_err(), "nothing there to move");
+    }
+
     #[test]
     fn slugs() {
         assert_eq!(slugify("Zac NG+"), "zac-ng");

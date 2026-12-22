@@ -299,7 +299,7 @@ fn park(file: &Path, to_delete: &Path) -> Result<PathBuf> {
         ));
         n += 1;
     }
-    fs::rename(file, &d).or_else(|_| fs::copy(file, &d).and_then(|_| fs::remove_file(file)))?;
+    crate::util::move_path(file, &d)?;
     Ok(d)
 }
 
@@ -379,7 +379,7 @@ pub fn remove(exe: &Path, to_delete: &Path) -> Result<PathBuf> {
         .join(format!("dlss5-{}", crate::util::now_stamp()))
         .join(DIR);
     fs::create_dir_all(dest.parent().unwrap())?;
-    fs::rename(&dir, &dest)
+    crate::util::move_path(&dir, &dest)
         .with_context(|| tr!("dlss5.moving_is_the_game_running", a0 = dir.display()))?;
     Ok(dest)
 }
