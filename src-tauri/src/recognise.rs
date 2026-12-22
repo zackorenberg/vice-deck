@@ -260,8 +260,11 @@ mod tests {
         let dir = t.path().join("victory-suspect-1.0");
         let old = put(&dir, "bogdy.exe", &[("BOGDY", 350)]);
         assert_eq!(recognise(&k, &old, &[&dir]).kind, "victory-suspect");
+        // Tequila keeps VODKA's names; the exe's name tells them apart, whatever the folder is called.
+        let tequila = put(&t.path().join("vodka-v0.8.1"), "tequila.exe", &[("LARP", 300), ("TEQUILA", 3)]);
+        assert_eq!(recognise(&k, &tequila, &[&t.path().join("vodka-v0.8.1")]), Recognised { kind: "tequila".into(), maybe: vec![] });
         // A fork with names of its own under a known exe name.
-        let fork = put(&t.path().join("y"), "vodka.exe", &[("TEQUILA", 300)]);
+        let fork = put(&t.path().join("y"), "vodka.exe", &[("MEZCAL", 300)]);
         assert_eq!(recognise(&k, &fork, &[]).kind, "");
         assert_eq!(recognise(&k, &t.path().join("other.exe"), &[]), Recognised::default());
     }

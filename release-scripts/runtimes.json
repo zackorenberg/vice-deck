@@ -11,7 +11,8 @@
       "required": true,
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "purpose": "Required: the layer creates no device without it (Windows 10's own Direct3D 12 stops at shader model 6.5).",
       "signer": "Microsoft Corporation",
@@ -46,7 +47,8 @@
       "required": false,
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "purpose": "DLSS upscaling on NVIDIA RTX cards.",
       "signer": "NVIDIA Corporation",
@@ -77,7 +79,8 @@
       "required": false,
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "purpose": "DLSS Ray Reconstruction (optional).",
       "signer": "NVIDIA Corporation",
@@ -101,7 +104,8 @@
       "folder": "dlss",
       "required": false,
       "kinds": [
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "purpose": "Frame Warp (Reflex 2 late warp) for VODKA 0.7.5 and later: turn it on with Frame Warp in the settings. NVIDIA-signed, from VODKA's own runtime mirror.",
       "signer": "NVIDIA Corporation",
@@ -126,7 +130,8 @@
       "required": false,
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "purpose": "DLSS Frame Generation and Reflex.",
       "signer": "NVIDIA Corporation",
@@ -201,7 +206,8 @@
       "required": false,
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "purpose": "DLSS Frame Generation on RTX 20/30/40 cards (used when LARP_MFG_UNLOCKER is set).",
       "archive": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.7.3/MFGUnlocker-v1.7.3.zip",
@@ -225,7 +231,8 @@
       "required": false,
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "purpose": "FSR upscaling and frame generation.",
       "signer": "Advanced Micro Devices",
@@ -266,7 +273,8 @@
       "folder": "xess",
       "required": false,
       "kinds": [
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "purpose": "XeSS upscaling and frame generation.",
       "signer": "Intel Corporation",
@@ -310,7 +318,8 @@
       "required": false,
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "purpose": "Controller support through SDL (PlayStation pads and others).",
       "archive": "https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20-win32-x64.zip",
@@ -338,7 +347,8 @@
       "optIn": true,
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "purpose": "DLSS and Ray Reconstruction in the DLSS 5 folder, which the layer uses instead of the normal DLSS folder while DLSS 5 is on.",
       "signer": "NVIDIA Corporation",
@@ -368,7 +378,8 @@
       "gpu": "RTX50",
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "purpose": "The DLSS 5 neural-rendering model for RTX 50 cards (not published by NVIDIA on its own; mirrored by RankFTW/rhi-repo).",
       "signer": "NVIDIA Corporation",
@@ -395,7 +406,8 @@
       "gpu": "RTX20-40",
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "purpose": "The DLSS 5 model patched to run on RTX 20/30/40 cards (RTX 40 moderate cost, RTX 20/30 heavy). Community build, not signed by NVIDIA; the download is checked by SHA-256.",
       "archive": "https://github.com/RankFTW/rhi-repo/releases/download/dlssnr-310.8.SF-v2/nvngx_dlssnr_310.8.SF-v2.zip",
@@ -418,7 +430,8 @@
       "optIn": true,
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "purpose": "The ReShade add-on that runs DLSS 5 on the layer's DLSS calls (closed source, community distributed through RankFTW/rhi-repo; the download is checked by SHA-256).",
       "archive": "https://github.com/RankFTW/rhi-repo/releases/download/renodx-dlss5-10.8.0/renodx-dlss5_10.8.0.zip",
@@ -441,7 +454,8 @@
       "optIn": true,
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "purpose": "ReShade, which loads the DLSS 5 add-on. reshade.me publishes no checksum, so this download is only as trusted as its HTTPS connection.",
       "archive": "https://reshade.me/downloads/ReShade_Setup_6.8.0_Addon.exe",

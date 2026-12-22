@@ -451,7 +451,7 @@ A layer here is one build of a translation layer on this PC: VODKA, larp or a fo
 MiniXS, Darner, mandy, or a type you added. The table shows each one's name, type, cache folder
 and status. For each layer Vice Deck keeps:
 
-- name and type (VODKA, larp, larp-more-better, MiniXS, Darner, mandy, or one you added);
+- name and type (VODKA, Tequila, larp, larp-more-better, MiniXS, Darner, mandy, or one you added);
 - the exe;
 - the cache folder, which can be shared by layers of the same type;
 - optional shader-replace, DLSS, Streamline and SDL paths;
@@ -526,6 +526,7 @@ launch options):
 | Type | Exe | Prefix | Data when started on its own | Prepare runs |
 | --- | --- | --- | --- | --- |
 | VODKA, larp | `vodka.exe`, `larp.exe` | `LARP_` | `%LOCALAPPDATA%\larp\data` | the layer's own preparation (VODKA `prepare-shaders`, larp `LARP_PRELOAD`) |
+| Tequila | `tequila.exe` | `LARP_` | `%LOCALAPPDATA%\larp\data` | `tequila.exe prepare-shaders`, like VODKA |
 | MiniXS | `MiniXS.exe` | `LARP_` | `%LOCALAPPDATA%\victory\data` | `LARP_PRELOAD`, like larp |
 | Darner | `darner.exe` | `DARNER_` | `%LOCALAPPDATA%\darner\data` | `darner.exe preload <game>` |
 | mandy | `leonida.exe` | `LEONIDA_` | `%LOCALAPPDATA%\leonida\data` | `leonida.exe first-start <game>` (the required shader step) |
@@ -538,7 +539,13 @@ launch options):
 - Their launch options are only the ones the layer really has: resolution (Darner and mandy take
   the five sizes 3840x2160, 2560x1440, 1920x1080, 1664x936 and 1280x720), DLSS preset,
   MFG-Unlocker, the performance overlay (not mandy), tearing and GPU crash diagnostics. DLSS 5 is
-  for VODKA and larp only.
+  for VODKA, Tequila and larp only.
+- **Tequila** is built on VODKA (0.5.2 on VODKA 0.8.1) and works the same way, with its own version
+  numbers. It has no option for SDL3 off, presents in flight, async texture upload, geometry packing
+  or three of the shader fixes. It adds recording threads, the weather fix, texture memory and raw
+  shadows. Its shaders are the same for Series S and X, so they are prepared once for both. It is made for NVIDIA RTX
+  cards only. Its own launcher (`tequila-launcher.exe`) keeps its own settings: Vice Deck runs
+  `tequila.exe` directly.
 - **Victory Suspect** keeps most of its settings in its F10 menu. Vice Deck passes the ones set in
   the launch options for that start only. Its picture presets set the resolution, the console and
   the matching settings together. **Quick** prepares the pipelines the game has drawn with,
@@ -552,9 +559,9 @@ launch options):
   settings can be set there with its own prefix.
 
 **Detect from a folder…** searches the folder you pick, four levels down, for `larp.exe`,
-`vodka.exe`, `MiniXS.exe`, `victory-suspect.exe`, `victory.exe`, `darner.exe` and `leonida.exe`
+`vodka.exe`, `tequila.exe`, `MiniXS.exe`, `victory-suspect.exe`, `victory.exe`, `darner.exe` and `leonida.exe`
 (inside an older mandy checkout too, where it is built in `d3d12\target`), and fills in every field it can for each one. **Find
-layers next to the launcher** looks in folders whose names start with larp, vodka, minixs,
+layers next to the launcher** looks in folders whose names start with larp, vodka, tequila, minixs,
 darner, mandy, leonida or victory. Both also know the exes and folder names of types you added:
 
 | Layout | Recognised by | Where the fields come from |
@@ -838,6 +845,7 @@ environment variable or adds a game argument after `--`:
   MFG-Unlocker (`LARP_MFG_UNLOCKER` = `mfg\MFGUnlocker.dll` beside the layer), Ray
   tracing (`LARP_RT`), Performance overlay (`LARP_PERF_OVERLAY`), Pipeline banner, V-sync,
   Tearing, Intro movies (`-skipToIIS`), GPU crash diagnostics (`LARP_D3D12_DRED`).
+- Tequila: VODKA's, but for the ones it doesn't have, and four of its own (see **Layers**).
 - larp: the ones larp knows (Resolution, DLSS preset, MFG-Unlocker, Ray tracing, Performance
   overlay, Tearing, GPU crash diagnostics).
 
@@ -861,6 +869,7 @@ Where each layer finds mods (read from their source, and checked with a test mod
 | Layer | Folders, in order | Off |
 |---|---|---|
 | VODKA | `LARP_MODS_DIR` when set, then `mods\` beside `vodka.exe` | `LARP_NO_MODS=1` |
+| Tequila | `LARP_MODS_DIR` when set, then `mods\` beside `tequila.exe` | `LARP_NO_MODS=1` |
 | larp | `<larp root>\mods`, `mods\` beside `larp.exe`, `%LOCALAPPDATA%\larp\mods` | `LARP_NO_MODS=1` |
 
 - Every `.dll` and `.asi` that is on loads before the game starts. A name already loaded from

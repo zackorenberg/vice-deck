@@ -12,7 +12,7 @@ new Vice Deck.
 3. The page lists the file as new, with every command it can start. Read those, then press **OK, I've seen these**.
 
 - A new `id` adds a type. The `id` of a built-in type (`darner`, `larp`, `larp-more-better`,
-  `mandy`, `minixs`, `victory`, `victory-suspect`, `vodka`) changes only what the file lists.
+  `mandy`, `minixs`, `tequila`, `victory`, `victory-suspect`, `vodka`) changes only what the file lists.
 - A file with a mistake is left out, and the page says what is wrong. A field nothing reads (a
   misspelled one) is a warning; the rest of the file is used.
 - To undo a file, move it out of the folder and press Reload.

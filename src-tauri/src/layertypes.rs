@@ -13,7 +13,7 @@ const BASES: [(&str, &str); 1] = [(
     include_str!("../defaults/layer-types/larp-family.json"),
 )];
 const OPTIONS: &str = include_str!("../defaults/layer-types/options.json");
-const TYPES: [(&str, &str); 8] = [
+const TYPES: [(&str, &str); 9] = [
     ("darner", include_str!("../defaults/layer-types/darner.json")),
     ("larp", include_str!("../defaults/layer-types/larp.json")),
     (
@@ -22,6 +22,7 @@ const TYPES: [(&str, &str); 8] = [
     ),
     ("mandy", include_str!("../defaults/layer-types/mandy.json")),
     ("minixs", include_str!("../defaults/layer-types/minixs.json")),
+    ("tequila", include_str!("../defaults/layer-types/tequila.json")),
     ("victory", include_str!("../defaults/layer-types/victory.json")),
     (
         "victory-suspect",
@@ -540,7 +541,7 @@ mod tests {
         assert_eq!(s.libraries["dlss"].env.as_deref(), Some("SUSPECT_DLSS_PATH"));
         assert_eq!(s.launch_options[0].env.as_deref(), Some("SUSPECT_RESOLUTION"));
         assert_eq!(s.mods.as_ref().unwrap().dir_env.as_deref(), Some("SUSPECT_MODS_DIR"));
-        assert_eq!(k.kinds.len(), 9);
+        assert_eq!(k.kinds.len(), TYPES.len() + 1);
         // An older one goes by its former prefix, in every name.
         let old = k.for_version("suspect-copy", Some((1, 0, 9))).unwrap();
         assert_eq!(old.prefixes, ["BOGDY", "SUSPECT", "VICTORY"]);

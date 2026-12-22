@@ -123,7 +123,7 @@ impl Root {
 const RETIRED: [&str; 2] = ["layer_kinds.json", "errors.json"];
 
 /// SHA-256 (with LF line ends) of every version of those files that shipped.
-const SHIPPED: [&str; 10] = [
+const SHIPPED: [&str; 11] = [
     "b3cccaa8b1d3e7e55cca13527c0a2847907cef9063dff33dbcf77aff5bfcd593",
     "ab65159ed056b84e00456cc305823da4a3e404a54e46bfed72d393a63471af22",
     "359d4a83ed3bf1dc57a3e765f7d2c7a577553896adddf6f35a7da5ec22aa77a7",
@@ -134,6 +134,7 @@ const SHIPPED: [&str; 10] = [
     "59aecf8c67b6f9c52b35e9fce31eba2b74196bdc2448be6b94f3e80311f09aa6",
     "229f6fbc748c4e7126dff840bd007c3d56414bfe2fd45011d67167c8ce3044b4",
     "88c966800411b5ea20fbb24755311f697b53be0a87c5b71140d192315f5641fa",
+    "e24a63865c16103c180f175f3d3b9b1a759757169260d508c3709d0b7964b42a",
 ];
 
 fn free_name(p: &Path) -> PathBuf {
