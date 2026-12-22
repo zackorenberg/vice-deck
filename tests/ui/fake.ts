@@ -88,11 +88,18 @@ export function fakeState() {
   let beforePlay: Check[] = [];
   // What Prepare says of the layer; tests change it.
   const prepared: PrepareStatus = { state: "none", choice: "", date: "", changed: [], two: true, noDrawn: false, notes: [] };
+  // What Show command answers besides the layer's own lines.
+  const preview: { vars: { name: string; value: string; from: string }[]; problems: string[] } = { vars: [], problems: [] };
+  const trash = [
+    { id: "launcher", path: "C:\\L\\_to_delete", canEmpty: true, bytes: 5_000_000, items: [
+      { name: "old-mod.dll-20261201", bytes: 4_000_000, folder: false, saves: false }, { name: "saves-20261202", bytes: 1_000_000, folder: true, saves: true }] },
+    { id: "larp", path: "C:\\Users\\z\\AppData\\Local\\larp\\_to_delete", canEmpty: false, bytes: 100, items: [{ name: "saves-1", bytes: 100, folder: true, saves: true }] },
+  ];
   const dlss5Files = new Set<string>();
   const libraries = fakeLibraries(files);
 
   return {
-    state, prepared, results, files, mods, player, libraries,
+    state, prepared, preview, trash, results, files, mods, player, libraries,
     setBeforePlay(c: Check[]) { beforePlay = c; },
     handle(cmd: string, a: Record<string, unknown>): unknown {
       if (cmd.startsWith("libraries_")) return libraries.handle(cmd, a);
@@ -167,6 +174,15 @@ export function fakeState() {
         case "dlss5_copy_dlss": dlss5Files.add("nvngx_dlss.dll"); dlss5Files.add("nvngx_dlssd.dll"); return "Copied nvngx_dlss.dll, nvngx_dlssd.dll from D:\\vodka\\dlss.";
         case "dlss5_remove": dlss5Files.clear(); return "The DLSS 5 folder was moved to _to_delete.";
         case "archive_view": return { player: { ...player }, items: [], slots: [{ name: "slot0", version: 3, info: null }], backups: [["backup-1.zip", 1000, false]], chapters: [], unmatched: [], libraryDir: "C:\\L\\lib", backupsDir: "C:\\L\\bk", savesDir: "C:\\L\\saves" };
+        case "start_preview": {
+          const inst = state.config.installs[0];
+          const own = (inst.extraEnv ?? []).filter((l) => l.includes("=")).map((l) => ({ name: l.split("=")[0], value: l.split("=")[1], from: "layer" }));
+          const opt = player.options.resolution && !a.profileId ? [{ name: "LARP_RESOLUTION", value: player.options.resolution, from: "player" }] : [];
+          return { layer: inst.name, player: a.profileId ? "" : player.name, profile: "Balanced", dir: "D:\\vodka", command: '"D:\\vodka\\vodka.exe" play -- -nolauncher', problems: preview.problems, without: ["LARP_", "VODKA_"],
+            vars: [{ name: "LARP_GAME_DIR", value: "G:\\100% game", from: "type" }, ...own, ...opt, ...preview.vars] };
+        }
+        case "trash_view": return structuredClone(trash);
+        case "trash_empty": { const b = trash.find((x) => x.id === a.id)!; b.items = b.items.filter((i) => !(a.names as string[]).includes(i.name)); return { bytes: b.bytes, left: [] }; }
         case "stop": return null;
         case "set_live_log": if (state.running) state.running.live = a.on as boolean; return null;
         case "error_db": return { entries: [] };
@@ -180,7 +196,7 @@ export function fakeState() {
           return { file: a.file, script: `C:\\L\\scripts\\${a.file}`, program: "C:\\Windows\\system32\\cmd.exe", command: `"C:\\Windows\\system32\\cmd.exe" /c "${inner}"`, dir: "C:\\L\\scripts" };
         }
         case "run_script": return `${a.file} is running in its own window (process 99).`;
-        case "get_schema": return { installId: "vodka-070", exeSha256: "", source: "", sections: ["", "picture"], keys: [{ key: "free_text", section: "", label: "free_text", description: "", values: [], valuesText: "", takesEffect: "", env: null, templateValue: "a,b,c" }, { key: "frame_rate", section: "picture", label: "Frame-rate cap", description: "Cap.", values: ["default", "30", "60"], valuesText: "", takesEffect: "At once.", env: null, templateValue: "default" }] };
+        case "get_schema": return { installId: "vodka-070", exeSha256: "", source: "", sections: ["", "picture"], keys: [{ key: "free_text", section: "", label: "free_text", description: "", values: [], valuesText: "", takesEffect: "", env: null, templateValue: "a,b,c" }, { key: "frame_rate", section: "picture", label: "Frame-rate cap", description: "Cap.", values: ["default", "30", "60"], valuesText: "", takesEffect: "At once.", env: "LARP_FPS_CAP", templateValue: "default" }] };
         case "save_profile": {
           const pr = a.profile as Profile;
           if (!pr.id) pr.id = pr.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");

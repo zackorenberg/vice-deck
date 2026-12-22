@@ -393,7 +393,24 @@ pub struct Plan {
     pub copy_to: Option<PathBuf>,
 }
 
+/// `look`, and ReShade.ini made ready for it.
 pub fn plan(
+    exe: &Path,
+    dlss_env: &str,
+    mods: Option<&ModsSupport>,
+    player_mods: &str,
+    player_mods_dir: &Path,
+) -> Result<Plan> {
+    let p = look(exe, dlss_env, mods, player_mods, player_mods_dir)?;
+    ensure_ini_for(
+        &reshade_dir(exe).join("ReShade.ini"),
+        Some(&folder(exe).join(MODEL)),
+    )?;
+    Ok(p)
+}
+
+/// What the plan would be, writing nothing.
+pub fn look(
     exe: &Path,
     dlss_env: &str,
     mods: Option<&ModsSupport>,
@@ -414,10 +431,6 @@ pub fn plan(
     if player_mods == "off" {
         bail!(tr!("dlss5.dlss_5_loads_through_reshade_which"));
     }
-    ensure_ini_for(
-        &reshade_dir(exe).join("ReShade.ini"),
-        Some(&folder(exe).join(MODEL)),
-    )?;
     let mut env = vec![
         (
             dlss_env.to_string(),

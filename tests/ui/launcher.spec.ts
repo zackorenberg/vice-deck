@@ -6,6 +6,12 @@ type Call = { cmd: string; args: Record<string, unknown> };
 const calls = (page: Page, cmd: string) => page.evaluate((c) => ((window as unknown as { __calls: Call[] }).__calls).filter((x) => x.cmd === c), cmd);
 const emit = (page: Page, event: string, payload: unknown) =>
   page.evaluate(([e, p]) => (window as unknown as { __emit: (e: string, p: unknown) => Promise<void> }).__emit(e as string, p), [event, payload] as const);
+/** Answers the launcher's own "type a name" box. */
+const typeName = async (page: Page, name: string) => {
+  await page.locator("#ask-text input").fill(name);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#ask-text")).toHaveCount(0);
+};
 const nav = (page: Page, label: string) => page.locator("nav button", { hasText: label }).click();
 
 test.beforeEach(async ({ page }) => {
@@ -93,13 +99,12 @@ test.describe("Tools: install files and shader preparation", () => {
     await expect(page.locator(".toast")).toContainText("Get-DLSS5.cmd finished");
   });
 
-  test("the three preparation modes start translate with the mode", async ({ page }) => {
+  test("Tools has one Prepare button, the same as the one on Play", async ({ page }) => {
     await nav(page, "Tools");
-    const prep = page.locator("#prepare");
-    await expect(prep.locator("button")).toHaveText(["Full", "Balanced", "Fast"]);
-    await prep.locator("button", { hasText: "Balanced" }).click();
-    expect((await calls(page, "tool"))[0].args.tool).toBe("translate:balanced");
-    await expect(page.locator("main h2")).toContainText("Shader preparation");
+    await page.locator("#tools-prepare").click();
+    await page.locator('[data-prepare="quick"]').click();
+    expect((await calls(page, "prepare_start"))[0].args).toEqual({ playerId: "zac", installId: "vodka-070", choice: "quick" });
+    expect(await calls(page, "tool")).toHaveLength(0);
   });
 });
 
@@ -153,13 +158,13 @@ test.describe("Launch options", () => {
   });
 
   test("a player's options start at the install's", async ({ page }) => {
-    await page.locator(".card button.more").first().click();
-    const res = page.locator('.modal select[data-option="resolution"]');
+    await page.locator("#q-more > summary").click();
+    const res = page.locator('#q-more select[data-option="resolution"]');
     await expect(res).toHaveValue("");
-    await expect(res.locator("option").first()).toHaveText("The layer's (2560 × 1440)");
-    await expect(page.locator('.modal select[data-option="dlss_preset"] option').first()).toHaveText("The layer's (layer default)");
+    await expect(res.locator("option").first()).toHaveText("Layer's (2560 × 1440)");
+    await expect(page.locator('#q-more select[data-option="dlss_preset"] option').first()).toHaveText("Layer's (layer default)");
     await res.selectOption("1920x1080");
-    await page.locator(".modal button", { hasText: "Save" }).click();
+    await expect.poll(async () => (await calls(page, "update_player")).length).toBe(1);
     const p = (await calls(page, "update_player"))[0].args.player as { options: Record<string, string>; mods: string };
     expect(p.options).toEqual({ resolution: "1920x1080" });
     expect(p.mods).toBe("");
@@ -299,9 +304,6 @@ test.describe("Play", () => {
   });
 
   test("a shader preparation run ends with its counts and warnings", async ({ page }) => {
-    await nav(page, "Tools");
-    await page.locator("#prepare button", { hasText: "Full" }).click();
-    await page.evaluate(() => { (window as unknown as { __fake: { state: { running: unknown } } }).__fake.state.running = null; });
     await emit(page, "run-ended", {
       mode: "translate", playerId: "zac", code: 0, elapsedSecs: 120, summary: "Translate ended (code 0) after 2 min", backup: null, archived: 0, settingsChanges: [], errors: [], log: "x", crash: null,
       shaderSummary: "Shader preparation finished: 40 / 40 · 30 cached · 8 newly translated · 1200 pipelines · 2 skipped",
@@ -526,8 +528,8 @@ test("the folded launch options stay open while choosing, and the while-playing 
 test("a profile from a preset carries DLSS 5, and the Play panel says so", async ({ page }) => {
   await nav(page, "Settings");
   await page.locator("#from-preset").click();
-  page.once("dialog", (d) => d.accept("Max detail"));
   await page.locator('[data-preset="dlss5"]').getByRole("button", { name: "Make this profile" }).click();
+  await typeName(page, "Max detail");
   await expect(page.locator("#profile-links")).toBeVisible();
   await expect(page.locator("#pl-reshade")).toHaveValue("install");
   // Pick it for the player: the DLSS 5 select now names the profile as where "on" comes from.
@@ -565,8 +567,8 @@ test("ReShade profiles: made, linked to a settings profile, shaders added, folde
   await page.locator("#rs-open").click();
   expect((await calls(page, "open_path")).at(-1)!.args.path).toBe("C:\\L\\reshade-profiles\\dlss-5");
   // A settings profile points at it, and the Play panel shows it.
-  page.once("dialog", (d) => d.accept("High"));
   await page.locator(".split .list").getByRole("button", { name: "+ New profile" }).click();
+  await typeName(page, "High");
   await page.locator("#pl-reshade").selectOption("dlss-5");
   expect(JSON.stringify((await calls(page, "save_profile")).at(-1)!.args)).toContain('"reshade":"dlss-5"');
   await nav(page, "Play");
@@ -584,14 +586,14 @@ test("ReShade profiles: made, linked to a settings profile, shaders added, folde
   expect((await calls(page, "reshade_set_addon")).at(-1)!.args).toEqual({ id: "dlss-5", name: "renodx-dlss5.addon64", on: false });
   // Nothing shared: no shared-folder buttons. Duplicating opens the copy.
   await expect(page.getByRole("button", { name: /shared/i })).toHaveCount(0);
-  page.once("dialog", (d) => d.accept("DLSS 5 night"));
   await page.locator("#rs-duplicate").click();
+  await typeName(page, "DLSS 5 night");
   expect((await calls(page, "reshade_duplicate")).at(-1)!.args).toEqual({ id: "dlss-5", name: "DLSS 5 night" });
   await expect(page.locator("h3").filter({ hasText: "ReShade profile: DLSS 5 night" })).toBeVisible();
   // A settings profile duplicates with its values, options and ReShade link.
   await page.locator(".split .list").getByRole("button", { name: "High" }).click();
-  page.once("dialog", (d) => d.accept("High 2"));
   await page.locator("#profile-duplicate").click();
+  await typeName(page, "High 2");
   const dup = (await calls(page, "save_profile")).at(-1)!.args as { profile: { id: string; name: string; reshade?: string } };
   expect([dup.profile.id, dup.profile.name, dup.profile.reshade]).toEqual(["high-2", "High 2", "dlss-5"]);
   // The profile's launch options fold stays open when an option in it changes.

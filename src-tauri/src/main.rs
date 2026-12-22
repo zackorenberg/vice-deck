@@ -25,6 +25,7 @@ mod portable;
 mod prepare;
 mod pipelines;
 mod presets;
+mod preview;
 mod procs;
 mod recognise;
 mod reshade;
@@ -37,6 +38,7 @@ mod setup;
 mod starts;
 mod store;
 mod sync;
+mod trash;
 mod typefiles;
 mod update;
 mod util;
@@ -250,19 +252,6 @@ fn set_sync(st: S, folder: String, machine_name: String) -> R<()> {
         e(ctx.reachable())?;
     }
     Ok(())
-}
-
-#[tauri::command]
-fn sync_status(st: S, player_id: String) -> R<sync::Status> {
-    let (ctx, _, pp) = e(synced(&st, &player_id))?;
-    let here = st
-        .run
-        .lock()
-        .unwrap()
-        .as_ref()
-        .is_some_and(|r| r.player_id == player_id);
-    let p = e(model::load_player(&players_root(&st), &player_id))?;
-    Ok(sync::status(&ctx, &pp, &p.sync_id, here))
 }
 
 /// Before Play on a synced player: runs off the UI thread (the lock check waits 15 s).
@@ -1315,11 +1304,6 @@ async fn find_settings_files(st: S<'_>, extra: Option<String>) -> R<Vec<presets:
         .map_err(|x| x.to_string())
 }
 
-#[tauri::command]
-fn reshade_list(st: S) -> Vec<reshade::View> {
-    reshade::list(&st.root.root)
-}
-
 /// A ReShade profile: empty, from a folder holding a ReShade.ini, or from a zip.
 #[tauri::command]
 fn reshade_create(st: S, name: String, from: Option<String>) -> R<reshade::View> {
@@ -1648,6 +1632,19 @@ fn launch_parts(
         bail!(tr!("main.pick_a_player_first"));
     }
     let player = model::load_player(&cfg.players_root(&st.root), &pid)?;
+    let kinds = st.kinds.lock().unwrap();
+    parts_for(&st.root, &cfg, &kinds, player, install_id)
+}
+
+/// The player, layer and type of a start, with the settings profile's launch options and the
+/// shared libraries put into the layer.
+fn parts_for(
+    root: &Root,
+    cfg: &Config,
+    kinds: &kinds::Kinds,
+    player: Player,
+    install_id: Option<String>,
+) -> Result<(Player, Install, kinds::Kind)> {
     let iid = install_id
         .filter(|s| !s.is_empty())
         .or(Some(player.install.clone()).filter(|s| !s.is_empty()))
@@ -1660,7 +1657,7 @@ fn launch_parts(
     inst.options.remove("dlss5");
     inst.options.remove(run::RESHADE_KEY);
     // The player's settings profile sits between the install and the player.
-    if let (Some(p), _) = model::effective(&st.root, &cfg, &player) {
+    if let (Some(p), _) = model::effective(root, cfg, &player) {
         for (k, v) in p.options {
             if !v.is_empty() {
                 inst.options.insert(k, v);
@@ -1676,11 +1673,11 @@ fn launch_parts(
             inst.console = c;
         }
     }
-    let version = caps::version_of(&st.root.resolve(&inst.exe), &inst.name);
-    let Some(kind) = st.kinds.lock().unwrap().for_version(&inst.kind, version) else {
+    let version = caps::version_of(&root.resolve(&inst.exe), &inst.name);
+    let Some(kind) = kinds.for_version(&inst.kind, version) else {
         bail!(tr!("main.unknown_kind", kind = inst.kind))
     };
-    libraries::effective(&st.root, &cfg, &kind, &mut inst);
+    libraries::effective(root, cfg, &kind, &mut inst);
     Ok((player, inst, kind))
 }
 
@@ -1848,11 +1845,6 @@ fn stop(st: S, force: bool) -> R<()> {
         run::close_gracefully(r.pid)
     }
     Ok(())
-}
-
-#[tauri::command]
-fn run_status(st: S) -> Option<run::RunInfo> {
-    st.run.lock().unwrap().clone()
 }
 
 #[tauri::command]
@@ -2724,13 +2716,6 @@ fn mods_add_reshade(
     ))
 }
 
-#[tauri::command]
-fn read_log_tail(path: String, lines: usize) -> R<String> {
-    let t = e(util::read_text(Path::new(&path)))?;
-    let v: Vec<&str> = t.lines().collect();
-    Ok(v[v.len().saturating_sub(lines)..].join("\n"))
-}
-
 /// Checks, in the background, what each layer's exe takes (once per exe), then tells the
 /// interface to read the state again.
 fn probe_layers(app: tauri::AppHandle, st: Arc<AppState>) {
@@ -2922,7 +2907,6 @@ fn main() {
             profile_presets,
             profile_from_preset,
             find_settings_files,
-            reshade_list,
             reshade_create,
             reshade_from_dlss5,
             reshade_duplicate,
@@ -2940,7 +2924,6 @@ fn main() {
             play,
             tool,
             stop,
-            run_status,
             error_db,
             backup_now,
             archive_view,
@@ -2954,7 +2937,6 @@ fn main() {
             import_library,
             default_saves_folder,
             open_path,
-            read_log_tail,
             pc_check_list,
             save_launcher_options,
             pc_checks,
@@ -2971,7 +2953,6 @@ fn main() {
             dlss5_copy_dlss,
             dlss5_remove,
             set_sync,
-            sync_status,
             sync_prepare,
             sync_now,
             sync_resolve,
@@ -3005,7 +2986,10 @@ fn main() {
             libraries::libraries_remove_unused,
             libraries::libraries_set_dir,
             libraries::libraries_use,
-            libraries::libraries_replace
+            libraries::libraries_replace,
+            preview::start_preview,
+            trash::trash_view,
+            trash::trash_empty
         ])
         .run(tauri::generate_context!())
         .expect("error while running the launcher");

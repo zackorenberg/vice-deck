@@ -16,7 +16,7 @@ Vice Deck runs **VODKA**, **larp**, **MiniXS**, **Darner**, **mandy** and their 
 - **DLSS 5 in one switch:** DLSS 5 is turned on per player or per profile, with separate ReShade profiles that each keep their own presets, shaders, textures, and add-ons. The normal DLSS and Streamline files are left untouched.
 - **DLSS, FSR and frame generation in one switch:** Built-in profiles cover DLSS Quality with frame generation, FSR Quality with FSR frame generation, DLSS 5, a steady 30 fps, and a CPU-light setup, while the DLSS preset, MFG-Unlocker, ray tracing, V-sync, and resolution are launch options. Furthermore, the layer files check verifies the Agility SDK, DLSS, Streamline, FSR, XeSS, and SDL3 files by SHA-256.
 - **A crash debugger:** When the game stops, the log and the layer's crash record are matched against 19 known causes (i.e. a GPU driver reset or hang, a page file that is too small, running out of memory, damaged or missing game files, crashes in the driver or Frame Generation, and more), each with the steps that fix it.
-- **Every save kept:** After each session the saves are zipped, and every new save goes into an archive sorted by chapter. Any save or backup can be restored, or copied to another player. Nothing is ever deleted, as removed items are moved to `_to_delete`.
+- **Every save kept:** After each session the saves are zipped, and every new save goes into an archive sorted by chapter. Any save or backup can be restored, or copied to another player. Nothing is deleted on its own, as removed items are moved to `_to_delete`, which you can empty under Tools.
 - **PC checks with fix buttons:** The GPU and driver, page file, NVIDIA shader cache, the GPU the layer runs on, GPU scheduling, controller remappers, overlays, memory, and disk are each checked, with a fix offered where one exists.
 - **Downloads in one place:** Tools → Downloads lists the scripts in the `scripts` folder, and every missing file has a **Run** button beside it. Each run first shows the exact command and states that it will go online. Although the scripts download files, Vice Deck itself contains no network code, which is checked at every build.
 - **Frame rate report after every run:** The average, median, and 1% low FPS are computed from the layer's own frame times, along with whether the run was mostly GPU-bound, CPU-bound, or at the game's frame limit, as read from Windows' GPU counters.
@@ -27,7 +27,7 @@ Vice Deck runs **VODKA**, **larp**, **MiniXS**, **Darner**, **mandy** and their 
 ## What It Does
 
 - **Players:** Each playthrough has its own saves folder, settings profile and per-player overrides, key bindings, mods choice, and launch options.
-- **Play panel:** Everything relevant before a run sits on one panel, namely the layer, profile, console, mods, DLSS 5, launch options, and the Back up, Prepare, and Play buttons.
+- **Play panel:** Everything relevant before a run sits on one panel, namely the layer, profile, console, mods, DLSS 5, launch options, and the Back up, Prepare, and Play buttons. **Show command** gives the exact command and variables that Play would use.
 - **Saves:** The Saves window holds the live slots, every archived save, and the backups, and can restore any of them.
 - **Layers:** Any number of VODKA and larp builds run side by side, found by searching the launcher's folder, each with its own cache, DLSS, Streamline, SDL, and shader folders.
 - **Mods:** See [Mods](docs/USER-GUIDE.md#mods).
@@ -57,7 +57,7 @@ The [user guide](docs/USER-GUIDE.md) covers every screen.
 
 ## Safety
 
-Nothing is ever deleted, as removed saves, players, backups, and mods are moved to `_to_delete`. Saves are never written while a layer is running, and Windows settings change only from a fix button, with administrator changes made only after a prompt. The full list is given in [Safety rules](docs/USER-GUIDE.md#safety-rules-the-launcher-follows).
+Nothing is deleted on its own, as removed saves, players, backups, and mods are moved to `_to_delete`; Tools shows its size and empties it when you say so. Saves are never written while a layer is running, and Windows settings change only from a fix button, with administrator changes made only after a prompt. The full list is given in [Safety rules](docs/USER-GUIDE.md#safety-rules-the-launcher-follows).
 
 ## Documentation
 
