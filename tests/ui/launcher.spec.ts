@@ -836,6 +836,16 @@ test.describe("For every layer, pipeline library, portable copy, frame-rate deta
     await expect(page.locator("#library")).toContainText("6,410 pipelines");
     await page.locator("#portable-open").click();
     await expect(page.locator("#portable-players")).not.toBeChecked();
+    // The shared libraries go with the layers that use them, and are counted.
+    const shared = page.locator("#portable-shared"), size = page.locator("#portable-size");
+    await expect(shared).toContainText("NVIDIA DLSS (95 MB)");
+    await expect(shared.locator(".warn")).toContainText("AMD FSR");
+    const before = await size.textContent();
+    const layer = page.locator('[data-portable-layer="vodka-070"] input');
+    await layer.uncheck();
+    await expect(shared).toBeEmpty();
+    expect(await size.textContent()).not.toBe(before);
+    await layer.check();
     await page.locator("#portable-dest").fill("E:\\ViceDeck-copy");
     await page.locator("#portable-go").click();
     await expect(page.locator(".toast")).toContainText("Done");

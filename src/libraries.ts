@@ -14,7 +14,7 @@ type Library = {
   parts: LibraryPart[]; damaged: string[]; usedBy: string[]; wantedBy: string[];
 };
 type LibrariesView = {
-  dir: string; defaultDir: string; custom: boolean; inOneDrive: boolean; throughLink: boolean; libraries: Library[];
+  dir: string; defaultDir: string; custom: boolean; inOneDrive: boolean; outside?: boolean; throughLink: boolean; libraries: Library[];
   layers: { id: string; name: string; shared: number; of: number }[];
 };
 export type LayerLibrary = { id: string; label: string; purpose: string; from: "shared" | "folder" | "beside" | "none"; folder: string; state: State; placed: Placed | null; components: string[]; setBy: string | null; adds?: boolean };
@@ -210,6 +210,7 @@ function folderRow(v: LibrariesView): HTMLElement {
       v.custom ? btn(tr("ui.libs.folder_default"), () => move(""), "b small", { title: v.defaultDir, "data-libs-default": "" }) : null,
       btn(tr("ui.libs.folder_change"), async () => { const f = await page.pickFolder(v.dir); if (f) return move(f); }, "b small", { "data-libs-change": "" })),
     v.inOneDrive ? h("p", { class: "warn small", "data-libs-onedrive": "" }, tr("ui.libs.onedrive")) : null,
+    v.outside ? h("p", { class: "muted small", "data-libs-outside": "" }, tr("ui.libs.outside")) : null,
     v.throughLink ? h("p", { class: "warn small" }, tr("ui.libs.through_link")) : null);
 }
 

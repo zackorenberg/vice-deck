@@ -753,7 +753,10 @@ each one with its version, state, size and the layers that use it.
 - What you set yourself still wins: a launch option, a line in the layer's extra environment or
   under every layer.
 - ReShade and RenoDX aren't shared: they stay in the DLSS 5 folder and the ReShade profiles.
-- A portable copy takes along the libraries its layers use.
+- **Make a portable copy…** takes along the libraries of the layers you tick, from wherever the
+  libraries folder is, into `libraries\` in the copy. Each file is checked there. A library that
+  is missing or damaged here is named before you copy. If you move a portable Vice Deck by hand,
+  the libraries move with it unless you picked a folder outside it.
 
 ### Free up space
 

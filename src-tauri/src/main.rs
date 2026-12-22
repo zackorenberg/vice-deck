@@ -832,7 +832,7 @@ async fn portable_plan(st: State<'_, Arc<AppState>>) -> R<portable::Plan> {
         let cfg = st.cfg.lock().unwrap().clone();
         let ids: Vec<String> = cfg.installs.iter().map(|i| i.id.clone()).collect();
         let kinds = st.kinds.lock().unwrap().clone();
-        Ok(portable::plan(&st.root, &cfg, &libraries::for_copy(&st.root, &cfg, &kinds, &ids)))
+        Ok(portable::plan(&st.root, &cfg, libraries::for_copy(&st.root, &cfg, &kinds, &ids)))
     })
     .await
     .map_err(|x| x.to_string())?

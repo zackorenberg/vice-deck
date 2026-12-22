@@ -3,6 +3,7 @@
 //! in one folder that runs on another PC. `config.json` there has paths inside the folder
 //! (`.\layers\<name>\...`); the game folder is left out (the other PC has its own).
 //! Nothing at the source changes; nothing at the destination is overwritten.
+use crate::libraries::Take;
 use crate::store::{Config, Install, Root};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -30,7 +31,7 @@ pub struct Plan {
     pub profiles_bytes: u64,
     pub players_bytes: u64,
     /// Shared libraries the layers use: copied with the layers that use them.
-    pub shared_bytes: u64,
+    pub shared: Vec<Take>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -49,9 +50,9 @@ pub struct Request {
     pub library: bool,
     pub profiles: bool,
     pub players: bool,
-    /// The shared libraries of the chosen layers (`libraries::for_copy`): folder, place.
+    /// The shared libraries of the chosen layers (`libraries::for_copy`).
     #[serde(skip)]
-    pub shared: Vec<(PathBuf, PathBuf)>,
+    pub shared: Vec<Take>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -101,7 +102,7 @@ fn small_files(cache: &Path) -> Vec<PathBuf> {
     v
 }
 
-pub fn plan(root: &Root, cfg: &Config, shared: &[(PathBuf, PathBuf)]) -> Plan {
+pub fn plan(root: &Root, cfg: &Config, shared: Vec<Take>) -> Plan {
     let layers = cfg
         .installs
         .iter()
@@ -126,7 +127,7 @@ pub fn plan(root: &Root, cfg: &Config, shared: &[(PathBuf, PathBuf)]) -> Plan {
         profiles_bytes: size_of(&root.root.join("profiles"), &[])
             + size_of(&crate::reshade::root_dir(&root.root), &[]),
         players_bytes: size_of(&cfg.players_root(root), &[]),
-        shared_bytes: shared.iter().map(|(p, _)| size_of(p, &[])).sum(),
+        shared,
     }
 }
 
@@ -206,6 +207,7 @@ pub fn make(root: &Root, cfg: &Config, req: &Request, tick: &mut dyn FnMut(Progr
     out.libraries_dir.clear();
     out.players_root = ".\\players".into();
     let mut taken = vec![];
+    let mut folders = vec![];
     for c in &req.layers {
         let Some(inst) = cfg.install(&c.id) else { continue };
         let name = folder_name(inst, &mut taken);
@@ -214,6 +216,7 @@ pub fn make(root: &Root, cfg: &Config, req: &Request, tick: &mut dyn FnMut(Progr
         let rel_exe = exe.strip_prefix(&from).map(Path::to_path_buf).unwrap_or_else(|_| exe.file_name().unwrap_or_default().into());
         let to = dest.join("layers").join(&name);
         jobs.push(Job { from: from.clone(), to: to.clone(), skip: layer_skips(root, inst) });
+        folders.push((from.clone(), to));
         let ref_data = root.layer_data(inst);
         jobs.push(Job { from: ref_data, to: dest.join("layers").join(&name).join("_vice-deck-data"), skip: vec![] });
         let mut n = inst.clone();
@@ -270,17 +273,21 @@ pub fn make(root: &Root, cfg: &Config, req: &Request, tick: &mut dyn FnMut(Progr
     } else {
         out.current_player.clear();
     }
-    for (from, place) in &req.shared {
-        jobs.push(Job { from: from.clone(), to: dest.join("libraries").join(place), skip: vec![] });
+    for s in &req.shared {
+        jobs.push(Job { from: s.dir.clone(), to: dest.join("libraries").join(&s.place), skip: s.bad.clone() });
     }
-    let exe = std::env::current_exe()?;
-    jobs.push(Job { from: exe, to: dest.join("vice-deck.exe"), skip: vec![] });
-    let total: u64 = jobs.iter().map(|j| size_of(&j.from, &j.skip)).sum();
+    // The download scripts: the copy may need a library this one lacks.
+    jobs.push(Job { from: crate::scripts::dir(&root.exe_dir), to: dest.join("scripts"), skip: vec![] });
+    // Last: a folder with the exe is a finished copy.
+    let exe = Job { from: std::env::current_exe()?, to: dest.join("vice-deck.exe"), skip: vec![] };
+    let total: u64 = jobs.iter().chain([&exe]).map(|j| size_of(&j.from, &j.skip)).sum();
     let mut done = 0;
     fs::create_dir_all(&dest)?;
     for j in &jobs {
         copy_job(j, &mut done, total, tick)?;
     }
+    crate::libraries::finish_copy(root, cfg, &dest, &req.shared, &folders)?;
+    copy_job(&exe, &mut done, total, tick)?;
     crate::util::atomic_write(&dest.join("portable.flag"), b"", false)?;
     crate::util::write_json(&dest.join("config.json"), &out, false)?;
     crate::log(root, &format!("portable copy made at {} ({} layers, {} MB)", dest.display(), out.installs.len(), total / 1_048_576));
@@ -322,7 +329,7 @@ mod tests {
             profiles: true,
             ..Default::default()
         };
-        let p = plan(&root, &cfg, &[]);
+        let p = plan(&root, &cfg, vec![]);
         assert_eq!(p.layers[0].small_bytes, 3);
         make(&root, &cfg, &req, &mut |_| {}).unwrap();
         assert!(dest.join("layers/vodka-0-8-0/vodka.exe").is_file() || dest.join("layers").read_dir().unwrap().count() == 1);

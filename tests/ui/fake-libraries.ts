@@ -5,13 +5,13 @@ export function fakeLibraries(files: InstallFiles) {
   const dlss = { id: "dlss", version: "310.9.16", label: "NVIDIA DLSS", purpose: "Upscaling.", optional: false, folder: "C:\\L\\libraries\\dlss\\310.9.16", state: "missing", bytes: 0, damaged: [] as string[] };
   const d3d12 = { id: "d3d12", version: "1.620.2", label: "Agility SDK", purpose: "Required.", optional: false, folder: "C:\\L\\libraries\\d3d12\\1.620.2", state: "ready", bytes: 6_000_000, damaged: [] as string[] };
   const lib = {
-    dir: "C:\\L\\libraries", inOneDrive: false, shared: [] as string[], placed: "waiting", dlss, d3d12,
+    dir: "C:\\L\\libraries", inOneDrive: false, outside: false, shared: [] as string[], placed: "waiting", dlss, d3d12,
     names: { dlss: "DLSS", d3d12: "D3D12" } as Record<string, string>,
   };
   const all = () => [d3d12, dlss];
   const who = (id: string) => (lib.shared.includes(id) ? ["VODKA 0.7.0"] : []);
   const view = () => ({
-    dir: lib.dir, defaultDir: "C:\\L\\libraries", custom: lib.dir !== "C:\\L\\libraries", inOneDrive: lib.inOneDrive, throughLink: false,
+    dir: lib.dir, defaultDir: "C:\\L\\libraries", custom: lib.dir !== "C:\\L\\libraries", inOneDrive: lib.inOneDrive, outside: lib.outside, throughLink: false,
     libraries: all().map((l) => ({ ...l, parts: [{ id: lib.names[l.id], label: l.label, purpose: l.purpose, extra: false, state: l.state, canGet: true }], usedBy: who(l.id), wantedBy: ["VODKA 0.7.0"] })),
     layers: [{ id: "vodka-070", name: "VODKA 0.7.0", shared: lib.shared.length, of: 2 }],
   });
