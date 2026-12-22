@@ -125,6 +125,7 @@ fn starts() -> String {
         if let Some(p) = &kind.preload {
             tools.extend(p.variants.keys().map(|v| format!("preload:{v}")));
         }
+        tools.extend(kind.prepare_commands.keys().map(|c| format!("run:{c}")));
         tools.extend(["full", "balanced", "fast"].map(|m| format!("translate:{m}")));
         for tool in &tools {
             add(&format!("tool {tool}"), Case { tool, ..base() });

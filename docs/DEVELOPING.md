@@ -124,7 +124,12 @@ into the interface and the back end reads it with `include_str!`, so it ships in
   start the layer with its shared folders filled in, and `place` links or copies what has to be
   beside the exe. `Install.libraries` holds the choice; a library that isn't ready is left out.
 - **`release-scripts/`:** the download scripts shipped in the release's `scripts` folder.
-- **`detect.rs`:** finding installs in a folder and filling in their paths.
+- **`typefiles.rs` + `src/typefiles.ts`:** the `layer-types` folder in the data folder: read at start
+  and on Reload, and which files are new or changed (`layer-types-seen.json`).
+  [LAYER-TYPES.md](LAYER-TYPES.md) has every field; a test fails when one is missing there.
+- **`recognise.rs`:** which type an exe is, scored from the types' `detect` blocks.
+- **`detect.rs`:** finding installs in a folder and filling in their paths, where the types say.
+- **`cmdvars.rs` + `src/cmdvars.ts`:** variables a layer's `.cmd` files set, read as text and offered.
 - **`layerdata.rs`:** a layer's own data folder: its untouched settings.ini (the settings
   list's source, written by a short `Reference` start) and its other ini files.
 - **`discover.rs`:** the options a layer has, from its docs, its help and its exe; kept per exe.

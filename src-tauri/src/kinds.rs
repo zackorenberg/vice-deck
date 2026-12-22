@@ -23,6 +23,12 @@ pub struct Preload {
     /// Named variants of the preload: arguments added to its command (Darner's `--all`), used as
     /// the tool `preload:<name>`.
     pub variants: BTreeMap<String, Vec<String>>,
+    /// The first version that has it ("" = every one).
+    pub since: String,
+    /// A file in the cache folder it can't do without.
+    pub needs: String,
+    /// The tool to use instead when the file or the version isn't there (`preload`).
+    pub otherwise: String,
 }
 
 /// One choice of the Preload button: steps run one after the other (`translate:balanced`,
@@ -146,6 +152,7 @@ pub struct ConsoleProfile {
     /// Variables passed at Play (`{monitorResolution}` = the main monitor's size).
     pub env: BTreeMap<String, String>,
     /// Below this much video memory the choice is shown with a warning.
+    #[serde(rename = "minVramGiB")]
     pub min_vram_gib: f64,
     pub about: String,
     /// A file in the layer's folder (or a folder above it) whose `key = value` lines replace
@@ -200,6 +207,11 @@ pub struct Detect {
     pub source_commit: String,
     /// Files beside it that no other type has.
     pub markers: Vec<String>,
+    /// Where the exe is inside the layer's own folder (`bin`, `target/*`), so the folder above is
+    /// the layer. `*` is any one name.
+    pub exe_folders: Vec<String>,
+    /// Scripts of the layer's that hold its settings, besides `<type>-env.cmd`.
+    pub settings_scripts: Vec<String>,
 }
 
 /// A folder or file a layer is told about by a variable: `"NAME"`, or an object.
@@ -210,6 +222,9 @@ pub struct PathVar {
     /// The file inside the folder that the variable names, for a role that is a file.
     pub file: Option<String>,
     pub always: bool,
+    /// Where it is when a layer is added, best first (`{layerDir}/cache`). A `.txt` is a file that
+    /// holds the folder's path.
+    pub look: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -223,6 +238,8 @@ enum PathVarText {
         file: Option<String>,
         #[serde(default)]
         always: bool,
+        #[serde(default)]
+        look: Vec<String>,
     },
 }
 
@@ -230,7 +247,7 @@ impl From<PathVarText> for PathVar {
     fn from(t: PathVarText) -> PathVar {
         match t {
             PathVarText::Name(env) => PathVar { env, ..Default::default() },
-            PathVarText::Full { env, file, always } => PathVar { env, file, always },
+            PathVarText::Full { env, file, always, look } => PathVar { env, file, always, look },
         }
     }
 }
@@ -253,6 +270,9 @@ pub struct Library {
     pub with: Vec<String>,
     /// The layer writes in the folder, so each one gets a folder of its own.
     pub per_layer: bool,
+    /// Folders it is in when a layer is added, best first, and the file that has to be there.
+    pub look: Vec<String>,
+    pub look_for: String,
 }
 
 /// Values that go together in one variable, `key=value` each (Suspect's F10 start rows).
@@ -300,6 +320,8 @@ pub struct Kind {
     pub fixed: BTreeMap<String, String>,
     pub start_rows: Option<StartRows>,
     pub prepare: Option<crate::prepare::PrepareInfo>,
+    /// More commands of the layer's own that prepare something, used as the tool `run:<name>`.
+    pub prepare_commands: BTreeMap<String, Preload>,
     pub settings_list: Option<SettingsList>,
     pub play: Vec<String>,
     pub preload: Option<Preload>,
@@ -321,6 +343,9 @@ pub struct Kind {
     /// The cache keeps the title's pipeline lists in `pipelines\` (larp family): they go into
     /// the pipeline library and can be copied into another layer's cache.
     pub pipeline_library: bool,
+    /// `source-build`: a build from source has to be told where its replacement shaders are
+    /// (a release brings them beside its exe). Empty: it needs none, or finds them itself.
+    pub shader_replace: String,
 }
 
 /// A layer version, `0.8.0` → (0, 8, 0).
@@ -362,6 +387,11 @@ impl Kind {
         self.prefixes.first().map_or("LARP", |p| p.as_str())
     }
 
+    /// Whether a layer of this type can't do without a shader-replace folder.
+    pub fn needs_shader_replace(&self, source_build: bool) -> bool {
+        source_build && self.shader_replace == "source-build"
+    }
+
     /// The variable for one of Vice Deck's own folders, when the layer has one.
     pub fn path_env(&self, role: &str) -> Option<&str> {
         self.paths.get(role).map(|p| p.env.as_str())
@@ -381,12 +411,33 @@ impl Kind {
         v.extend(self.fixed.keys().map(String::as_str));
         v.extend(self.start_rows.iter().map(|r| r.env.as_str()));
         v.extend(self.mods.iter().flat_map(|m| [&m.dir_env, &m.off_env]).flatten().map(String::as_str));
-        v.extend(self.preload.iter().flat_map(|p| p.env.keys()).map(String::as_str));
+        v.extend(self.preload.iter().chain(self.prepare_commands.values()).flat_map(|p| p.env.keys()).map(String::as_str));
         for o in &self.launch_options {
             v.extend(o.env.as_deref());
             v.extend(o.choices.iter().flat_map(|c| c.envs.keys()).map(String::as_str));
         }
         v
+    }
+
+    /// The type as the tool `run:<name>` sees it: that command in place of the usual preload, so
+    /// its arguments, variables and finish line are the ones that count. Unchanged for any other.
+    pub fn for_tool(&self, tool: &str) -> Kind {
+        let mut k = self.clone();
+        if let Some(c) = tool.strip_prefix("run:").and_then(|id| self.prepare_commands.get(id)) {
+            k.preload = Some(Preload { mode: "command".into(), ..c.clone() });
+        }
+        k
+    }
+
+    /// The tool to start for `tool`: the command's own `otherwise` when this layer is too old for
+    /// it, or the file it needs isn't in the cache folder.
+    pub fn tool_for(&self, tool: &str, version: Option<Ver>, cache: Option<&std::path::Path>) -> String {
+        let Some(c) = tool.strip_prefix("run:").and_then(|id| self.prepare_commands.get(id)) else {
+            return tool.into();
+        };
+        let named = c.args.iter().any(|a| a.contains("{cacheDir}")) || !c.needs.is_empty();
+        let there = cache.is_some_and(|d| c.needs.is_empty() || d.join(&c.needs).is_file());
+        if c.otherwise.is_empty() || (has_since(&c.since, version) && (!named || there)) { tool.into() } else { c.otherwise.clone() }
     }
 
     /// Every argument and option value, where placeholders can stand.
@@ -395,7 +446,7 @@ impl Kind {
         v.extend(self.translate.iter().flatten());
         v.extend(self.nv_profile.iter().flatten());
         v.extend(self.prepare_modes.values().flatten());
-        v.extend(self.preload.iter().flat_map(|p| p.args.iter().chain(p.variants.values().flatten())));
+        v.extend(self.preload.iter().chain(self.prepare_commands.values()).flat_map(|p| p.args.iter().chain(p.variants.values().flatten())));
         v.extend(self.fixed.values());
         v.extend(self.settings_list.iter().flat_map(|s| s.args.iter().chain([&s.path])));
         v.extend(self.libraries.values().filter_map(|l| l.place.as_ref()));
@@ -543,6 +594,8 @@ pub struct Kinds {
     pub joined: BTreeMap<String, serde_json::Value>,
     /// Types that come from an added file, or are changed by one → the file.
     pub added: BTreeMap<String, String>,
+    /// The added files that are used, with the type each one is about.
+    pub files: Vec<crate::layertypes::UsedFile>,
     pub problems: Vec<crate::layertypes::Problem>,
 }
 

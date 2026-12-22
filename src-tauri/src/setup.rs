@@ -424,15 +424,15 @@ pub fn check_game_files(game_dir: &Path, exe_name: &str) -> Check {
     }
 }
 
-pub fn check_shader_replace(inst: &Install, root: &Root) -> Check {
+pub fn check_shader_replace(inst: &Install, root: &Root, wanted: bool) -> Check {
     let title = tr!("setup.shader_replacements");
     if inst.shader_replace.trim().is_empty() {
-        let note = if inst.kind == "vodka" {
+        let note = if wanted {
             tr!("setup.no_shader_replace_folder_is_set")
         } else {
             tr!("setup.none_set_larp_needs_none")
         };
-        let status = if inst.kind == "vodka" {
+        let status = if wanted {
             Status::Warn
         } else {
             Status::Ok
@@ -1251,7 +1251,11 @@ fn one(
             }
         }
         "gamefiles" => check_game_files(&ctx.game_dir, &ctx.game_exe_name),
-        "shaders" => check_shader_replace(ctx.install?, ctx.root),
+        "shaders" => check_shader_replace(
+            ctx.install?,
+            ctx.root,
+            ctx.kind.is_some_and(|k| k.needs_shader_replace(true)),
+        ),
         "remappers" => {
             let found = running_of(REMAPPERS, procs);
             if found.is_empty() {
@@ -1697,16 +1701,17 @@ mod tests {
             kind: "vodka".into(),
             ..Default::default()
         };
-        assert_eq!(check_shader_replace(&inst, &r).status, Status::Warn);
+        assert_eq!(check_shader_replace(&inst, &r, true).status, Status::Warn);
+        assert_eq!(check_shader_replace(&inst, &r, false).status, Status::Ok);
         let sr = t.path().join("sr");
         fs::create_dir_all(&sr).unwrap();
         inst.shader_replace = sr.display().to_string();
-        assert_eq!(check_shader_replace(&inst, &r).status, Status::Bad, "empty");
+        assert_eq!(check_shader_replace(&inst, &r, true).status, Status::Bad, "empty");
         fs::write(sr.join("1d7b30217b395cd8.vertex.dxil"), b"").unwrap();
-        assert_eq!(check_shader_replace(&inst, &r).status, Status::Ok);
+        assert_eq!(check_shader_replace(&inst, &r, true).status, Status::Ok);
         fs::write(sr.join(".shader-pack-version"), b"1").unwrap();
         assert_eq!(
-            check_shader_replace(&inst, &r).status,
+            check_shader_replace(&inst, &r, true).status,
             Status::Bad,
             "a Victory pack"
         );

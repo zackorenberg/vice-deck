@@ -8,11 +8,15 @@
       "larp.exe"
     ],
     "folderNames": [
-      "larp-more-better"
+      "larp-more-better",
+      "larpmorebetter"
     ],
     "sourceCommit": "larp-more-better",
     "markers": [
-      "ps5-pro.cmd"
+      "ps5-pro.cmd",
+      "recomplauncher.json",
+      "launcher/recomplauncher.json",
+      "packaging/frontier-launcher/ps5-pro.cmd"
     ],
     "prefixInExe": "LARP"
   },
@@ -34,11 +38,46 @@
     }
   },
   "paths": {
+    "cache": {
+      "look": [
+        "{exeDir}/cache",
+        "{layerDir}/cache",
+        "{layerDir}/cache-v06"
+      ]
+    },
     "bindings": {
       "env": "{prefix}_BINDINGS_INI",
       "file": "bindings.ini"
     }
   },
+  "progress": [
+    {
+      "pattern": "\\((\\d+) being made\\)",
+      "fields": [
+        "left"
+      ]
+    },
+    {
+      "pattern": "queued listed=(\\d+) queued=(\\d+)",
+      "fields": [
+        "listed",
+        "queued"
+      ]
+    },
+    {
+      "pattern": "pipelines: preload done",
+      "fields": [
+        "complete"
+      ]
+    },
+    {
+      "pattern": "precompile: (\\d+)/(\\d+) compiled",
+      "fields": [
+        "done",
+        "total"
+      ]
+    }
+  ],
   "preload": {
     "mode": "env-exit",
     "env": {
@@ -46,6 +85,49 @@
       "{prefix}_PRELOAD_THREADS": "max"
     },
     "doneLine": "pipelines: preload done"
+  },
+  "prepareCommands": {
+    "essential": {
+      "since": "0.8.1",
+      "args": [
+        "precompile",
+        "--cache-dir",
+        "{cacheDir}",
+        "--title-dir",
+        "{gameDir}",
+        "--tier",
+        "essential"
+      ],
+      "doneLine": "precompile: compiled=",
+      "needs": "pipelines\\created-pipelines.bin",
+      "otherwise": "preload"
+    },
+    "full": {
+      "since": "0.8.1",
+      "args": [
+        "precompile",
+        "--cache-dir",
+        "{cacheDir}",
+        "--title-dir",
+        "{gameDir}",
+        "--tier",
+        "full"
+      ],
+      "doneLine": "precompile: compiled=",
+      "needs": "pipelines\\created-pipelines.bin",
+      "otherwise": "preload"
+    }
+  },
+  "prepare": {
+    "quick": [
+      "run:essential"
+    ],
+    "full": [
+      "run:full"
+    ],
+    "warnings": [
+      "^precompile: warning:"
+    ]
   },
   "preloadModes": [
     {
@@ -56,6 +138,22 @@
         "preload"
       ],
       "recommended": true
+    },
+    {
+      "id": "essential",
+      "label": "Build the main pipelines",
+      "about": "Without opening the game: the pipelines drawn before, and those for compute, culling and shadows. From v0.8.1 on; older ones use Preload.",
+      "steps": [
+        "run:essential"
+      ]
+    },
+    {
+      "id": "every",
+      "label": "Build every pipeline",
+      "about": "The same for every pipeline on the list. Longer.",
+      "steps": [
+        "run:full"
+      ]
     }
   ],
   "pipelineLibrary": true,

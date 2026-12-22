@@ -254,6 +254,7 @@ pub fn make(root: &Root, cfg: &Config, req: &Request, tick: &mut dyn FnMut(Progr
     }
     let rr = &root.root;
     jobs.push(Job { from: rr.join("chapters.json"), to: dest.join("chapters.json"), skip: vec![] });
+    jobs.push(Job { from: crate::typefiles::dir(root), to: crate::typefiles::dir_in(&dest), skip: vec![] });
     jobs.push(Job { from: rr.join("schemas"), to: dest.join("schemas"), skip: vec![] });
     if req.library {
         jobs.push(Job { from: crate::pipelines::library_dir(root), to: dest.join("pipeline-library"), skip: vec![] });

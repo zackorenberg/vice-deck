@@ -5,6 +5,7 @@
 mod i18n;
 mod chapters;
 mod caps;
+mod cmdvars;
 mod detect;
 mod discover;
 mod dlss5;
@@ -26,6 +27,7 @@ mod pipelines;
 mod presets;
 mod preview;
 mod procs;
+mod recognise;
 mod reshade;
 mod run;
 mod saves;
@@ -37,6 +39,7 @@ mod starts;
 mod store;
 mod sync;
 mod trash;
+mod typefiles;
 mod update;
 mod util;
 
@@ -526,6 +529,8 @@ struct AppView {
     kinds: Vec<String>,
     /// Each kind's launch options, preparation modes and mods support.
     kind_defs: BTreeMap<String, kinds::Kind>,
+    /// The files in layer-types\: what each adds or changes, and what is wrong with it.
+    type_files: Vec<typefiles::View>,
     running: Option<run::RunInfo>,
     job: Option<prepare::Job>,
     running_layers: Vec<String>,
@@ -644,6 +649,7 @@ fn get_state(st: S) -> R<AppView> {
         installs,
         kinds: kinds.kinds.keys().cloned().collect(),
         kind_defs: kinds.kinds.clone(),
+        type_files: typefiles::view(&st.root, &kinds),
         running: st.run.lock().unwrap().clone(),
         job: st.job.lock().unwrap().clone(),
         running_layers: procs::running_layers(&kinds.process_names()),
@@ -1072,6 +1078,7 @@ async fn find_installs(
             .iter()
             .map(|i| st.root.resolve(&i.exe).display().to_string().to_lowercase())
             .collect();
+        let kinds = st.kinds.lock().unwrap().clone();
         let dirs = match folder.filter(|f| !f.trim().is_empty()) {
             Some(f) => {
                 let f = PathBuf::from(f.trim());
@@ -1092,7 +1099,7 @@ async fn find_installs(
                     }
                     None => st.cfg.lock().unwrap().find_installs_wider,
                 };
-                detect::candidate_dirs(&st.root.exe_dir, wider)
+                detect::candidate_dirs(&kinds, &st.root.exe_dir, wider)
             }
         };
         let total = dirs.len();
@@ -1106,7 +1113,7 @@ async fn find_installs(
                     folder: d.display().to_string(),
                 },
             );
-            for mut found in detect::detect(d) {
+            for mut found in detect::detect(&kinds, d) {
                 let k = found.install.exe.to_lowercase();
                 if out.iter().any(|o| o.install.exe.to_lowercase() == k) {
                     continue;
@@ -2418,7 +2425,11 @@ async fn install_files(
                 install_name: inst.name.clone(),
                 files,
                 game: setup::check_game_files(&ctx.game_dir, &ctx.game_exe_name),
-                shaders: Some(setup::check_shader_replace(inst, ctx.root)),
+                shaders: Some(setup::check_shader_replace(
+                    inst,
+                    ctx.root,
+                    ctx.kind.is_some_and(|k| k.needs_shader_replace(true)),
+                )),
                 scripts_dir: scripts_dir(&st).display().to_string(),
                 dlss5_dir: dlss5::own_folder(&ctx.root.resolve(&inst.exe))
                     .map(|d| d.display().to_string()),
@@ -2852,7 +2863,7 @@ fn main() {
         );
         Config::default()
     });
-    let kinds = kinds::Kinds::built_in();
+    let kinds = typefiles::load(&root);
     let errs: errors::ErrorDb =
         serde_json::from_str(include_str!("../defaults/errors.json")).unwrap();
     log(
@@ -2904,6 +2915,8 @@ fn main() {
             remove_install,
             set_default_install,
             find_installs,
+            typefiles::reload_layer_types,
+            typefiles::seen_layer_types,
             create_player,
             update_player,
             select_player,

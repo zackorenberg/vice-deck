@@ -588,6 +588,11 @@ fn one(app: &tauri::AppHandle, st: &Arc<AppState>, s: &Subject, id: &str) -> Res
             Ok((StepState::Done, tr!("prepare.pipelines_added", n = n)))
         }
         tool => {
+            let cache = (!s.inst.cache_dir.trim().is_empty()).then(|| st.root.resolve(&s.inst.cache_dir));
+            let version = caps::version(&st.root, &s.inst, &s.kind);
+            let tool = s.kind.tool_for(tool, version, cache.as_deref());
+            let tool = tool.as_str();
+            let kind = s.kind.for_tool(tool);
             let takes_console = tool.starts_with("translate")
                 && s.kind.translate_capabilities.is_some()
                 && caps::probe(&st.root, &st.root.resolve(&s.inst.exe), &s.kind).console_flag;
@@ -599,7 +604,7 @@ fn one(app: &tauri::AppHandle, st: &Arc<AppState>, s: &Subject, id: &str) -> Res
                 Launch {
                     mode,
                     install: s.inst.clone(),
-                    kind: s.kind.clone(),
+                    kind: kind.clone(),
                     player: s.player.clone(),
                     args,
                     extra_env,
@@ -610,7 +615,7 @@ fn one(app: &tauri::AppHandle, st: &Arc<AppState>, s: &Subject, id: &str) -> Res
             let ended = rx.recv().context(tr!("prepare.lost_the_run"))?;
             let text = crate::util::read_text(Path::new(&ended.log)).unwrap_or_default();
             let has_list = crate::layerdata::reference_ini(&st.root, &s.inst).is_file();
-            Ok(judge(&s.kind, &ended, &text, has_list))
+            Ok(judge(&kind, &ended, &text, has_list))
         }
     }
 }
@@ -655,6 +660,27 @@ mod tests {
         assert_eq!(ids(&plan(v, "mode:full", false).unwrap()), ["check", "seed", "translate:full"]);
         assert!(plan(v, "fast", false).is_err());
         assert_eq!(ids(&plan(&kinds.kinds["darner"], "full", true).unwrap()), ["check", "preload:all"]);
+    }
+
+    #[test]
+    fn lmb_uses_its_own_command_when_it_can() {
+        let kinds = Kinds::built_in();
+        let k = &kinds.kinds["larp-more-better"];
+        let t = tempfile::tempdir().unwrap();
+        let new = Some((0, 8, 1));
+        // No list of pipelines yet, no cache folder, or too old: the start that preloads.
+        assert_eq!(k.tool_for("run:essential", new, Some(t.path())), "preload");
+        assert_eq!(k.tool_for("run:essential", new, None), "preload");
+        std::fs::create_dir_all(t.path().join("pipelines")).unwrap();
+        std::fs::write(t.path().join("pipelines").join("created-pipelines.bin"), "x").unwrap();
+        assert_eq!(k.tool_for("run:essential", Some((0, 6, 3)), Some(t.path())), "preload");
+        assert_eq!(k.tool_for("run:full", new, Some(t.path())), "run:full");
+        let c = k.for_tool("run:full");
+        let mut e = ended(Mode::Preload, 0);
+        assert_eq!(judge(&c, &e, "", true).0, StepState::Failed, "it never said it was finished");
+        e.finished = true;
+        assert_eq!(judge(&c, &e, "precompile: compiled=5 made=5", true).0, StepState::Done);
+        assert_eq!(judge(&c, &e, "precompile: warning: the workers compiled for two", true).0, StepState::Warned);
     }
 
     #[test]
