@@ -949,6 +949,19 @@ test.describe("Quality presets", () => {
     await button.click();
     p = await last();
     expect([p.overrides.draw_scale, p.options.dlss_preset]).toEqual(["50%", "J"]);
+    // A type without one of its own takes what the back end lends it, not another type's newest.
+    await button.click();
+    await as([{ ...old, settings: { frame_rate: "30" }, options: {} }]);
+    await page.evaluate(() => {
+      const d = (window as unknown as { __fake: { state: { kindDefs: Record<string, { consoleProfiles: unknown[] }> } } }).__fake.state.kindDefs;
+      d.other = { ...d.vodka };
+      d.vodka.consoleProfiles = [];
+    });
+    await nav(page, "Settings");
+    await nav(page, "Play");
+    await button.click();
+    p = await last();
+    expect([p.overrides.frame_rate, p.options.dlss_preset]).toEqual(["30", undefined]);
   });
 });
 

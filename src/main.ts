@@ -445,7 +445,7 @@ export function presetsFor(installId: string | undefined): QualityPreset[] {
   const ownBase = !!kind?.qualityPresets?.length, ownCp = !!kind?.consoleProfiles?.length;
   const base = ownBase ? kind!.qualityPresets! : kinds.find((k) => k.qualityPresets?.length)?.qualityPresets ?? [];
   const own = S.installs.find((v) => v.install.id === installId)?.consoleProfiles;
-  const cps = ownCp ? own ?? kind!.consoleProfiles! : kinds.find((k) => k.consoleProfiles?.length)?.consoleProfiles ?? [];
+  const cps = own ?? (ownCp ? kind!.consoleProfiles! : kinds.find((k) => k.consoleProfiles?.length)?.consoleProfiles ?? []);
   const fromConsole: QualityPreset[] = cps.map((cp) => ({ id: cp.id, label: lowVram(cp) ? tr("ui.console.low_vram_label", { label: cp.label }) : cp.label, about: cp.about, settings: cp.settings, settingsNvidia: cp.settingsNvidia, settingsOther: {}, ...(ownCp ? { options: cp.options ?? {} } : {}) }));
   // A layer's own presets are made for it; ones borrowed from another kind keep only its keys.
   void loadSchemaKeys(installId);

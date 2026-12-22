@@ -2463,6 +2463,24 @@ mod tests {
             assert_eq!(start(v, &pro((0, 8, 1)).options), start(v, &none));
         }
         assert_eq!(pro((0, 6, 3)).settings.len(), pro((0, 8, 1)).settings.len());
+
+        // The types that borrow it keep the one they had, whatever their own version number.
+        let mut borrow = vec![];
+        for (id, kind) in &kinds.kinds {
+            for v in [None, Some((0, 6, 3)), Some((9, 0, 0))] {
+                let offered = kinds.console_profiles_for(id, v);
+                if kind.console_profiles.is_empty() {
+                    assert_eq!((offered.len(), &offered[0].settings), (1, &pro((0, 6, 3)).settings), "{id}");
+                    assert!(offered[0].options.is_empty(), "{id}");
+                } else {
+                    assert_eq!(offered[0].settings, kinds.for_version(id, v).unwrap().console_profiles[0].settings, "{id}");
+                }
+            }
+            if kind.console_profiles.is_empty() {
+                borrow.push(id.as_str());
+            }
+        }
+        assert_eq!(borrow, ["darner", "larp", "mandy", "minixs", "victory", "victory-suspect"]);
     }
 
     /// Tequila is built on VODKA but numbers its versions on its own and lacks some of its options.
