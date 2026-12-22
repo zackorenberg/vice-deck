@@ -352,13 +352,16 @@ pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
             "{}-cache",
             repo.file_name().unwrap_or_default().to_string_lossy()
         ));
+        // One the script names is made by the layer: it is what the script would have used.
+        let named = env.get(&cache_var).map(PathBuf::from).filter(|p| p.is_absolute() && p.parent().is_some_and(Path::is_dir) && !refused(p));
         if sib.is_dir() {
             found.push(tr!("detect.cache_the_folder_named_install_cache").to_string());
         } else {
             check.push(tr!(
                 "detect.cache_none_found_is_suggested_the",
-                a0 = sib.display()
+                a0 = named.as_ref().unwrap_or(&sib).display()
             ));
+            return Some(norm(&named.unwrap_or(sib)));
         }
         Some(norm(&sib))
     });
@@ -394,6 +397,11 @@ pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
             .find_map(|p| u.strip_prefix(&format!("{}_", p.to_ascii_uppercase())).map(str::to_string));
         ours.is_some_and(|rest| !MANAGED.contains(&rest.as_str())) && !own_vars.iter().any(|o| o.eq_ignore_ascii_case(name))
     };
+    // A library's folder that isn't there: kept, the line would win over the shared library.
+    let library_vars: Vec<&String> = of_kind.libraries.values().flat_map(|l| l.env.iter().chain(&l.also_env)).collect();
+    let not_there = |name: &str, value: &str| {
+        library_vars.iter().any(|v| v.eq_ignore_ascii_case(name)) && Path::new(value).is_absolute() && !Path::new(value).exists()
+    };
     let (mut vars, mut unread) = (vec![], vec![]);
     let mut others = BTreeMap::new();
     let mut files: Vec<PathBuf> = script.iter().cloned().collect();
@@ -411,7 +419,7 @@ pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
         for (name, value) in read.vars {
             // A preload script's switch would make every start a preload.
             let preloads = || of_kind.preload.iter().flat_map(|p| p.env.keys()).any(|k| k.eq_ignore_ascii_case(&name));
-            if !on && preloads() {
+            if !on && preloads() || not_there(&name, &value) {
                 continue;
             }
             if is_option(&name) {
@@ -782,6 +790,28 @@ mod tests {
         let both = detect(&Kinds::built_in(), &top).remove(0);
         assert_eq!(said(&both), ["darner-env.cmd DARNER_RELAY=0 true", "darner-env.cmd DARNER_THIN=1 true", "Play-Darner.cmd DARNER_RELAY=2 false"]);
         assert_eq!(both.install.extra_env, ["DARNER_RELAY=0", "DARNER_THIN=1"]);
+    }
+
+    /// Suspect's own script before its first start: a cache still to be made, and no FSR yet.
+    #[test]
+    fn a_script_may_name_folders_that_arent_there_yet() {
+        let t = tempfile::tempdir().unwrap();
+        tree(t.path(), "suspect/victory-suspect.exe");
+        let script = |to: &str| fs::write(t.path().join("suspect/suspect-env.cmd"), format!(
+            "set \"SUSPECT_CACHE_DIR={to}\"\r\nset \"SUSPECT_FSR_PATH=%~dp0fsr\"\r\nset \"SUSPECT_RT=hardware\"\r\n"
+        )).unwrap();
+        let cache = t.path().join("shared-cache");
+        script(&cache.display().to_string());
+        let v = detect(&Kinds::built_in(), &t.path().join("suspect")).remove(0);
+        assert_eq!(v.install.extra_env, ["SUSPECT_RT=hardware"]);
+        assert_eq!(v.install.cache_dir, norm(&cache));
+        assert!(v.check.iter().any(|c| c.contains("shared-cache")));
+        // Nothing that could hold it: the usual folder.
+        script(&t.path().join("gone").join("cache").display().to_string());
+        fs::create_dir(t.path().join("suspect/fsr")).unwrap();
+        let v = detect(&Kinds::built_in(), &t.path().join("suspect")).remove(0);
+        assert!(v.install.cache_dir.ends_with("suspect-cache"));
+        assert_eq!(v.install.extra_env.len(), 2);
     }
 
     #[test]
