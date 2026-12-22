@@ -28,7 +28,7 @@ export type GlobalVar = { line: string; on: boolean };
 /** One step of a preparation, and the whole of it as the back end runs it. */
 export type PrepareStep = { id: string; state: "waiting" | "running" | "done" | "warned" | "nothing" | "failed" | "stopped"; note: string };
 export type PrepareJob = { playerId: string; installId: string; installName: string; choice: string; steps: PrepareStep[]; stopping: boolean; ok: boolean | null };
-export type PrepareStatus = { state: "none" | "ready" | "stale" | "partly"; choice: string; date: string; changed: string[]; two: boolean; noDrawn: boolean; notes: string[] };
+export type PrepareStatus = { state: "none" | "ready" | "stale" | "partly"; choice: string; date: string; changed: string[]; two: boolean; nothing?: boolean; noDrawn: boolean; notes: string[] };
 export type PreloadMode = { id: string; label: string; about: string; steps: string[]; recommended?: boolean };
 export type FoundVar = { name: string; values: string; default: string; about: string; source: "docs" | "exe" };
 export type FoundFlag = { flag: string; value: string; about: string; verb: string };
@@ -64,14 +64,16 @@ export type LaunchOption = {
   custom?: { kind: string; min: number | null; max: number | null; unit: string } | null; identity?: boolean; retranslates?: boolean; since?: string; group?: string;
 };
 export type ConsoleProfile = { id: string; label: string; since: string; console: string; settings: Record<string, string>; settingsNvidia: Record<string, string>; env: Record<string, string>; minVramGiB: number; about: string };
-export type QualityPreset = { id: string; label: string; about: string; settings: Record<string, string>; settingsNvidia: Record<string, string>; settingsOther: Record<string, string> };
+export type QualityPreset = { id: string; label: string; about: string; settings: Record<string, string>; settingsNvidia: Record<string, string>; settingsOther: Record<string, string>;
+  /** Launch options and the console it sets as well. */
+  options?: Record<string, string>; console?: string };
 export type Kind = {
   label: string; translate: string[] | null; prepareModes: Record<string, string[]>; launchOptions: LaunchOption[]; mods: { dirEnv: string | null; offEnv: string | null } | null;
   consoleProfiles?: ConsoleProfile[]; qualityPresets?: QualityPreset[];
   settingsList?: { how: string } | null; preloadModes?: PreloadMode[]; pipelineLibrary?: boolean; play?: string[];
 };
-/** version: the layer's version when it can be told; consoleFlag: its shader preparation takes --console (null = not checked yet). */
-export type LayerCaps = { version: string | null; consoleFlag: boolean | null };
+/** version: the layer's version when it can be told; preload false: this exe has no preparation of its own; consoleFlag: its shader preparation takes --console (null = not checked yet). */
+export type LayerCaps = { version: string | null; consoleFlag: boolean | null; preload?: boolean | null };
 export type GpuSummary = { name: string; vendor: string; vramGib: number };
 export type VramLastRun = { peakUsedMb: number; medianUsedMb: number; medianBudgetMb: number; pressure: boolean; gpu: string };
 export type Status = "ok" | "warn" | "bad" | "info";

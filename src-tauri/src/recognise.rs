@@ -203,11 +203,6 @@ mod tests {
     use super::*;
     use std::fs;
 
-    const SUSPECT: &str = r#"{ "format": 1, "id": "victory-suspect", "label": "Victory Suspect", "extends": "larp-family",
-        "detect": { "exeNames": ["victory-suspect.exe", "bogdy.exe"], "prefixInExe": "SUSPECT",
-                    "folderNames": ["victory-suspect"], "sourceCommit": "VIctory Suspect" },
-        "prefixes": ["SUSPECT", "VICTORY", "BOGDY"] }"#;
-
     /// A file the size of a layer that names `n` variables of each prefix.
     pub fn exe_with(names: &[(&str, usize)]) -> Vec<u8> {
         let mut b = vec![0u8; SMALLEST_LAYER as usize];
@@ -253,7 +248,7 @@ mod tests {
     #[test]
     fn an_exe_that_speaks_against_its_only_type_is_not_guessed() {
         let t = tempfile::tempdir().unwrap();
-        let k = crate::layertypes::build(&[("s.json".into(), SUSPECT.into())]);
+        let k = Kinds::built_in();
         let suspect = put(&t.path().join("x"), "bogdy.exe", &[("SUSPECT", 545), ("VICTORY", 10)]);
         assert_eq!(recognise(&k, &suspect, &[]).kind, "victory-suspect");
         // Another layer's exe of the same name.

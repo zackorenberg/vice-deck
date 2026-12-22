@@ -98,6 +98,8 @@ pub struct Status {
     pub changed: Vec<String>,
     /// Quick and Full differ for this layer.
     pub two: bool,
+    /// The layer has no preparation of its own: it makes everything while playing.
+    pub nothing: bool,
     /// No list of pipelines from an earlier game, which Quick goes by.
     pub no_drawn: bool,
     /// Steps that finished with something left out, or did not finish.
@@ -145,7 +147,8 @@ fn layer_steps(kind: &Kind, choice: &str) -> Result<Vec<String>> {
 /// All the steps, in order. `needs_list`: the layer has written no settings list yet.
 fn plan(kind: &Kind, choice: &str, needs_list: bool) -> Result<Vec<Step>> {
     let mut ids = vec!["check".to_string()];
-    if needs_list && kind.settings_list.as_ref().is_some_and(|s| s.how == "short-start") {
+    // `file` counts too: the file wasn't there, so the layer has to write the list itself.
+    if needs_list && kind.settings_list.as_ref().is_some_and(|s| matches!(s.how.as_str(), "short-start" | "file")) {
         ids.push("reference".into());
     }
     if kind.pipeline_library {
@@ -331,12 +334,27 @@ fn matters(kind: &Kind, info: &PrepareInfo, env: Vec<(String, String)>) -> Vec<(
             None => k == i,
         })
     };
-    env.into_iter()
+    // Of the rows of a start only the ones a preparation goes by count, as the settings they are.
+    let (rows, env): (Vec<_>, Vec<_>) = env
+        .into_iter()
+        .partition(|(k, _)| kind.start_rows.as_ref().is_some_and(|r| r.env.eq_ignore_ascii_case(k)));
+    let mut out: Vec<(String, String)> = vec![];
+    if let Some(r) = &kind.start_rows {
+        for row in rows.iter().flat_map(|(_, v)| v.split(r.join.as_str())) {
+            let row = row.trim();
+            let Some((key, value)) = row.strip_prefix(r.force.as_str()).unwrap_or(row).split_once('=') else { continue };
+            if info.settings.iter().any(|s| s == key) || kind.launch_options.iter().any(|o| o.key == key && o.reprepare) {
+                out.push((format!("setting:{key}"), value.to_string()));
+            }
+        }
+    }
+    let vars = env.into_iter()
         .map(|(k, v)| (k.to_ascii_uppercase(), v))
         .filter(|(k, _)| kind.prefixes.iter().any(|p| k.starts_with(&format!("{p}_"))))
         .filter(|(k, _)| !folders.contains(&k.as_str()) && !ignored(k))
-        .map(|(k, v)| (format!("env:{k}"), v))
-        .collect()
+        .map(|(k, v)| (format!("env:{k}"), v));
+    out.extend(vars);
+    out
 }
 
 /// What differs between two sets of facts, in words, each thing once.
@@ -376,6 +394,7 @@ fn compare(rec: Option<&Record>, now: &BTreeMap<String, String>, emptied: bool, 
         date: String::new(),
         changed: vec![],
         two,
+        nothing: false,
         no_drawn: false,
         notes: vec![],
     };
@@ -409,6 +428,7 @@ pub fn status(st: &AppState, s: &Subject) -> Status {
     // Nothing recorded: no need to read the exe or the card.
     let now = if rec.is_some() { facts(st, s) } else { BTreeMap::new() };
     let mut out = compare(rec.as_ref(), &now, cache_is_empty(&st.root, &s.inst), i.quick != i.full);
+    out.nothing = i.quick.is_empty();
     out.no_drawn = out.two && s.kind.pipeline_library && !crate::pipelines::drawn_known(&st.root, &s.inst);
     out
 }
@@ -471,6 +491,7 @@ fn run_steps(
 /// Starts the job. `choice`: `quick`, `full`, or `mode:` and a preload mode's id (which leaves no record).
 /// A mode's own id can be `full` too, so it never goes without the `mode:`.
 pub fn start(app: tauri::AppHandle, st: Arc<AppState>, s: Subject, choice: String) -> Result<Job> {
+    crate::layerdata::take_list(&st.root, &s.inst, &s.kind);
     let needs_list = !crate::layerdata::reference_ini(&st.root, &s.inst).is_file();
     let steps = plan(&s.kind, &choice, needs_list)?;
     let keeps = choice == "quick" || choice == "full";
@@ -681,6 +702,73 @@ mod tests {
         e.finished = true;
         assert_eq!(judge(&c, &e, "precompile: compiled=5 made=5", true).0, StepState::Done);
         assert_eq!(judge(&c, &e, "precompile: warning: the workers compiled for two", true).0, StepState::Warned);
+    }
+
+    /// The variables and arguments of one of a type's tools, with these options.
+    fn started(kinds: &Kinds, id: &str, tool: &str, options: &[(&str, &str)], root: &Root) -> (Vec<String>, BTreeMap<String, String>) {
+        let kind = &kinds.kinds[id];
+        let cfg = crate::store::Config { game_dir: "G:\\Game".into(), game_exe_name: "game.exe".into(), ..Default::default() };
+        let inst = Install { kind: id.into(), exe: "x\\x.exe".into(), cache_dir: "C:\\c".into(), ..Default::default() };
+        let player = Player { options: facts_of(options), ..Default::default() };
+        let (mode, args, extra) = tool_start(kind, &cfg, root, "series-x", tool, false).unwrap();
+        let (args, env) = assemble(
+            std::iter::empty(),
+            &Parts {
+                cfg: &cfg, root, kinds, inst: &inst, kind: &kind.for_tool(tool), player: &player, mode,
+                data_dir: Path::new("P:\\d"), player_mods: Path::new("P:\\m"), version: None,
+                dlss5_env: &[], args: &args, extra_env: &extra,
+            },
+        );
+        (args, env.into_iter().collect())
+    }
+
+    /// Suspect and Victory make everything again when a variable differs between preparing and
+    /// playing: whatever is chosen, both get the same ones.
+    #[test]
+    fn suspect_and_victory_are_prepared_with_what_they_are_played_with() {
+        let kinds = Kinds::built_in();
+        let t = tempfile::tempdir().unwrap();
+        let root = Root { exe_dir: t.path().into(), root: t.path().into(), portable: true };
+        for (id, tools) in [("victory-suspect", ["preload", "run:drawn"]), ("victory", ["preload", "preload"])] {
+            let every: Vec<(&str, &str)> = kinds.kinds[id]
+                .launch_options
+                .iter()
+                .map(|o| (o.key.as_str(), o.choices.first().map_or("5", |c| c.value.as_str())))
+                .collect();
+            for options in [&every[..], &[]] {
+                let (_, play) = started(&kinds, id, "play", options, &root);
+                for tool in tools {
+                    let (args, mut env) = started(&kinds, id, tool, options, &root);
+                    assert_eq!(args.len(), 1, "a command of its own, with nothing added: {args:?}");
+                    assert_eq!(env.remove("SUSPECT_PREPARE_DRAWN").is_some(), tool == "run:drawn");
+                    assert_eq!(env, play, "{id} {tool}");
+                }
+            }
+        }
+        let (args, env) = started(&kinds, "victory-suspect", "play", &[("resolution", "2560x1440"), ("skip_intro", "skip"), ("upscaler", "dlss"), ("vignette", "off"), ("stream_budget_mb", "6000")], &root);
+        assert_eq!(args[2..].join(" "), "--execute --console series-x --stream-budget 6000 -- -skipToIIS");
+        assert_eq!(env["VICTORY_F10_START"], "upscaler=dlss;vignette=off");
+        assert_eq!((env["SUSPECT_RESOLUTION"].as_str(), env["VICTORY_RESOLUTION_SOURCE"].as_str()), ("2560x1440", "picked"));
+        let old = kinds.for_version("victory-suspect", Some((1, 0, 4))).unwrap();
+        assert!(old.prepare_commands["drawn"].env.contains_key("BOGDY_PREPARE_DRAWN"));
+    }
+
+    #[test]
+    fn only_suspects_screen_effects_make_a_row_count() {
+        let kinds = Kinds::built_in();
+        let s = &kinds.kinds["victory-suspect"];
+        let of = |rows: &str| matters(s, &info(s), vec![("VICTORY_F10_START".into(), rows.into()), ("VICTORY_SKIP_INTRO".into(), "1".into())]);
+        assert_eq!(of("upscaler=dlss;vignette=off;gamma=11"), [("setting:vignette".to_string(), "off".to_string())]);
+        assert_eq!(of("upscaler=off"), []);
+        // Its preparation ends with this line; one that had nothing to make says so.
+        let mut e = ended(Mode::Preload, 0);
+        assert_eq!(judge(s, &e, "", true).0, StepState::Failed);
+        e.finished = true;
+        assert_eq!(judge(s, &e, "prepared     41000 listed, 40998 pipelines queued in 900.1 s: 0 failed", true).0, StepState::Done);
+        assert_eq!(judge(s, &e, "prepared     0 listed, 0 pipelines queued in 1.0 s", true).0, StepState::Warned);
+        assert!(s.preload.as_ref().unwrap().is_done("", &[]) || regex::Regex::new(&s.preload.as_ref().unwrap().done_regex[0]).unwrap().is_match("prepared     12 listed, 12 pipelines queued in 3 s"));
+        assert_eq!(ids(&plan(s, "quick", false).unwrap()), ["check", "seed", "run:drawn"]);
+        assert_eq!(ids(&plan(s, "full", true).unwrap()), ["check", "reference", "seed", "preload"]);
     }
 
     #[test]

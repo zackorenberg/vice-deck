@@ -1,0 +1,2624 @@
+{
+  "format": 1,
+  "id": "victory-suspect",
+  "label": "Victory Suspect",
+  "extends": "larp-family",
+  "detect": {
+    "exeNames": [
+      "victory-suspect.exe",
+      "bogdy.exe"
+    ],
+    "prefixInExe": "SUSPECT",
+    "folderNames": [
+      "victory-suspect",
+      "victorysuspect"
+    ],
+    "sourceCommit": "VIctory Suspect",
+    "exeFolders": [
+      "target/*",
+      "target/*/*",
+      "bin",
+      "dist",
+      "build/engine/*",
+      "engine/target/*",
+      "engine/target/*/*",
+      "dist/engine/*/package",
+      "versions/*"
+    ]
+  },
+  "processNames": [
+    "victory-suspect",
+    "bogdy"
+  ],
+  "prefixes": [
+    "SUSPECT",
+    "VICTORY",
+    "BOGDY"
+  ],
+  "versions": [
+    {
+      "before": "1.1.0",
+      "renamePrefix": {
+        "from": "SUSPECT",
+        "to": "BOGDY"
+      }
+    }
+  ],
+  "paths": {
+    "cache": {
+      "look": [
+        "{exeDir}/cache",
+        "{layerDir}/suspect-cache",
+        "{layerDir}/cache"
+      ]
+    },
+    "bindings": {
+      "env": "{prefix}_MNK_BINDINGS",
+      "file": "bindings.ini"
+    },
+    "mods": {
+      "env": "{prefix}_MODS_DIR",
+      "always": true
+    },
+    "shaderReplace": {
+      "look": [
+        "{exeDir}/shader-replace",
+        "{layerDir}/engine/target/shader-replace",
+        "{layerDir}/target/shader-replace"
+      ]
+    }
+  },
+  "libraries": {
+    "dlss": {
+      "look": [
+        "{exeDir}/dlss",
+        "{layerDir}/dlss"
+      ]
+    },
+    "streamline": {
+      "look": [
+        "{exeDir}/streamline",
+        "{layerDir}/streamline"
+      ]
+    },
+    "sdl3": {
+      "version": null
+    },
+    "framewarp": {
+      "version": "310.7"
+    },
+    "mfg": {
+      "version": "1.7.3",
+      "env": "{prefix}_MFG_UNLOCKER",
+      "value": "file",
+      "when": "mfg_unlocker=on"
+    },
+    "dlss-int8": {
+      "version": "0.4.3-bugfix2",
+      "env": "{prefix}_DLSS_INT8_DIR",
+      "perLayer": true
+    }
+  },
+  "fixed": {
+    "{prefix}_PRELOAD_THREADS": "max",
+    "{prefix}_NV_VRAM_GUARD": "auto"
+  },
+  "startRows": {
+    "env": "VICTORY_F10_START",
+    "join": ";"
+  },
+  "defaultData": "VIctorySuspect\\data",
+  "settingsList": {
+    "how": "file",
+    "path": "{exeDir}\\default-settings.ini"
+  },
+  "nvProfile": [
+    "nvprofile"
+  ],
+  "nvProfileCheck": {
+    "args": [
+      "nvprofile",
+      "--check"
+    ],
+    "notSet": 4
+  },
+  "pipelineLibrary": true,
+  "preload": {
+    "mode": "command",
+    "args": [
+      "prepare"
+    ],
+    "doneRegex": "prepared\\s+\\d+ listed"
+  },
+  "prepareCommands": {
+    "drawn": {
+      "args": [
+        "prepare"
+      ],
+      "env": {
+        "{prefix}_PREPARE_DRAWN": "1"
+      },
+      "doneRegex": "prepared\\s+\\d+ listed"
+    }
+  },
+  "preloadModes": [
+    {
+      "id": "drawn",
+      "label": "Pipelines earlier games drew",
+      "about": "Suspect's prepare: translates shaders, then makes the pipelines earlier games used. Ends by itself.",
+      "steps": [
+        "run:drawn"
+      ],
+      "recommended": true
+    },
+    {
+      "id": "all",
+      "label": "Every pipeline",
+      "about": "The same, for every pipeline Suspect knows. Longer.",
+      "steps": [
+        "preload"
+      ]
+    }
+  ],
+  "prepare": {
+    "quick": [
+      "run:drawn"
+    ],
+    "full": [
+      "preload"
+    ],
+    "settings": [
+      "depth_of_field",
+      "vignette",
+      "dark_edges",
+      "heat_haze"
+    ],
+    "warnings": [
+      "pipeline checks (failed|deferred|unsupported)",
+      "mesh pipeline checks unsupported",
+      "prepared\\s+0/0 shaders",
+      "prepared\\s+0 listed"
+    ],
+    "ignoreEnv": [
+      "{prefix}_ADAPTIVE_MIP_LIMITS",
+      "{prefix}_ALIAS_OWN",
+      "{prefix}_ALIAS_SHARE",
+      "{prefix}_ALIAS_SHARE_MIN",
+      "{prefix}_ALIAS_SHARE_OVER",
+      "{prefix}_ALIAS_SHARE_WINE",
+      "{prefix}_ALIAS_TILED",
+      "{prefix}_ALIAS_WHOLE",
+      "{prefix}_ALLOCATOR_PER_LIST",
+      "{prefix}_ALLOCATOR_RESETS",
+      "{prefix}_AMD_FAST_FP",
+      "{prefix}_ARENA_KEEP",
+      "{prefix}_ASYNC_CLOSE",
+      "{prefix}_ASYNC_COMPUTE",
+      "{prefix}_ASYNC_PRELUDE_SPLIT",
+      "{prefix}_ASYNC_RESIDENT",
+      "{prefix}_AUDIO_ASYNC",
+      "{prefix}_AUDIO_BUFFER_MS",
+      "{prefix}_AUDIO_LOGICAL_CAP",
+      "{prefix}_AUDIO_PRIORITY",
+      "{prefix}_AUDIO_TIMING",
+      "{prefix}_BARRIER_MERGE",
+      "{prefix}_BATCH_DETILE",
+      "{prefix}_BG_ECORES",
+      "{prefix}_BIND_SPARE_TRIM",
+      "{prefix}_BUFFER_SEQ_ISOLATE",
+      "{prefix}_BUNDLE_RECORD_CACHE",
+      "{prefix}_CAPTURE",
+      "{prefix}_CAPTURE_FRAMES",
+      "{prefix}_CAPTURE_FULLRES",
+      "{prefix}_CAPTURE_WORLD",
+      "{prefix}_CAPTURE_WORLD_EVERY",
+      "{prefix}_CARD_CLOCK",
+      "{prefix}_CARD_HEAP_MB",
+      "{prefix}_CARD_PRELUDE",
+      "{prefix}_CARD_TIMES",
+      "{prefix}_CARD_WAIT",
+      "{prefix}_CARD_WAIT_BOUND_S",
+      "{prefix}_CBV_SCRATCH_REUSE",
+      "{prefix}_COALESCE_LIST_BARRIERS",
+      "{prefix}_COALESCE_MIXED_BARRIERS",
+      "{prefix}_COLD_SKIP",
+      "{prefix}_COMPACT_TEXTURES",
+      "{prefix}_COMPACT_TIGHT",
+      "{prefix}_COMPACT_TIMING",
+      "{prefix}_COMPACT_TRANSIENT_CACHE",
+      "{prefix}_COMPILER_GUARD",
+      "{prefix}_CONTROLS",
+      "{prefix}_COPY_ADMIT_RESERVE_MB",
+      "{prefix}_COPY_ON_GRAPHICS",
+      "{prefix}_COPY_SIMPLE_FAST_WRITE",
+      "{prefix}_COPY_SLAB",
+      "{prefix}_COPY_SLAB_BINS",
+      "{prefix}_COPY_SLAB_BUDGET",
+      "{prefix}_COPY_SLAB_REUSE",
+      "{prefix}_CORES",
+      "{prefix}_CORE_THREADS",
+      "{prefix}_CRASH_MINIDUMP",
+      "{prefix}_CUT_INPUT_VIEWS",
+      "{prefix}_CUT_PSO_PRELOAD",
+      "{prefix}_D3D12_BACKGROUND",
+      "{prefix}_D3D12_BG_MODE",
+      "{prefix}_D3D12_DEBUG",
+      "{prefix}_D3D12_DRED",
+      "{prefix}_D3D12_GBV",
+      "{prefix}_DATA_DIR",
+      "{prefix}_DEFER_CLOSE",
+      "{prefix}_DEFER_LISTS",
+      "{prefix}_DETILE_POOL",
+      "{prefix}_DETILE_PREWARM",
+      "{prefix}_DISABLE_ECOQOS",
+      "{prefix}_DLSSG_RETRY_BACKOFF",
+      "{prefix}_DLSS_BIAS_MASK",
+      "{prefix}_DLSS_GAP_RESET",
+      "{prefix}_DLSS_KEEP_SR",
+      "{prefix}_DLSS_PATH",
+      "{prefix}_DLSS_PRESET",
+      "{prefix}_DRIVER_CACHE_TRIM",
+      "{prefix}_DRIVER_CACHE_WARM",
+      "{prefix}_DRIVER_TIMES",
+      "{prefix}_DSP_SIMD",
+      "{prefix}_DSTORAGE_ADAPTIVE",
+      "{prefix}_DSTORAGE_BURST",
+      "{prefix}_DSTORAGE_CACHE_CHECK",
+      "{prefix}_DSTORAGE_CACHE_GB",
+      "{prefix}_DSTORAGE_FEW_WORKERS",
+      "{prefix}_DSTORAGE_IO_HINT",
+      "{prefix}_DSTORAGE_JOIN_KB",
+      "{prefix}_DSTORAGE_KEEP_FREE_GB",
+      "{prefix}_DSTORAGE_ORDER",
+      "{prefix}_DSTORAGE_PREFETCH_MB",
+      "{prefix}_DSTORAGE_PREFETCH_MIN_FREE_MB",
+      "{prefix}_DSTORAGE_PREFETCH_RECORD",
+      "{prefix}_DSTORAGE_PRIORITY",
+      "{prefix}_DSTORAGE_RESOURCE_RETRY",
+      "{prefix}_DSTORAGE_STAGING_MB",
+      "{prefix}_DSTORAGE_STARVATION_GUARD",
+      "{prefix}_DSTORAGE_STORE_BATCH",
+      "{prefix}_DSTORAGE_STORE_ZLIB",
+      "{prefix}_DSTORAGE_WORKERS",
+      "{prefix}_DSTORAGE_YIELD_MS",
+      "{prefix}_DSTORAGE_ZLIB_CAP_MB",
+      "{prefix}_DS_HAPTICS",
+      "{prefix}_DS_LEFT_AIM",
+      "{prefix}_DS_LIGHTBAR",
+      "{prefix}_DS_SDL",
+      "{prefix}_DS_TOUCHPAD",
+      "{prefix}_DS_TRIGGERS",
+      "{prefix}_DS_TRIGGER_RUMBLE",
+      "{prefix}_DS_TRIGGER_STRENGTH",
+      "{prefix}_DS_TRIGGER_STRENGTH_L",
+      "{prefix}_DS_TRIGGER_STRENGTH_R",
+      "{prefix}_DUALSENSE",
+      "{prefix}_ENTRY_BUSY_DIRECT",
+      "{prefix}_EXPOSURE_WAIT",
+      "{prefix}_FED_DIRECT",
+      "{prefix}_FG_GAP_RESET_MS",
+      "{prefix}_FG_HANG_FALLBACK",
+      "{prefix}_FG_PACE_MADE",
+      "{prefix}_FG_SHOWN_METER",
+      "{prefix}_FG_SHOW_QUEUE",
+      "{prefix}_FLIP_REBASE",
+      "{prefix}_FRAME_CATCH_UP",
+      "{prefix}_FRAME_RATE",
+      "{prefix}_FRAME_TIMES",
+      "{prefix}_FSR_FG_PACING_TUNING",
+      "{prefix}_FSR_FG_PROXY",
+      "{prefix}_FSR_HUDLESS",
+      "{prefix}_FSR_PATH",
+      "{prefix}_GAME_LANGUAGE",
+      "{prefix}_GEOMETRY_CHUNK_MB",
+      "{prefix}_GEOMETRY_FULLEST_FIRST",
+      "{prefix}_GPU_DETILE",
+      "{prefix}_GPU_UPLOAD",
+      "{prefix}_HAPTICS_GAIN_DB",
+      "{prefix}_HAPTICS_LOG",
+      "{prefix}_HDR_MAX_NITS",
+      "{prefix}_HDR_PAPER_WHITE",
+      "{prefix}_HDR_REFRESH",
+      "{prefix}_HEAP_CHUNKS",
+      "{prefix}_HEAP_DIRECT",
+      "{prefix}_HEAP_GAP",
+      "{prefix}_HEAP_GROW_ONE",
+      "{prefix}_HEAP_KIND_LOCKS",
+      "{prefix}_HEAP_PASS_DEFER_WAIT",
+      "{prefix}_HEAP_RELEASE_THREAD",
+      "{prefix}_HEAP_SCATTER",
+      "{prefix}_HEAP_SPARE_SECS",
+      "{prefix}_HELD_DEDUP",
+      "{prefix}_HIDE_PAD_CURSOR",
+      "{prefix}_HIDE_PIPELINE_BANNER",
+      "{prefix}_HITCH_MS",
+      "{prefix}_HOST_RAM_FLOOR_MB",
+      "{prefix}_HOT_FLAGS_CACHE",
+      "{prefix}_IDLE_INDIRECT_CAP_MB",
+      "{prefix}_INDIRECT_ADAPTIVE_SPLIT",
+      "{prefix}_INFLATE",
+      "{prefix}_INFLATE_CACHE_MB",
+      "{prefix}_INFLATE_STATS",
+      "{prefix}_INPUT_SCRIPT",
+      "{prefix}_INSTANCE_LIST_GUARD",
+      "{prefix}_IN_WORLD_PIPELINE_WORKERS",
+      "{prefix}_JOB_FUTEX",
+      "{prefix}_JOIN_WAKE",
+      "{prefix}_JOIN_WAKE_DESC",
+      "{prefix}_JOIN_WAKE_LEAN",
+      "{prefix}_JOIN_WAKE_SPILL",
+      "{prefix}_KEEP_COMPUTE",
+      "{prefix}_KEEP_DRAWN_PIPELINES",
+      "{prefix}_KEEP_GRAPHICS_PIPELINES",
+      "{prefix}_KEEP_MIN_FREE_MB",
+      "{prefix}_KEEP_QUAD",
+      "{prefix}_KEEP_WORLD_LOAD",
+      "{prefix}_KEPT_MIPS_MB",
+      "{prefix}_KEPT_MIPS_SCALED",
+      "{prefix}_KEPT_MIPS_TIGHT",
+      "{prefix}_LATEWARP_PATH",
+      "{prefix}_LAZY_DRAWN_REPLAY",
+      "{prefix}_LAZY_PIPELINES",
+      "{prefix}_LIGHTING_3WAY_SYNC",
+      "{prefix}_LIGHTING_BOOST",
+      "{prefix}_LIGHTING_PROF",
+      "{prefix}_LIGHTING_SPLIT",
+      "{prefix}_LIGHTING_SPLIT_3WAY",
+      "{prefix}_LIGHTING_SPLIT_4WAY",
+      "{prefix}_LOADED_DETILE",
+      "{prefix}_LOCK_SHARD",
+      "{prefix}_LOG",
+      "{prefix}_LPT_DYNAMIC_POP",
+      "{prefix}_LPT_HOIST_DEP",
+      "{prefix}_MEM_LOG",
+      "{prefix}_MENU_EXPERT",
+      "{prefix}_MENU_KEY",
+      "{prefix}_MENU_SCALE",
+      "{prefix}_MFG_STREAMLINE_MOST",
+      "{prefix}_MFG_UNLOCKER",
+      "{prefix}_MIPS_READ_POOL",
+      "{prefix}_MIXER_CADENCE",
+      "{prefix}_MMCSS_RELAY",
+      "{prefix}_MNK",
+      "{prefix}_MNK_BINDINGS",
+      "{prefix}_MNK_RADIO_KEYS",
+      "{prefix}_MONITOR_CORNER",
+      "{prefix}_MONITOR_CPU",
+      "{prefix}_MONITOR_GPU",
+      "{prefix}_MONITOR_GRAPH",
+      "{prefix}_MONITOR_KEY",
+      "{prefix}_MONITOR_MEMORY",
+      "{prefix}_MONITOR_MODES",
+      "{prefix}_MONITOR_OPACITY",
+      "{prefix}_MONITOR_SENSORS",
+      "{prefix}_MOUSE_RAW_THREAD",
+      "{prefix}_NO_SPEED_DROP",
+      "{prefix}_NO_TEARING",
+      "{prefix}_NR_DIRECT_LEGACY",
+      "{prefix}_NV_ALIAS_SHARE_BY_NEED",
+      "{prefix}_NV_COMPILER_PRIO",
+      "{prefix}_NV_CORE_THREADS",
+      "{prefix}_NV_DLSSG_RELEASE_WHEN_OFF",
+      "{prefix}_NV_DSTORAGE_PRIORITY",
+      "{prefix}_NV_DSTORAGE_YIELD_MS",
+      "{prefix}_NV_FEED_QUEUES",
+      "{prefix}_NV_HOLD_FREED_VIEWS",
+      "{prefix}_NV_PRELOAD_L3",
+      "{prefix}_NV_RESIDENCY_PRIORITY",
+      "{prefix}_NV_SKIP_EMPTY_DRAWS",
+      "{prefix}_NV_VRAM_GUARD",
+      "{prefix}_NV_WINDOW_WAIT",
+      "{prefix}_OBJECT_DIRECT",
+      "{prefix}_OPUS_AVX2_SILK",
+      "{prefix}_OVERLAY_OPACITY",
+      "{prefix}_OVERLAY_THEME",
+      "{prefix}_OWNED",
+      "{prefix}_P11_SPLIT",
+      "{prefix}_PAD_EFFECTS_LOG",
+      "{prefix}_PAD_SECONDS",
+      "{prefix}_PANEL_POSITION",
+      "{prefix}_PANEL_SCALE",
+      "{prefix}_PERF_OVERLAY",
+      "{prefix}_PHASES_LONG_FIRST",
+      "{prefix}_PHASE_AWARE_SPIN",
+      "{prefix}_PIPELINE_BANNER",
+      "{prefix}_PIPELINE_BLOBS_MEMORY_MB",
+      "{prefix}_PIPELINE_FAMILY",
+      "{prefix}_PIPELINE_HOLD",
+      "{prefix}_PIPELINE_HOLD_PRIORITY",
+      "{prefix}_PIPELINE_RECOVERY",
+      "{prefix}_PIPELINE_STUCK_S",
+      "{prefix}_PIPELINE_WAIT_MS",
+      "{prefix}_PIPELINE_WORKERS",
+      "{prefix}_PLACED_UNMAP_EVICT",
+      "{prefix}_PLACE_MOVE",
+      "{prefix}_POOL_PACK",
+      "{prefix}_PRELOAD",
+      "{prefix}_PREPARE_DRAWN",
+      "{prefix}_PREPARE_FORCE_PIPELINES",
+      "{prefix}_PREPARE_TRUST",
+      "{prefix}_PREPARE_WARMUP",
+      "{prefix}_PRESENT_MAX_INFLIGHT",
+      "{prefix}_PRESSURE_AT_TARGET",
+      "{prefix}_PRESSURE_FULL_POOL_CALM",
+      "{prefix}_PRIORITY_BOOST",
+      "{prefix}_PROFILE",
+      "{prefix}_PROFILE_THREADS",
+      "{prefix}_PROFILE_US",
+      "{prefix}_PROMOTED_STAGE_CACHE",
+      "{prefix}_PROMPTS",
+      "{prefix}_PROMPTS_ENV_WINS",
+      "{prefix}_PSO_BIND_TRACE_US",
+      "{prefix}_PSO_PREBIND",
+      "{prefix}_QUAD_PREWARM",
+      "{prefix}_QUAD_VARIANT_WAIT",
+      "{prefix}_QUERY_CHUNK_POOL",
+      "{prefix}_RAIN_FIX",
+      "{prefix}_RECORD_POOL",
+      "{prefix}_RECORD_PRIORITY",
+      "{prefix}_REFLEX_CPU_SLEEP",
+      "{prefix}_REFLEX_WITH_XEFG",
+      "{prefix}_REFUSAL_PARK",
+      "{prefix}_RELAY_REMOVED_GUARD",
+      "{prefix}_REPLAY_AFTER",
+      "{prefix}_REPLAY_CAPTURE",
+      "{prefix}_REPLAY_LIVE",
+      "{prefix}_REPLAY_UNPACED",
+      "{prefix}_RESIDENCY_PRIORITY",
+      "{prefix}_ROOT_ORDER",
+      "{prefix}_RR_FRESH_FRAMES",
+      "{prefix}_RR_PREWARM_SR",
+      "{prefix}_RTAS_COPY_BARRIER",
+      "{prefix}_RT_COMPACT_MOST",
+      "{prefix}_RT_COMPACT_PREBUILT",
+      "{prefix}_RT_COMPACT_SEGREGATE",
+      "{prefix}_RT_PHASE_BOOST",
+      "{prefix}_RT_PREBUILD_MEMO",
+      "{prefix}_RT_SANITIZE",
+      "{prefix}_RT_SCOPED_BARRIERS",
+      "{prefix}_RT_SLAB_HEAPS",
+      "{prefix}_RT_TRANSIENT_POOL",
+      "{prefix}_SAFECOPY_BOUNDED",
+      "{prefix}_SAFECOPY_SSE2_CUTOFF",
+      "{prefix}_SDL",
+      "{prefix}_SECONDARY_MIP_BIAS",
+      "{prefix}_SENDPREP_LEAN",
+      "{prefix}_SEND_AS_PREPARED",
+      "{prefix}_SEND_AS_PREPARED_MAX_INFLIGHT",
+      "{prefix}_SEND_AS_PREPARED_MIN_WEIGHT",
+      "{prefix}_SEND_AS_PREPARED_PARTS",
+      "{prefix}_SEND_AS_PREPARED_THREADS",
+      "{prefix}_SETTINGS_FROM",
+      "{prefix}_SHADOW_SLABS",
+      "{prefix}_SHARPENER",
+      "{prefix}_SHARPENING",
+      "{prefix}_SHARPEN_RCAS_TILE",
+      "{prefix}_SHED_DXIL",
+      "{prefix}_SKIP_EMPTY_DRAWS",
+      "{prefix}_SL_LOG_ALL",
+      "{prefix}_SL_REFLEX_LIMIT",
+      "{prefix}_SL_REFLEX_MARKERS_OPT",
+      "{prefix}_SL_REFLEX_SLEEP",
+      "{prefix}_SMART_SPLIT",
+      "{prefix}_STACKS",
+      "{prefix}_STACKS_AT_KILL",
+      "{prefix}_STAGED_MEMO",
+      "{prefix}_STAGE_QUICK_META",
+      "{prefix}_STAGING_IDLE_MS",
+      "{prefix}_STALL_S",
+      "{prefix}_STREAMLINE_LAZY",
+      "{prefix}_STREAM_BUDGET_FIFTHS",
+      "{prefix}_STRIPED_SWEEP",
+      "{prefix}_SUBMIT_AHEAD",
+      "{prefix}_SUBRENDER_A2_FIRST",
+      "{prefix}_SUBRENDER_BOOST_PRIORITY",
+      "{prefix}_SUBRENDER_FAST_POP",
+      "{prefix}_SUBRENDER_LPT",
+      "{prefix}_SUBRENDER_WORKERS",
+      "{prefix}_SWAP_BUFFERS",
+      "{prefix}_SYNC_LOG",
+      "{prefix}_SYSDEP_EXACT_WAKE",
+      "{prefix}_SYSDEP_LINKED_RECHECK",
+      "{prefix}_SYSDEP_QUEUE_WAKE",
+      "{prefix}_SYSDEP_RENDER_PARK",
+      "{prefix}_SYSDEP_WAIT_MODE",
+      "{prefix}_TABLE_RAW_CACHE",
+      "{prefix}_TABLE_REPLAY_AFTER",
+      "{prefix}_TABLE_REPLAY_CAPTURE",
+      "{prefix}_TARGET_EPOCH_FILTER",
+      "{prefix}_TEXEVENT_THREADS",
+      "{prefix}_TEXHEAP_FAST_SEARCH",
+      "{prefix}_TEXTURE_ALLOC_INFO_CACHE",
+      "{prefix}_TEXTURE_ASYNC_UPLOAD",
+      "{prefix}_TEXTURE_AT_CACHE",
+      "{prefix}_TEXTURE_THINNING",
+      "{prefix}_TEX_BLOCK_MB",
+      "{prefix}_TEX_KEEP_FLOOR_MB",
+      "{prefix}_TEX_KEEP_RECENT",
+      "{prefix}_TEX_RETRY",
+      "{prefix}_THIN_BACKS",
+      "{prefix}_THIN_BOOST",
+      "{prefix}_THIN_BOOST_CAP_STREAMING",
+      "{prefix}_THIN_CORES",
+      "{prefix}_THIN_EARLY_PRIORITY",
+      "{prefix}_THIN_LARGEST_FIRST",
+      "{prefix}_THIN_PREFIX_FLUSH",
+      "{prefix}_THIN_PRIORITY",
+      "{prefix}_THIN_QUANTUM",
+      "{prefix}_THIN_RETAIN_ONCE",
+      "{prefix}_THIN_REWRITE_BOOST",
+      "{prefix}_THIN_SKIP_EMPTY",
+      "{prefix}_THIN_SLOW_MS",
+      "{prefix}_THIN_STEAL_SMALLEST",
+      "{prefix}_THIN_STREAM_YIELD",
+      "{prefix}_THIN_THREADS",
+      "{prefix}_THIN_TRACE_MS",
+      "{prefix}_THREAD_CAP",
+      "{prefix}_TILES_AFTER_COPIES",
+      "{prefix}_TITLE_PRIORITY_MAX",
+      "{prefix}_TITLE_WATCHDOG",
+      "{prefix}_TRACY_FINE",
+      "{prefix}_TRACY_WAIT",
+      "{prefix}_TRANSIENT_TABLE_CACHE",
+      "{prefix}_TRANSITION_RUNS",
+      "{prefix}_TTAS_SPINFIX",
+      "{prefix}_TTAS_SPIN_CAP",
+      "{prefix}_UHD_PACK",
+      "{prefix}_UI_SNAPSHOT_LANGUAGE",
+      "{prefix}_ULTRAWIDE",
+      "{prefix}_UPLOAD_ARENA_AHEAD",
+      "{prefix}_UPLOAD_ARENA_SHARED",
+      "{prefix}_UPLOAD_HEAP_RETAIN",
+      "{prefix}_UPLOAD_SPARES_TWO",
+      "{prefix}_UPLOAD_TAILS",
+      "{prefix}_VIEW_AGE",
+      "{prefix}_VIEW_STRIPES",
+      "{prefix}_VRAM_GUARD",
+      "{prefix}_VRAM_TARGET_PCT",
+      "{prefix}_VRAM_ZONES",
+      "{prefix}_VSYNC",
+      "{prefix}_VSYNC_HOLD",
+      "{prefix}_WAIT_SPIN_US",
+      "{prefix}_WARM_MANIFEST",
+      "{prefix}_WARM_SIBLINGS",
+      "{prefix}_WEATHER",
+      "{prefix}_WEATHER_FIX",
+      "{prefix}_WHOLE_GEOMETRY",
+      "{prefix}_WORKER_STACK_MB",
+      "{prefix}_WRITERS",
+      "{prefix}_XESS_FG",
+      "{prefix}_XESS_PATH",
+      "{prefix}_XESS_REACTIVE",
+      "{prefix}_XMA_SIMD",
+      "{prefix}_ZEROED_HEAPS",
+      "{prefix}_ZERO_RETRY",
+      "{prefix}_ZERO_UNSET_VIEWS",
+      "{prefix}_PRELOAD_*",
+      "{prefix}_LOG_*",
+      "{prefix}_FRAME_WARP*",
+      "VICTORY_*"
+    ]
+  },
+  "progress": [
+    {
+      "pattern": "PROGRESS (\\d+)/(\\d+)",
+      "fields": [
+        "done",
+        "total"
+      ]
+    },
+    {
+      "pattern": "prepare\\s+(\\d+) / (\\d+) made",
+      "fields": [
+        "done",
+        "total"
+      ]
+    },
+    {
+      "pattern": "\\((\\d+) being made\\)",
+      "fields": [
+        "left"
+      ]
+    },
+    {
+      "pattern": "queued listed=(\\d+) queued=(\\d+)",
+      "fields": [
+        "listed",
+        "queued"
+      ]
+    },
+    {
+      "pattern": "prepared\\s+\\d+ listed",
+      "fields": [
+        "complete"
+      ]
+    }
+  ],
+  "options": [
+    {
+      "use": "resolution",
+      "about": "Output size, set at start. Suspect calls this the picked size, so its menu can still change it.",
+      "choices": [
+        {
+          "value": "1680x1050",
+          "remove": true
+        },
+        {
+          "value": "1280x800",
+          "remove": true
+        },
+        {
+          "value": "3840x2400",
+          "label": "3840 × 2400",
+          "env": "3840x2400",
+          "envs": {
+            "VICTORY_RESOLUTION_SOURCE": "picked"
+          }
+        },
+        {
+          "value": "3840x2160",
+          "label": "3840 × 2160",
+          "env": "3840x2160",
+          "envs": {
+            "VICTORY_RESOLUTION_SOURCE": "picked"
+          }
+        },
+        {
+          "value": "3440x1440",
+          "label": "3440 × 1440",
+          "env": "3440x1440",
+          "envs": {
+            "VICTORY_RESOLUTION_SOURCE": "picked"
+          }
+        },
+        {
+          "value": "2560x1600",
+          "label": "2560 × 1600",
+          "env": "2560x1600",
+          "envs": {
+            "VICTORY_RESOLUTION_SOURCE": "picked"
+          }
+        },
+        {
+          "value": "2560x1440",
+          "label": "2560 × 1440",
+          "env": "2560x1440",
+          "envs": {
+            "VICTORY_RESOLUTION_SOURCE": "picked"
+          }
+        },
+        {
+          "value": "1920x1200",
+          "label": "1920 × 1200",
+          "env": "1920x1200",
+          "envs": {
+            "VICTORY_RESOLUTION_SOURCE": "picked"
+          }
+        },
+        {
+          "value": "1920x1080",
+          "label": "1920 × 1080",
+          "env": "1920x1080",
+          "envs": {
+            "VICTORY_RESOLUTION_SOURCE": "picked"
+          }
+        },
+        {
+          "value": "1280x720",
+          "label": "1280 × 720",
+          "env": "1280x720",
+          "envs": {
+            "VICTORY_RESOLUTION_SOURCE": "picked"
+          }
+        },
+        {
+          "value": "3840x1600",
+          "label": "3840 × 1600",
+          "env": "3840x1600",
+          "envs": {
+            "VICTORY_RESOLUTION_SOURCE": "picked"
+          }
+        },
+        {
+          "value": "2560x1080",
+          "label": "2560 × 1080",
+          "env": "2560x1080",
+          "envs": {
+            "VICTORY_RESOLUTION_SOURCE": "picked"
+          }
+        },
+        {
+          "value": "5120x1440",
+          "label": "5120 × 1440",
+          "env": "5120x1440",
+          "envs": {
+            "VICTORY_RESOLUTION_SOURCE": "picked"
+          }
+        }
+      ]
+    },
+    {
+      "key": "ultrawide",
+      "label": "Ultrawide",
+      "env": "VICTORY_ULTRAWIDE",
+      "about": "Plays at the monitor's own shape with the HUD laid out for it. Auto: on a monitor wider than 16:9.",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        },
+        {
+          "value": "auto",
+          "label": "Auto",
+          "env": "auto"
+        }
+      ]
+    },
+    {
+      "key": "upscaler",
+      "label": "Upscaler",
+      "about": "What makes the picture larger. DLSS needs an RTX card and the DLSS and Streamline files.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        },
+        {
+          "value": "dlss",
+          "label": "DLSS",
+          "env": "dlss"
+        },
+        {
+          "value": "fsr",
+          "label": "FSR",
+          "env": "fsr"
+        }
+      ]
+    },
+    {
+      "key": "upscaler_mode",
+      "label": "Upscaler quality",
+      "about": "How much smaller the game is drawn before it is upscaled.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "native",
+          "label": "Native",
+          "env": "native"
+        },
+        {
+          "value": "ultra quality",
+          "label": "Ultra quality",
+          "env": "ultra quality"
+        },
+        {
+          "value": "quality",
+          "label": "Quality",
+          "env": "quality"
+        },
+        {
+          "value": "balanced",
+          "label": "Balanced",
+          "env": "balanced"
+        },
+        {
+          "value": "performance",
+          "label": "Performance",
+          "env": "performance"
+        },
+        {
+          "value": "ultra performance",
+          "label": "Ultra performance",
+          "env": "ultra performance"
+        }
+      ]
+    },
+    {
+      "key": "frame_generation",
+      "label": "Frame generation",
+      "about": "Pictures made between the drawn ones. 3x and up needs an RTX 50, or the MFG-Unlocker. Needs an upscaler.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        },
+        {
+          "value": "2x",
+          "label": "2x",
+          "env": "2x"
+        },
+        {
+          "value": "3x",
+          "label": "3x",
+          "env": "3x"
+        },
+        {
+          "value": "4x",
+          "label": "4x",
+          "env": "4x"
+        },
+        {
+          "value": "6x",
+          "label": "6x",
+          "env": "6x"
+        }
+      ]
+    },
+    {
+      "key": "dlss_preset",
+      "label": "DLSS preset",
+      "about": "DLSS model preset.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "J",
+          "label": "J",
+          "env": "J"
+        },
+        {
+          "value": "K",
+          "label": "K",
+          "env": "K"
+        },
+        {
+          "value": "L",
+          "label": "L",
+          "env": "L"
+        },
+        {
+          "value": "M",
+          "label": "M",
+          "env": "M"
+        }
+      ]
+    },
+    {
+      "use": "mfg_unlocker",
+      "about": "DLSS Multi Frame Generation on RTX 20/30/40 cards: loads mfg\\MFGUnlocker.dll beside the layer.",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "{exeDir}\\mfg\\MFGUnlocker.dll"
+        }
+      ]
+    },
+    {
+      "key": "ray_tracing",
+      "label": "Ray tracing",
+      "about": "Off, the lighter set, or all of it.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        },
+        {
+          "value": "lite",
+          "label": "Lite",
+          "env": "lite"
+        },
+        {
+          "value": "full",
+          "label": "Full",
+          "env": "full"
+        }
+      ]
+    },
+    {
+      "key": "frame_rate",
+      "label": "Frame rate",
+      "about": "The most frames a second.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "20",
+          "label": "20",
+          "env": "20"
+        },
+        {
+          "value": "30",
+          "label": "30",
+          "env": "30"
+        },
+        {
+          "value": "40",
+          "label": "40",
+          "env": "40"
+        },
+        {
+          "value": "60",
+          "label": "60",
+          "env": "60"
+        },
+        {
+          "value": "120",
+          "label": "120",
+          "env": "120"
+        },
+        {
+          "value": "unlimited",
+          "label": "Unlimited",
+          "env": "unlimited"
+        }
+      ]
+    },
+    {
+      "key": "vsync",
+      "label": "V-sync",
+      "about": "Waits for the display's refresh.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ]
+    },
+    {
+      "key": "reflex",
+      "label": "Reflex",
+      "about": "Less delay between a key and the picture, on NVIDIA cards.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        },
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "boost",
+          "label": "Boost",
+          "env": "boost"
+        }
+      ]
+    },
+    {
+      "key": "skip_intro",
+      "label": "Intro movies",
+      "about": "Skip the opening videos.",
+      "choices": [
+        {
+          "value": "skip",
+          "label": "Skipped",
+          "envs": {
+            "VICTORY_SKIP_INTRO": "1"
+          },
+          "gameArgs": [
+            "-skipToIIS"
+          ]
+        },
+        {
+          "value": "play",
+          "label": "Played",
+          "envs": {
+            "VICTORY_SKIP_INTRO": "0"
+          }
+        }
+      ]
+    },
+    "perf_overlay",
+    "gpu_crash_diagnostics",
+    {
+      "key": "owned_addons",
+      "label": "Owned add-ons",
+      "env": "{prefix}_OWNED",
+      "about": "Store IDs of add-ons you own, separated by commas ({prefix}_OWNED).",
+      "choices": [],
+      "custom": {
+        "kind": "text"
+      }
+    },
+    {
+      "key": "gpu_adapter",
+      "label": "Graphics card",
+      "env": "{prefix}_ADAPTER",
+      "about": "Which card to use on a PC with more than one ({prefix}_ADAPTER).",
+      "choices": [],
+      "custom": {
+        "kind": "text"
+      },
+      "group": "advanced"
+    },
+    "tearing",
+    {
+      "key": "display_mode",
+      "label": "Window",
+      "about": "Borderless fills the screen.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "borderless",
+          "label": "Borderless",
+          "env": "borderless"
+        },
+        {
+          "value": "windowed",
+          "label": "Windowed",
+          "env": "windowed"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "hdr",
+      "label": "HDR",
+      "about": "Auto follows Windows.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Auto",
+          "env": "auto"
+        },
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "exposure",
+      "label": "Exposure",
+      "about": "Darker or brighter, in stops.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "-1.0",
+          "label": "-1.0",
+          "env": "-1.0"
+        },
+        {
+          "value": "-0.5",
+          "label": "-0.5",
+          "env": "-0.5"
+        },
+        {
+          "value": "-0.25",
+          "label": "-0.25",
+          "env": "-0.25"
+        },
+        {
+          "value": "0.0",
+          "label": "0.0",
+          "env": "0.0"
+        },
+        {
+          "value": "+0.25",
+          "label": "+0.25",
+          "env": "+0.25"
+        },
+        {
+          "value": "+0.5",
+          "label": "+0.5",
+          "env": "+0.5"
+        },
+        {
+          "value": "+1.0",
+          "label": "+1.0",
+          "env": "+1.0"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "gamma",
+      "label": "Gamma",
+      "about": "The game's own scale.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "9",
+          "label": "9",
+          "env": "9"
+        },
+        {
+          "value": "11",
+          "label": "11",
+          "env": "11"
+        },
+        {
+          "value": "13",
+          "label": "13",
+          "env": "13"
+        },
+        {
+          "value": "15",
+          "label": "15",
+          "env": "15"
+        },
+        {
+          "value": "17",
+          "label": "17",
+          "env": "17"
+        },
+        {
+          "value": "19",
+          "label": "19",
+          "env": "19"
+        },
+        {
+          "value": "21",
+          "label": "21",
+          "env": "21"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "texture_detail",
+      "label": "Texture detail",
+      "about": "Lower levels need less video memory.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "full",
+          "label": "Full",
+          "env": "full"
+        },
+        {
+          "value": "1 level down",
+          "label": "1 level down",
+          "env": "1 level down"
+        },
+        {
+          "value": "2 levels down",
+          "label": "2 levels down",
+          "env": "2 levels down"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "anisotropy",
+      "label": "Texture filtering",
+      "about": "Sharper ground at a distance.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "2x",
+          "label": "2x",
+          "env": "2x"
+        },
+        {
+          "value": "4x",
+          "label": "4x",
+          "env": "4x"
+        },
+        {
+          "value": "8x",
+          "label": "8x",
+          "env": "8x"
+        },
+        {
+          "value": "16x",
+          "label": "16x",
+          "env": "16x"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "lod_scale",
+      "label": "Level of detail",
+      "about": "How far away objects keep their detail.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "0.5",
+          "label": "0.5",
+          "env": "0.5"
+        },
+        {
+          "value": "0.75",
+          "label": "0.75",
+          "env": "0.75"
+        },
+        {
+          "value": "1",
+          "label": "1",
+          "env": "1"
+        },
+        {
+          "value": "1.5",
+          "label": "1.5",
+          "env": "1.5"
+        },
+        {
+          "value": "2",
+          "label": "2",
+          "env": "2"
+        },
+        {
+          "value": "4",
+          "label": "4",
+          "env": "4"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "draw_scale",
+      "label": "Draw distance",
+      "about": "How far objects are drawn.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "40%",
+          "label": "40%",
+          "env": "40%"
+        },
+        {
+          "value": "50%",
+          "label": "50%",
+          "env": "50%"
+        },
+        {
+          "value": "60%",
+          "label": "60%",
+          "env": "60%"
+        },
+        {
+          "value": "80%",
+          "label": "80%",
+          "env": "80%"
+        },
+        {
+          "value": "100%",
+          "label": "100%",
+          "env": "100%"
+        },
+        {
+          "value": "125%",
+          "label": "125%",
+          "env": "125%"
+        },
+        {
+          "value": "150%",
+          "label": "150%",
+          "env": "150%"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "crowd_density",
+      "label": "People",
+      "about": "How many people are about.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "25%",
+          "label": "25%",
+          "env": "25%"
+        },
+        {
+          "value": "50%",
+          "label": "50%",
+          "env": "50%"
+        },
+        {
+          "value": "75%",
+          "label": "75%",
+          "env": "75%"
+        },
+        {
+          "value": "100%",
+          "label": "100%",
+          "env": "100%"
+        },
+        {
+          "value": "125%",
+          "label": "125%",
+          "env": "125%"
+        },
+        {
+          "value": "150%",
+          "label": "150%",
+          "env": "150%"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "traffic_density",
+      "label": "Traffic",
+      "about": "How many cars are about.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "25%",
+          "label": "25%",
+          "env": "25%"
+        },
+        {
+          "value": "50%",
+          "label": "50%",
+          "env": "50%"
+        },
+        {
+          "value": "75%",
+          "label": "75%",
+          "env": "75%"
+        },
+        {
+          "value": "100%",
+          "label": "100%",
+          "env": "100%"
+        },
+        {
+          "value": "125%",
+          "label": "125%",
+          "env": "125%"
+        },
+        {
+          "value": "150%",
+          "label": "150%",
+          "env": "150%"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "rt_directional_shadows",
+      "label": "Ray traced sun shadows",
+      "about": "Their quality.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "low",
+          "label": "Low",
+          "env": "low"
+        },
+        {
+          "value": "medium",
+          "label": "Medium",
+          "env": "medium"
+        },
+        {
+          "value": "high",
+          "label": "High",
+          "env": "high"
+        },
+        {
+          "value": "ultra",
+          "label": "Ultra",
+          "env": "ultra"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "rt_local_shadows",
+      "label": "Ray traced lamp shadows",
+      "about": "Their quality.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "low",
+          "label": "Low",
+          "env": "low"
+        },
+        {
+          "value": "medium",
+          "label": "Medium",
+          "env": "medium"
+        },
+        {
+          "value": "high",
+          "label": "High",
+          "env": "high"
+        },
+        {
+          "value": "ultra",
+          "label": "Ultra",
+          "env": "ultra"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "ray_reconstruction",
+      "label": "Ray Reconstruction",
+      "about": "DLSS cleans up the ray traced light. Needs DLSS.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "neural_rendering",
+      "label": "Neural rendering",
+      "about": "DLSS 5 neural rendering. Needs its model files and a new driver.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "neural_rendering_scale",
+      "label": "Neural rendering size",
+      "about": "The size it works at.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "100%",
+          "label": "100%",
+          "env": "100%"
+        },
+        {
+          "value": "75%",
+          "label": "75%",
+          "env": "75%"
+        },
+        {
+          "value": "50%",
+          "label": "50%",
+          "env": "50%"
+        },
+        {
+          "value": "25%",
+          "label": "25%",
+          "env": "25%"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "upscaler_sharpening",
+      "label": "Upscaler sharpening",
+      "about": "How much the upscaled picture is sharpened.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        },
+        {
+          "value": "0.2",
+          "label": "0.2",
+          "env": "0.2"
+        },
+        {
+          "value": "0.4",
+          "label": "0.4",
+          "env": "0.4"
+        },
+        {
+          "value": "0.6",
+          "label": "0.6",
+          "env": "0.6"
+        },
+        {
+          "value": "0.8",
+          "label": "0.8",
+          "env": "0.8"
+        },
+        {
+          "value": "1",
+          "label": "1",
+          "env": "1"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "fps_mode",
+      "label": "FPS mode",
+      "about": "Suspect's own set of settings for more frames.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        },
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "max",
+          "label": "Max",
+          "env": "max"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "motion_blur",
+      "label": "Motion blur",
+      "about": "Blur on what moves.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "depth_of_field",
+      "label": "Depth of field",
+      "about": "Blur on what is out of focus.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced",
+      "reprepare": true
+    },
+    {
+      "key": "vignette",
+      "label": "Vignette",
+      "about": "Darker corners.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced",
+      "reprepare": true
+    },
+    {
+      "key": "aim_vignette",
+      "label": "Vignette while aiming",
+      "about": "Darker corners while you aim.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "dark_edges",
+      "label": "Dark edges",
+      "about": "Darkening at the edges of the picture.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced",
+      "reprepare": true
+    },
+    {
+      "key": "heat_haze",
+      "label": "Heat haze",
+      "about": "The shimmer over hot ground.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced",
+      "reprepare": true
+    },
+    {
+      "key": "weather_fix",
+      "label": "Weather fix",
+      "about": "Suspect's fix for the weather.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "rain_fix",
+      "label": "Rain fix",
+      "about": "Suspect's fix for the rain.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "first_person",
+      "label": "First person",
+      "about": "See the game through the character's eyes.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "first_person_fov",
+      "label": "First person field of view",
+      "about": "In degrees.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "80",
+          "label": "80",
+          "env": "80"
+        },
+        {
+          "value": "90",
+          "label": "90",
+          "env": "90"
+        },
+        {
+          "value": "100",
+          "label": "100",
+          "env": "100"
+        },
+        {
+          "value": "110",
+          "label": "110",
+          "env": "110"
+        },
+        {
+          "value": "120",
+          "label": "120",
+          "env": "120"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "language",
+      "label": "Menu language",
+      "about": "The language of Suspect's own menus.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "en",
+          "label": "English",
+          "env": "en"
+        },
+        {
+          "value": "es",
+          "label": "Español",
+          "env": "es"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "panel_scale",
+      "label": "Menu size",
+      "about": "The size of Suspect's own menus.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "75%",
+          "label": "75%",
+          "env": "75%"
+        },
+        {
+          "value": "100%",
+          "label": "100%",
+          "env": "100%"
+        },
+        {
+          "value": "125%",
+          "label": "125%",
+          "env": "125%"
+        },
+        {
+          "value": "150%",
+          "label": "150%",
+          "env": "150%"
+        },
+        {
+          "value": "200%",
+          "label": "200%",
+          "env": "200%"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "monitor_corner",
+      "label": "Monitor corner",
+      "about": "Where the performance monitor is.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "top left",
+          "label": "Top left",
+          "env": "top left"
+        },
+        {
+          "value": "top centre",
+          "label": "Top centre",
+          "env": "top centre"
+        },
+        {
+          "value": "top right",
+          "label": "Top right",
+          "env": "top right"
+        },
+        {
+          "value": "bottom left",
+          "label": "Bottom left",
+          "env": "bottom left"
+        },
+        {
+          "value": "bottom right",
+          "label": "Bottom right",
+          "env": "bottom right"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "discord_presence",
+      "label": "Discord status",
+      "about": "Show on Discord that you are playing.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "ds_triggers",
+      "label": "DualSense triggers",
+      "about": "Resistance in the triggers.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Auto",
+          "env": "auto"
+        },
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "ds_haptics",
+      "label": "DualSense haptics",
+      "about": "Vibration through the controller's speakers.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Auto",
+          "env": "auto"
+        },
+        {
+          "value": "on",
+          "label": "On",
+          "env": "on"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "ds_lightbar",
+      "label": "DualSense light",
+      "about": "The colour of the light bar.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "blue",
+          "label": "Blue",
+          "env": "blue"
+        },
+        {
+          "value": "red",
+          "label": "Red",
+          "env": "red"
+        },
+        {
+          "value": "amber",
+          "label": "Amber",
+          "env": "amber"
+        },
+        {
+          "value": "magenta",
+          "label": "Magenta",
+          "env": "magenta"
+        },
+        {
+          "value": "white",
+          "label": "White",
+          "env": "white"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "ds_strength_left",
+      "label": "Left trigger strength",
+      "about": "How hard it pushes back.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "strong",
+          "label": "Strong",
+          "env": "strong"
+        },
+        {
+          "value": "medium",
+          "label": "Medium",
+          "env": "medium"
+        },
+        {
+          "value": "weak",
+          "label": "Weak",
+          "env": "weak"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "ds_strength_right",
+      "label": "Right trigger strength",
+      "about": "How hard it pushes back.",
+      "to": "startRow",
+      "choices": [
+        {
+          "value": "strong",
+          "label": "Strong",
+          "env": "strong"
+        },
+        {
+          "value": "medium",
+          "label": "Medium",
+          "env": "medium"
+        },
+        {
+          "value": "weak",
+          "label": "Weak",
+          "env": "weak"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "vram_guard",
+      "label": "Video memory guard",
+      "env": "{prefix}_NV_VRAM_GUARD",
+      "about": "Keeps the game inside the video memory of an NVIDIA card. Suspect decides by itself when this isn't set.",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Auto",
+          "env": "auto"
+        },
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "vram_target_pct",
+      "label": "Video memory to use",
+      "about": "With the guard on: the share of the card's memory it stays under.",
+      "choices": [],
+      "custom": {
+        "kind": "int",
+        "min": 50,
+        "max": 95,
+        "unit": "%"
+      },
+      "group": "advanced",
+      "env": "{prefix}_VRAM_TARGET_PCT",
+      "needs": [
+        "vram_guard=on"
+      ]
+    },
+    {
+      "key": "kept_mips_mb",
+      "label": "Textures kept",
+      "about": "Memory for texture levels kept after use.",
+      "choices": [],
+      "custom": {
+        "kind": "int",
+        "min": 128,
+        "max": 4096,
+        "unit": "MB"
+      },
+      "group": "advanced",
+      "env": "{prefix}_KEPT_MIPS_MB"
+    },
+    {
+      "key": "inflate_cache_mb",
+      "label": "Unpacked data kept",
+      "about": "Memory for game data that is already unpacked.",
+      "choices": [],
+      "custom": {
+        "kind": "int",
+        "min": 128,
+        "max": 2048,
+        "unit": "MB"
+      },
+      "group": "advanced",
+      "env": "{prefix}_INFLATE_CACHE_MB"
+    },
+    {
+      "key": "stream_budget_mb",
+      "label": "Streaming memory",
+      "about": "What the game may fill with streamed data (--stream-budget).",
+      "choices": [],
+      "custom": {
+        "kind": "int",
+        "min": 1000,
+        "max": 16000,
+        "unit": "MB"
+      },
+      "group": "advanced",
+      "to": "arg",
+      "flag": "--stream-budget"
+    },
+    {
+      "key": "card_budget_mb",
+      "label": "Card memory",
+      "about": "How much video memory the game is told it has (--card-budget).",
+      "choices": [],
+      "custom": {
+        "kind": "int",
+        "min": 2048,
+        "max": 49152,
+        "unit": "MB"
+      },
+      "group": "advanced",
+      "to": "arg",
+      "flag": "--card-budget"
+    },
+    {
+      "key": "nv_skip_empty_draws",
+      "label": "Skip empty draws",
+      "about": "Leaves out draws with nothing in them. An experiment of Suspect's launcher.",
+      "env": "{prefix}_NV_SKIP_EMPTY_DRAWS",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "nv_feed_queues",
+      "label": "Feed the card's queues",
+      "about": "Sends work to the card sooner. An experiment of Suspect's launcher.",
+      "env": "{prefix}_NV_FEED_QUEUES",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "nv_core_threads",
+      "label": "Threads on fast cores",
+      "about": "Which threads are kept on the fast cores. An experiment of Suspect's launcher.",
+      "env": "{prefix}_NV_CORE_THREADS",
+      "choices": [
+        {
+          "value": "main",
+          "label": "Main thread",
+          "env": "main"
+        },
+        {
+          "value": "busiest",
+          "label": "Busiest threads",
+          "env": "busiest"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "thin_boost",
+      "label": "Thread boost",
+      "about": "Raises the priority of short work. An experiment of Suspect's launcher.",
+      "env": "{prefix}_THIN_BOOST",
+      "choices": [
+        {
+          "value": "highest",
+          "label": "Highest",
+          "env": "highest"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "thin_rewrite_boost",
+      "label": "Rewrite thread boost",
+      "about": "Raises the priority of rewriting work. An experiment of Suspect's launcher.",
+      "env": "{prefix}_THIN_REWRITE_BOOST",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "dstorage_workers",
+      "label": "Loading threads",
+      "about": "How many threads load game data. An experiment of Suspect's launcher.",
+      "env": "{prefix}_DSTORAGE_WORKERS",
+      "choices": [
+        {
+          "value": "4",
+          "label": "4",
+          "env": "4"
+        },
+        {
+          "value": "6",
+          "label": "6",
+          "env": "6"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "nv_dstorage_priority",
+      "label": "Loading priority",
+      "about": "The priority of the loading threads. An experiment of Suspect's launcher.",
+      "env": "{prefix}_NV_DSTORAGE_PRIORITY",
+      "choices": [
+        {
+          "value": "above",
+          "label": "Above normal",
+          "env": "above"
+        },
+        {
+          "value": "normal",
+          "label": "Normal",
+          "env": "normal"
+        },
+        {
+          "value": "below",
+          "label": "Below normal",
+          "env": "below"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "nv_dstorage_yield_ms",
+      "label": "Loading pauses",
+      "about": "How long loading waits for the game, in milliseconds. An experiment of Suspect's launcher.",
+      "env": "{prefix}_NV_DSTORAGE_YIELD_MS",
+      "choices": [
+        {
+          "value": "1",
+          "label": "1",
+          "env": "1"
+        },
+        {
+          "value": "2",
+          "label": "2",
+          "env": "2"
+        },
+        {
+          "value": "4",
+          "label": "4",
+          "env": "4"
+        },
+        {
+          "value": "8",
+          "label": "8",
+          "env": "8"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "nv_preload_l3",
+      "label": "Preload by L3 cache",
+      "about": "Shares pipeline work out by the processor's L3 caches. An experiment of Suspect's launcher.",
+      "env": "{prefix}_NV_PRELOAD_L3",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "heap_kind_locks",
+      "label": "Locks by heap kind",
+      "about": "One lock for each kind of memory heap. An experiment of Suspect's launcher.",
+      "env": "{prefix}_HEAP_KIND_LOCKS",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "vsync_hold",
+      "label": "V-sync hold",
+      "about": "Holds a picture for the display. An experiment of Suspect's launcher.",
+      "env": "{prefix}_VSYNC_HOLD",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "nv_alias_share_by_need",
+      "label": "Share memory by need",
+      "about": "Shares video memory only where it is needed. An experiment of Suspect's launcher.",
+      "env": "{prefix}_NV_ALIAS_SHARE_BY_NEED",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "nv_dlssg_release_when_off",
+      "label": "Free frame generation",
+      "about": "Frees its memory while it is off. An experiment of Suspect's launcher.",
+      "env": "{prefix}_NV_DLSSG_RELEASE_WHEN_OFF",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "nv_residency_priority",
+      "label": "Memory priority",
+      "about": "Tells the driver what should stay in video memory. An experiment of Suspect's launcher.",
+      "env": "{prefix}_NV_RESIDENCY_PRIORITY",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "dlss_keep_sr",
+      "label": "Keep DLSS loaded",
+      "about": "Keeps DLSS ready when it is not in use. An experiment of Suspect's launcher.",
+      "env": "{prefix}_DLSS_KEEP_SR",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Auto",
+          "env": "auto"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "nv_hold_freed_views",
+      "label": "Hold freed views",
+      "about": "Keeps freed views a little longer. An experiment of Suspect's launcher.",
+      "env": "{prefix}_NV_HOLD_FREED_VIEWS",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "nv_window_wait",
+      "label": "Wait for the window",
+      "about": "Waits for the window before a new picture. An experiment of Suspect's launcher.",
+      "env": "{prefix}_NV_WINDOW_WAIT",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "async_compute",
+      "label": "Async compute",
+      "about": "Compute work beside the drawing. An experiment of Suspect's launcher.",
+      "env": "{prefix}_ASYNC_COMPUTE",
+      "choices": [
+        {
+          "value": "0",
+          "label": "Off",
+          "env": "0"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "shader_pack_101",
+      "label": "Shader pack 1.0.1",
+      "about": "Another set of replacement shaders. Prepare again after a change. An experiment of Suspect's launcher.",
+      "env": "{prefix}_SHADER_PACK_101",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced",
+      "since": "1.0.1",
+      "retranslates": true
+    },
+    {
+      "key": "stream_budget_fifths",
+      "label": "Streaming in fifths",
+      "about": "Another way to share out streaming memory. An experiment of Suspect's launcher.",
+      "env": "{prefix}_STREAM_BUDGET_FIFTHS",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced",
+      "since": "1.0.1"
+    },
+    {
+      "key": "compact_tight",
+      "label": "Tighter packing",
+      "about": "Packs video memory more closely. An experiment of Suspect's launcher.",
+      "env": "{prefix}_COMPACT_TIGHT",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced",
+      "since": "1.0.1"
+    },
+    {
+      "key": "kept_mips_tight",
+      "label": "Fewer kept textures",
+      "about": "Keeps fewer texture levels. An experiment of Suspect's launcher.",
+      "env": "{prefix}_KEPT_MIPS_TIGHT",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced",
+      "since": "1.0.1"
+    },
+    {
+      "key": "upload_spares_two",
+      "label": "Two spare uploads",
+      "about": "Keeps two spare upload buffers. An experiment of Suspect's launcher.",
+      "env": "{prefix}_UPLOAD_SPARES_TWO",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced",
+      "since": "1.0.1"
+    },
+    {
+      "key": "dstorage_few_workers",
+      "label": "Fewer loading threads",
+      "about": "Loads game data with fewer threads. An experiment of Suspect's launcher.",
+      "env": "{prefix}_DSTORAGE_FEW_WORKERS",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced",
+      "since": "1.0.1"
+    },
+    {
+      "key": "dstorage_io_hint",
+      "label": "Loading hint",
+      "about": "Tells Windows how urgent loading is. An experiment of Suspect's launcher.",
+      "env": "{prefix}_DSTORAGE_IO_HINT",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced",
+      "since": "1.0.1"
+    }
+  ],
+  "qualityPresets": [
+    {
+      "id": "picture-series-s",
+      "label": "Series S",
+      "about": "The Series S picture, at its own size.",
+      "console": "series-s",
+      "options": {
+        "resolution": "default"
+      },
+      "settings": {
+        "picture_mode": "series-s",
+        "scaling_mode": "default",
+        "upscaler": "off",
+        "frame_generation": "off"
+      }
+    },
+    {
+      "id": "picture-series-s-upscaled",
+      "label": "Series S, upscaled",
+      "about": "The Series S picture, made larger by your card (DLSS, else FSR).",
+      "console": "series-s",
+      "options": {
+        "resolution": "default"
+      },
+      "settings": {
+        "picture_mode": "series-s-upscaled",
+        "upscaler": "default",
+        "upscaler_mode": "quality",
+        "scaling_mode": "default"
+      }
+    },
+    {
+      "id": "picture-1080p-to-1440p",
+      "label": "1080p to 1440p",
+      "about": "Series X, drawn at 1080p and made 1440p by the game's own upscaler.",
+      "console": "series-x",
+      "options": {
+        "resolution": "2560x1440"
+      },
+      "settings": {
+        "picture_mode": "1080p-to-1440p",
+        "scaling_mode": "3/4",
+        "upscaler": "off",
+        "frame_generation": "off"
+      }
+    },
+    {
+      "id": "picture-1080p-upscaled",
+      "label": "1440p, upscaled",
+      "about": "Series X, drawn a little above 1080p and made 1440p by your card (DLSS, else FSR).",
+      "console": "series-x",
+      "options": {
+        "resolution": "2560x1440"
+      },
+      "settings": {
+        "picture_mode": "1080p-upscaled",
+        "upscaler": "default",
+        "upscaler_mode": "ultra quality",
+        "scaling_mode": "default"
+      }
+    },
+    {
+      "id": "picture-native-1440p",
+      "label": "1440p",
+      "about": "Series X, drawn at 1440p. The heaviest at this size.",
+      "console": "series-x",
+      "options": {
+        "resolution": "2560x1440"
+      },
+      "settings": {
+        "picture_mode": "native-1440p",
+        "scaling_mode": "1/1",
+        "upscaler": "off",
+        "frame_generation": "off"
+      }
+    },
+    {
+      "id": "picture-series-x",
+      "label": "Series X",
+      "about": "The Series X picture, at its own size.",
+      "console": "series-x",
+      "options": {
+        "resolution": "default"
+      },
+      "settings": {
+        "picture_mode": "series-x",
+        "scaling_mode": "default",
+        "upscaler": "off",
+        "frame_generation": "off"
+      }
+    }
+  ]
+}

@@ -29,6 +29,9 @@ pub struct Preload {
     pub needs: String,
     /// The tool to use instead when the file or the version isn't there (`preload`).
     pub otherwise: String,
+    /// Only for a layer whose `--help` lists this command: some builds of a type have no
+    /// preparation of their own.
+    pub needs_command: String,
 }
 
 /// One choice of the Preload button: steps run one after the other (`translate:balanced`,
@@ -181,6 +184,19 @@ pub struct QualityPreset {
     pub settings: BTreeMap<String, String>,
     pub settings_nvidia: BTreeMap<String, String>,
     pub settings_other: BTreeMap<String, String>,
+    /// Launch options it sets as well, and the console: a picture the layer's own launcher makes
+    /// from a console, an output size and settings together.
+    pub options: BTreeMap<String, String>,
+    pub console: String,
+}
+
+/// How to ask a layer whether NVIDIA's profile is set, without setting it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NvProfileCheck {
+    pub args: Vec<String>,
+    /// The exit code that means it isn't set yet (0: it is).
+    pub not_set: i32,
 }
 
 /// How a kind's native mods are switched: a folder variable and an "off" variable.
@@ -327,6 +343,7 @@ pub struct Kind {
     pub preload: Option<Preload>,
     pub translate: Option<Vec<String>>,
     pub nv_profile: Option<Vec<String>>,
+    pub nv_profile_check: Option<NvProfileCheck>,
     pub progress: Vec<ProgressRule>,
     /// Arguments for `{prepareArgs}` in `translate`, by mode (full, balanced, fast).
     pub prepare_modes: BTreeMap<String, Vec<String>>,
@@ -445,6 +462,7 @@ impl Kind {
         let mut v: Vec<&String> = self.play.iter().collect();
         v.extend(self.translate.iter().flatten());
         v.extend(self.nv_profile.iter().flatten());
+        v.extend(self.nv_profile_check.iter().flat_map(|c| &c.args));
         v.extend(self.prepare_modes.values().flatten());
         v.extend(self.preload.iter().chain(self.prepare_commands.values()).flat_map(|p| p.args.iter().chain(p.variants.values().flatten())));
         v.extend(self.fixed.values());

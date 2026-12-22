@@ -12,7 +12,7 @@ new Vice Deck.
 3. The page lists the file as new, with every command it can start. Read those, then press **OK, I've seen these**.
 
 - A new `id` adds a type. The `id` of a built-in type (`darner`, `larp`, `larp-more-better`,
-  `mandy`, `minixs`, `vodka`) changes only what the file lists.
+  `mandy`, `minixs`, `victory`, `victory-suspect`, `vodka`) changes only what the file lists.
 - A file with a mistake is left out, and the page says what is wrong. A field nothing reads (a
   misspelled one) is a warning; the rest of the file is used.
 - To undo a file, move it out of the folder and press Reload.
@@ -123,8 +123,9 @@ have it.
 | `mods` | `dirEnv`: the mods folder's variable; `always`: send it even when a player has no folder; `offEnv`: the variable that turns mods off. |
 | `startRows` | Several values in one variable: `env`, `join` (what goes between them) and `force` (put before one to hold it for the whole run). |
 | `defaultData` | Where it keeps its data when started on its own, under `%LOCALAPPDATA%`. |
-| `settingsList` | How Vice Deck gets the list of settings. `how`: `short-start` (the layer writes its `settings.ini` on a first start). `path` and `args` are for other ways, which nothing uses yet. |
+| `settingsList` | How Vice Deck gets the list of settings. `how`: `short-start` (the layer writes its `settings.ini` on a first start). `file` (it comes with the layer, at `path`: `{exeDir}\default-settings.ini`; when that isn't there, as `short-start`). `args` is for another way, which nothing uses yet. |
 | `nvProfile` | Arguments of the command that sets up NVIDIA's profile. It runs as administrator. |
+| `nvProfileCheck` | `args` that only ask whether that profile is set, and `notSet`: the exit code that says it isn't. Left out: the command above is run without administrator rights to find out. |
 | `shaderReplace` | `source-build`: a build from source has to be told where its replacement shaders are. |
 | `pipelineLibrary` | `true`: its cache keeps pipeline lists that can be shared. |
 
@@ -148,18 +149,18 @@ a whole one:
 | `needs`, `conflicts` | Other options, as `key` or `key=value`. Only a warning. |
 | `identity` | Changing it makes the next start check every pipeline again. |
 | `retranslates` | Changing it translates shaders again. |
-| `reprepare` | Changing it makes a finished preparation out of date. |
+| `reprepare` | Changing it makes a finished preparation out of date. A variable always does, unless `prepare.ignoreEnv` lists it; a `startRow` only with this. |
 
 ### Preparing
 
 | Field | What it is |
 | --- | --- |
-| `preload` | `mode`: `env-exit` (set `env`; it exits by itself), `watch-log` (start normally and stop after the last line) or `command` (run `args`). `doneLine` or `doneRegex`: the log line that ends it; `settleSeconds`: how long to wait after it; `variants`: more arguments by name. |
+| `preload` | `mode`: `env-exit` (set `env`; it exits by itself), `watch-log` (start normally and stop after the last line) or `command` (run `args`). `doneLine` or `doneRegex`: the log line that ends it; `settleSeconds`: how long to wait after it; `variants`: more arguments by name; `needsCommand`: only for a layer whose `--help` lists this command (some builds of a type have no preparation). |
 | `translate` | Arguments of the command that translates shaders. |
 | `translateCapabilities` | `consoleFlag` and `consoleFlagSince`: the flag that names the console, and the version that brought it. |
 | `prepareModes` | What `{prepareArgs}` becomes, by mode: `full`, `balanced`, `fast`. |
 | `preloadModes` | The choices shown: `id`, `label`, `about`, `steps` (`preload`, `preload:<variant>`, `translate:<mode>`), `recommended`. |
-| `prepareCommands` | More commands of the layer's own that prepare something, by name; a step uses one as `run:<name>`. Fields as in `preload` (`args`, `doneLine`...), and `since` (the first version that has it), `needs` (a file in the cache folder it can't do without) and `otherwise` (the step used when either is missing). `{cacheDir}` and `{gameDir}` can stand in `args`. |
+| `prepareCommands` | More commands of the layer's own that prepare something, by name; a step uses one as `run:<name>`. Fields as in `preload` (`args`, `doneLine`...), `env` (variables only this command gets), and `since` (the first version that has it), `needs` (a file in the cache folder it can't do without) and `otherwise` (the step used when either is missing). `{cacheDir}` and `{gameDir}` can stand in `args`. |
 | `prepare` | What the **Prepare** button does. `quick` and `full`: steps, as in `preloadModes`. `settings`: settings the shaders are made for, so changing one means preparing again. `ignoreEnv`: variables that change nothing in what is prepared (`NAME`, or `NAME*` for a start). `warnings`: log lines (regular expressions) that mean something was left out. Without it, both choices do the recommended `preloadModes` entry. |
 | `progress` | How to read progress from the log: `pattern` (a regular expression) and `fields`, one for each group: `done`, `total`, `left`, `listed`, `queued`, `complete`. |
 
@@ -168,7 +169,7 @@ a whole one:
 | Field | What it is |
 | --- | --- |
 | `consoleProfiles` | Choices beside Series S and X: `id`, `label`, `about`, `since`, `console` (`series-x`), `settings`, `settingsNvidia`, `env`, `minVramGiB`, `settingsFile` (a file of the layer's that replaces `settings`). |
-| `qualityPresets` | Settings written together: `id`, `label`, `about`, `settings`, `settingsNvidia`, `settingsOther`. |
+| `qualityPresets` | Settings written together: `id`, `label`, `about`, `settings`, `settingsNvidia`, `settingsOther`; also `options` (launch options, by `key`) and `console`. |
 
 ### `versions`: what differs by version
 

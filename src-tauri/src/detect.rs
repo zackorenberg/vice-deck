@@ -63,7 +63,19 @@ const SKIP: [&str; 16] = [
     "src",
 ];
 
-fn find_exes(dir: &Path, depth: usize, names: &BTreeSet<String>, out: &mut Vec<PathBuf>) {
+/// The skipped names some type keeps its exe under (`build/engine/*`).
+fn needed_folders(kinds: &Kinds) -> BTreeSet<String> {
+    kinds
+        .kinds
+        .values()
+        .flat_map(|k| &k.detect.exe_folders)
+        .filter_map(|p| p.split(['/', '\\']).next())
+        .map(str::to_lowercase)
+        .filter(|n| SKIP.contains(&n.as_str()))
+        .collect()
+}
+
+fn find_exes(dir: &Path, depth: usize, names: &BTreeSet<String>, needed: &BTreeSet<String>, out: &mut Vec<PathBuf>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     let mut subdirs = vec![];
     for e in rd.flatten() {
@@ -72,7 +84,10 @@ fn find_exes(dir: &Path, depth: usize, names: &BTreeSet<String>, out: &mut Vec<P
         if p.is_dir() {
             // `d3d12\` is the Agility SDK's folder beside an exe, except in a mandy checkout,
             // where it is the runtime's own source tree (`d3d12\Cargo.toml`).
+            // A name in cargo's own output (`target\release\build`) is still only that.
+            let in_target = || dir.components().any(|c| c.as_os_str().eq_ignore_ascii_case("target"));
             let walk = !SKIP.contains(&name.as_str())
+                || (needed.contains(&name) && !in_target())
                 || (name == "d3d12" && p.join("Cargo.toml").is_file());
             if depth > 0 && walk && !name.ends_with("-cache") {
                 subdirs.push(p);
@@ -83,7 +98,7 @@ fn find_exes(dir: &Path, depth: usize, names: &BTreeSet<String>, out: &mut Vec<P
     }
     subdirs.sort();
     for d in subdirs {
-        find_exes(&d, depth - 1, names, out);
+        find_exes(&d, depth - 1, names, needed, out);
     }
 }
 
@@ -178,10 +193,11 @@ pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
             script_names.push(n);
         }
     }
+    let of_its_own = script_names.clone();
     script_names.extend(of_kind.detect.settings_scripts.iter().cloned());
     let layout = if in_target {
         "build"
-    } else if script_names.iter().any(|n| has(&exe_dir, n)) || exe_dir.join("cache").is_dir() {
+    } else if of_its_own.iter().any(|n| has(&exe_dir, n)) || exe_dir.join("cache").is_dir() {
         "portable"
     } else {
         "release"
@@ -428,7 +444,7 @@ pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
     let game_dir = env
         .get(&game_var)
         .filter(|g| Path::new(g).join("game_scarlett_master.exe").is_file())
-        .cloned()
+        .map(|g| norm(Path::new(g)))
         .or_else(|| {
             // A layer's own launcher and portable exports remember it in a file.
             role("game").into_iter().find_map(|p| {
@@ -516,7 +532,7 @@ fn without_copies(kinds: &Kinds, found: Vec<Detected>) -> Vec<Detected> {
 pub fn detect(kinds: &Kinds, folder: &Path) -> Vec<Detected> {
     let mut exes = vec![];
     // The folder itself may be target\release or the exe's folder.
-    find_exes(folder, 4, &exe_names(kinds), &mut exes);
+    find_exes(folder, 4, &exe_names(kinds), &needed_folders(kinds), &mut exes);
     without_copies(kinds, exes.iter().map(|exe| detect_exe(kinds, exe)).collect())
 }
 
@@ -689,6 +705,22 @@ mod tests {
                 "darner", "build", "Darner-src", "", ""),
             ("mandy-main", "d3d12/Cargo.toml d3d12/target/diag/leonida.exe",
                 "mandy", "build", "mandy-main", "", ""),
+            ("Suspect-1.2.0", "victory-suspect.exe build-info.json SOURCE.txt default-settings.ini SDL3.dll D3D12/D3D12Core.dll fsr/a.dll shader-replace/a.bin mods/BogdyMenu.zip",
+                "victory-suspect", "release", "Suspect-1.2.0", "shader-replace", ""),
+            // Where its own launcher unpacks a release.
+            ("VIctorySuspect", "suspect-cache/ versions/v1.2.0/victory-suspect.exe versions/v1.2.0/streamline/sl.interposer.dll versions/v1.2.0/shader-replace/a.bin",
+                "victory-suspect", "release", "VIctorySuspect", "versions\\v1.2.0\\shader-replace", "versions\\v1.2.0\\streamline"),
+            // Its build script's output; cargo's copy of the same exe isn't a second layer.
+            ("Suspect-src", "engine/Cargo.toml build/engine/1.2.0-87c2568b-20261220-101500/victory-suspect.exe build/engine/1.2.0-87c2568b-20261220-101500/shader-replace/a.bin target/engine-release/suspect/bogdy.exe",
+                "victory-suspect", "release", "Suspect-src", "build\\engine\\1.2.0-87c2568b-20261220-101500\\shader-replace", ""),
+            ("Suspect-cargo", "engine/Cargo.toml engine/target/suspect/bogdy.exe engine/target/shader-replace/a.bin engine/target/suspect/build/x/bogdy.exe",
+                "victory-suspect", "build", "Suspect-cargo", "engine\\target\\shader-replace", ""),
+            ("victory-win", "Play-VIctory.cmd victory-3d-rtx-pareto-residency.exe",
+                "victory", "release", "Victory-win", "", ""),
+            ("Vice-Tay", "Cargo.toml .victory-root target/diag/victory.exe target/diag/D3D12/D3D12Core.dll",
+                "victory", "build", "Vice-Tay", "", ""),
+            ("VIctory-Neo", "Cargo.toml target/release/victory.exe target/release/build/x/victory.exe nvidia-sdk/Streamline/bin/x64/sl.interposer.dll",
+                "victory", "build", "VIctory-Neo", "", "nvidia-sdk\\Streamline\\bin\\x64"),
         ];
         let game = t.path().join("game");
         tree(&game, "game_scarlett_master.exe");
@@ -707,6 +739,26 @@ mod tests {
         }
         let lmb = &detect(&Kinds::built_in(), &t.path().join("LarpMoreBetter-0.8.1"))[0].install;
         assert!(lmb.cache_dir.ends_with("cache-v06") && lmb.sdl_path.ends_with("bin"), "{lmb:?}");
+        let suspect = &detect(&Kinds::built_in(), &t.path().join("VIctorySuspect"))[0].install;
+        assert!(suspect.cache_dir.ends_with("suspect-cache"), "{suspect:?}");
+    }
+
+    /// The values a Victory build comes with are used, as a line of the layer's own that wins over
+    /// the type's; one exe put in the game's folder finds the game.
+    #[test]
+    fn victorys_own_script_and_its_exe_in_the_game_folder() {
+        let t = tempfile::tempdir().unwrap();
+        tree(t.path(), "v/victory-3d-rtx-pareto-residency.exe dump/victory.exe dump/game_scarlett_master.exe");
+        fs::write(t.path().join("v/Play-VIctory.cmd"), concat!(
+            "if not defined VICTORY_GAME_DIR set \"VICTORY_GAME_DIR=%~dp0..\\dump\"\r\n",
+            "if not defined VICTORY_AMBIENT_AIR set \"VICTORY_AMBIENT_AIR=1.5\"\r\n",
+        )).unwrap();
+        let game = norm(&t.path().join("dump"));
+        let v = detect(&Kinds::built_in(), &t.path().join("v")).remove(0);
+        assert_eq!(v.install.extra_env, ["VICTORY_AMBIENT_AIR=1.5"]);
+        assert_eq!(v.game_dir.as_deref(), Some(game.as_str()));
+        let one = detect(&Kinds::built_in(), &t.path().join("dump")).remove(0);
+        assert_eq!((one.install.kind.as_str(), one.game_dir.as_deref()), ("victory", Some(game.as_str())));
     }
 
     #[test]

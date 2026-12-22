@@ -648,6 +648,7 @@ pub fn assemble(
     let cache = p.root.resolve(&p.inst.cache_dir).display().to_string();
     let mut args: Vec<String> = p.args.iter().map(|a| a.replace("{cacheDir}", &cache)).collect();
     let mut layer_args = vec![];
+    let own_command = p.kind.preload.as_ref().is_some_and(|x| x.mode == "command");
     // Preparing shaders gets the same options as playing: some change the shaders.
     if matches!(p.mode, Mode::Play | Mode::Preload | Mode::Translate) {
         let options = option_env(p.kind, p.inst, p.player, p.player_mods, p.version);
@@ -688,13 +689,16 @@ pub fn assemble(
             for (k, v) in p.dlss5_env {
                 put(&mut env, k.clone(), Some(v.clone()));
             }
-            args = with_game_args(args, &options.game_args);
+            // So is a preload that is a command.
+            if p.mode != Mode::Preload || !own_command {
+                args = with_game_args(args, &options.game_args);
+            }
         }
         layer_args = options.args;
     }
     // The layer's own extra arguments, for the runs that start the game.
     let starts_game = matches!(p.mode, Mode::Play | Mode::Reference)
-        || (p.mode == Mode::Preload && p.kind.preload.as_ref().is_none_or(|x| x.mode != "command"));
+        || (p.mode == Mode::Preload && !own_command);
     if starts_game {
         layer_args.extend(p.inst.args.iter().cloned());
         args = with_layer_args(args, &layer_args, &p.inst.game_args);
@@ -734,7 +738,7 @@ pub fn tool_start(
             let Some(pre) = kind.for_tool(t).preload else {
                 bail!(tr!("main.this_kind_has_no_preload"));
             };
-            let env = if pre.mode == "env-exit" {
+            let env = if pre.mode == "env-exit" || t.starts_with("run:") {
                 pre.env.into_iter().collect()
             } else {
                 vec![]

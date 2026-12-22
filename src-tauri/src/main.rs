@@ -741,6 +741,9 @@ fn layer_page(st: S, install_id: String) -> R<LayerPage> {
         .kinds
         .get(&inst.kind)
         .is_some_and(|k| k.pipeline_library);
+    if let Some(k) = st.kinds.lock().unwrap().kinds.get(&inst.kind) {
+        layerdata::take_list(&st.root, &inst, k);
+    }
     let reference = layerdata::reference_ini(&st.root, &inst);
     let env_ini = layerdata::env_ini(&st.root, &inst);
     Ok(LayerPage {
@@ -1779,7 +1782,8 @@ fn tool(
 
 /// The layer, player and console a preparation is for.
 fn prepare_subject(st: &AppState, player_id: String, install_id: String) -> Result<prepare::Subject> {
-    let (player, inst, kind) = launch_parts(st, Some(player_id), Some(install_id))?;
+    let (player, inst, mut kind) = launch_parts(st, Some(player_id), Some(install_id))?;
+    caps::without_missing(&st.root, &st.root.resolve(&inst.exe), &mut kind);
     let console = console_value(&player, &inst);
     Ok(prepare::Subject { inst, kind, player, console })
 }
@@ -2329,7 +2333,9 @@ mod default_data_tests {
         assert!(own_default_data(&k, "vodka").is_empty());
         assert_eq!(own_default_data(&k, "larp"), larp);
         assert_eq!(own_default_data(&k, "darner"), ["darner", "data"]);
-        assert_eq!(own_default_data(&k, "minixs"), ["victory", "data"]);
+        // MiniXS and Victory, too.
+        assert_eq!(own_default_data(&k, "victory"), ["victory", "data"]);
+        assert!(own_default_data(&k, "minixs").is_empty());
         let other = t.path().join("v2").join("vodka.exe");
         assert_eq!(layer_default_data(&other, lad.clone(), &[]), None);
     }
@@ -2731,10 +2737,8 @@ fn probe_layers(app: tauri::AppHandle, st: Arc<AppState>) {
                 continue;
             };
             let exe = st.root.resolve(&i.exe);
-            if k.translate_capabilities.is_some()
-                && exe.is_file()
-                && caps::caps(&st.root, &i, Some(k)).console_flag.is_none()
-            {
+            let now = caps::caps(&st.root, &i, Some(k));
+            if caps::asks(k) && exe.is_file() && now.console_flag.is_none() && now.preload.is_none() {
                 caps::probe(&st.root, &exe, k);
                 any = true;
             }

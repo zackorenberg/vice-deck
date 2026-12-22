@@ -1,0 +1,539 @@
+{
+  "format": 1,
+  "id": "victory",
+  "label": "Victory",
+  "extends": "larp-family",
+  "detect": {
+    "exeNames": [
+      "victory.exe",
+      "victory-3d-rtx-pareto-residency.exe"
+    ],
+    "prefixInExe": "VICTORY",
+    "folderNames": [
+      "victory",
+      "vice-tay"
+    ],
+    "markers": [
+      ".victory-root"
+    ],
+    "settingsScripts": [
+      "Play-VIctory.cmd"
+    ]
+  },
+  "processNames": [
+    "victory",
+    "victory-3d-rtx-pareto-residency"
+  ],
+  "prefixes": [
+    "VICTORY"
+  ],
+  "mods": null,
+  "nvProfile": null,
+  "paths": {
+    "game": {
+      "look": [
+        "{exeDir}/game-dir.txt",
+        "{layerDir}/game-dir.txt",
+        "{exeDir}"
+      ]
+    },
+    "cache": {
+      "look": [
+        "{exeDir}/cache",
+        "{layerDir}/cache"
+      ]
+    },
+    "shaderReplace": null,
+    "bindings": {
+      "env": "{prefix}_MNK_BINDINGS",
+      "file": "bindings.ini"
+    }
+  },
+  "libraries": {
+    "dlss": {
+      "env": null,
+      "look": null,
+      "lookFor": null
+    },
+    "sdl3": null,
+    "xess": null,
+    "framewarp": null,
+    "streamline": {
+      "with": [
+        "dlss"
+      ],
+      "look": [
+        "{exeDir}/streamline",
+        "{layerDir}/nvidia-sdk/Streamline/bin/x64"
+      ]
+    },
+    "fsr": {
+      "alsoEnv": [
+        "{prefix}_FIDELITYFX_DIR"
+      ]
+    },
+    "mfg": {
+      "version": "1.7.3",
+      "env": "{prefix}_MFG_UNLOCKER_DLL",
+      "value": "file",
+      "when": "mfg_unlocker=on"
+    },
+    "d3d12": {
+      "required": false
+    }
+  },
+  "fixed": {
+    "{prefix}_THIN": "1",
+    "{prefix}_JOIN_PARTS": "8",
+    "{prefix}_RELAY": "2",
+    "{prefix}_RELAY_COPY": "1",
+    "{prefix}_WIDE_BACK": "1",
+    "{prefix}_CARD_REHASH_RUNS": "1",
+    "{prefix}_JOIN_COPIES": "1",
+    "{prefix}_CARD_STEPS": "2",
+    "{prefix}_CARD_BUFFERS_MIN_KB": "64",
+    "{prefix}_INDIRECT_WINDOW": "1",
+    "{prefix}_INDIRECT_BATCH": "2",
+    "{prefix}_UPLOAD_AHEAD": "1",
+    "{prefix}_SHOW_AFTER": "1",
+    "{prefix}_MAP_THREADS": "1",
+    "{prefix}_TEXSPK_PASS_MS": "8",
+    "{prefix}_PASSES_HOT": "1",
+    "{prefix}_HELPER_PRIORITY": "1",
+    "{prefix}_WC_NO_BACK": "1",
+    "{prefix}_WC_NO_BACK_MIN_KB": "1024",
+    "{prefix}_SOFT_VIEWS": "copies",
+    "{prefix}_TEXTURE_POOL": "1",
+    "{prefix}_RIPE_BLOCKS": "0",
+    "{prefix}_TEXTURE_NO_WAIT": "1",
+    "{prefix}_TEXTURE_CATCHUP": "1",
+    "{prefix}_TEXTURE_STAGE_MS": "24",
+    "{prefix}_LEVELS_ON_DEMAND": "0",
+    "{prefix}_PRELUDE_UPLOADS": "1",
+    "{prefix}_SHOW_NEW_LATER": "1",
+    "{prefix}_POOL_SMALL": "0",
+    "{prefix}_TABLED_REREAD": "1",
+    "{prefix}_QUEUE_HOST_TEXTURES": "0",
+    "{prefix}_HEAP_SYNC_FIRST": "1",
+    "{prefix}_SYNC_IN_PLACE": "1",
+    "{prefix}_SPANS_QUICK": "1",
+    "{prefix}_SYNC_FINE": "1",
+    "{prefix}_HEAP_SYNC_AT_SUBMIT": "1",
+    "{prefix}_AMBIENT": "0.8",
+    "{prefix}_AMBIENT_AIR": "1",
+    "{prefix}_BVH_MISS": "1",
+    "{prefix}_NAN_SCRUB": "1",
+    "{prefix}_EARLY_DEPTH": "1",
+    "{prefix}_LEAVE_OUT": "02384a60fda6f2d0,731a39171b568298",
+    "{prefix}_PIPELINE_BOOK": "1",
+    "{prefix}_SLOT_EVICT": "1",
+    "{prefix}_SAMPLED_MARKS": "1",
+    "{prefix}_SAMPLED_EVICT": "0",
+    "{prefix}_ALLOCATOR_TRIM": "1",
+    "{prefix}_BUDGET_PACK": "1",
+    "{prefix}_CARD_ALL": "1",
+    "{prefix}_UAV_FOLD": "1",
+    "{prefix}_WAIT_SHARE": "1",
+    "{prefix}_QUIET_WAITS": "1",
+    "{prefix}_TEXTURE_SOFT_MB": "3000",
+    "{prefix}_LAZY_COMPARE_MB": "64",
+    "{prefix}_LAZY_NARROW": "1",
+    "{prefix}_TABLE_SAME": "1",
+    "{prefix}_CARD_CPU_FILE": "1",
+    "{prefix}_AMBIENT_ALPHA": "4",
+    "{prefix}_AMBIENT_REFLECT": "1",
+    "{prefix}_AMBIENT_REFLECT_IN": "CS_TemporalResolve2_Opaque,CS_TemporalResolve1_Alpha",
+    "{prefix}_AMBIENT_SPECULAR": "0",
+    "{prefix}_HOME": "{dataDir}\\victory-home",
+    "{prefix}_MENU_FILE": "{dataDir}\\victory-settings.txt"
+  },
+  "defaultData": "victory\\data",
+  "preload": {
+    "mode": "command",
+    "args": [
+      "preload"
+    ],
+    "needsCommand": "preload",
+    "doneRegex": "\\d+ of \\d+ in the pipeline library in "
+  },
+  "preloadModes": [
+    {
+      "id": "preload",
+      "label": "Preload",
+      "about": "Victory's preload: translates shaders, then makes the pipelines runs used (every known one before the first run). Ends by itself.",
+      "steps": [
+        "preload"
+      ],
+      "recommended": true
+    }
+  ],
+  "prepare": {
+    "quick": [
+      "preload"
+    ],
+    "full": [
+      "preload"
+    ],
+    "warnings": [
+      "pipelines were not made"
+    ],
+    "ignoreEnv": [
+      "{prefix}_HOME",
+      "{prefix}_MENU_FILE",
+      "{prefix}_LOG",
+      "{prefix}_FULLSCREEN",
+      "{prefix}_PANEL",
+      "{prefix}_ADAPTER",
+      "{prefix}_FRAMEGEN*",
+      "{prefix}_FSR_FRAMEGEN",
+      "{prefix}_DLSS*",
+      "{prefix}_STREAMLINE*",
+      "{prefix}_FSR_PATH",
+      "{prefix}_FIDELITYFX_DIR",
+      "{prefix}_MFG_UNLOCKER*",
+      "{prefix}_TEXTURE_ROOM_PERCENT",
+      "{prefix}_FRAME_INTERVAL_*",
+      "{prefix}_TITLE_FPS",
+      "{prefix}_MNK*",
+      "{prefix}_PROMPTS",
+      "{prefix}_SKIP_*",
+      "{prefix}_D3D12_DRED"
+    ]
+  },
+  "progress": [
+    {
+      "pattern": "file (\\d+) of (\\d+)",
+      "fields": [
+        "done",
+        "total"
+      ]
+    },
+    {
+      "pattern": "(\\d+) of (\\d+), [\\d.]+ s",
+      "fields": [
+        "done",
+        "total"
+      ]
+    },
+    {
+      "pattern": "\\d+ of \\d+ in the pipeline library in ",
+      "fields": [
+        "complete"
+      ]
+    }
+  ],
+  "options": [
+    {
+      "key": "victory_picture",
+      "label": "Picture size",
+      "about": "What Series X draws and shows: 4K is what the console does. Series S keeps its own size. Vice-Tay doesn't have this.",
+      "choices": [
+        {
+          "value": "1440p",
+          "label": "1440p",
+          "envs": {
+            "{prefix}_NATIVE_1440P": "1"
+          }
+        },
+        {
+          "value": "1080p-1440p",
+          "label": "1080p, shown at 1440p",
+          "envs": {
+            "{prefix}_RENDER_1080P": "1"
+          }
+        },
+        {
+          "value": "4k",
+          "label": "4K"
+        }
+      ]
+    },
+    {
+      "key": "victory_dlss",
+      "label": "DLSS",
+      "env": "{prefix}_DLSS_MODE",
+      "about": "DLSS upscaling on an RTX card. Needs the DLSS and Streamline files. Vice-Tay doesn't have this.",
+      "choices": [
+        {
+          "value": "dlaa",
+          "label": "DLAA (full size)",
+          "env": "dlaa",
+          "envs": {
+            "{prefix}_DLSS": "1"
+          }
+        },
+        {
+          "value": "quality",
+          "label": "Quality",
+          "env": "quality",
+          "envs": {
+            "{prefix}_DLSS": "1"
+          }
+        },
+        {
+          "value": "balanced",
+          "label": "Balanced",
+          "env": "balanced",
+          "envs": {
+            "{prefix}_DLSS": "1"
+          }
+        },
+        {
+          "value": "performance",
+          "label": "Performance",
+          "env": "performance",
+          "envs": {
+            "{prefix}_DLSS": "1"
+          }
+        },
+        {
+          "value": "ultraperformance",
+          "label": "Ultra performance",
+          "env": "ultraperformance",
+          "envs": {
+            "{prefix}_DLSS": "1"
+          }
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "envs": {
+            "{prefix}_DLSS": "0"
+          }
+        }
+      ]
+    },
+    {
+      "use": "dlss_preset",
+      "about": "DLSS model preset. Vice-Tay doesn't have this.",
+      "choices": [
+        {
+          "value": "D",
+          "remove": true
+        },
+        {
+          "value": "C",
+          "remove": true
+        },
+        {
+          "value": "B",
+          "remove": true
+        },
+        {
+          "value": "A",
+          "remove": true
+        },
+        {
+          "value": "auto",
+          "label": "Auto",
+          "env": "auto"
+        }
+      ]
+    },
+    {
+      "key": "frame_generation",
+      "label": "Frame generation",
+      "about": "Pictures made between the drawn ones. DLSS 3x and up needs an RTX 50, or the MFG-Unlocker; FSR works on any card. Vice-Tay doesn't have this.",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off",
+          "envs": {
+            "{prefix}_FRAMEGEN": "0"
+          }
+        },
+        {
+          "value": "2x",
+          "label": "DLSS 2x",
+          "envs": {
+            "{prefix}_FRAMEGEN": "1",
+            "{prefix}_FRAMEGEN_X": "2",
+            "{prefix}_TEXTURE_ROOM_PERCENT": "80",
+            "{prefix}_FRAMEGEN_ROOM_RESERVE": "1"
+          }
+        },
+        {
+          "value": "3x",
+          "label": "DLSS 3x",
+          "envs": {
+            "{prefix}_FRAMEGEN": "1",
+            "{prefix}_FRAMEGEN_X": "3",
+            "{prefix}_TEXTURE_ROOM_PERCENT": "80",
+            "{prefix}_FRAMEGEN_ROOM_RESERVE": "1"
+          }
+        },
+        {
+          "value": "4x",
+          "label": "DLSS 4x",
+          "envs": {
+            "{prefix}_FRAMEGEN": "1",
+            "{prefix}_FRAMEGEN_X": "4",
+            "{prefix}_TEXTURE_ROOM_PERCENT": "80",
+            "{prefix}_FRAMEGEN_ROOM_RESERVE": "1"
+          }
+        },
+        {
+          "value": "5x",
+          "label": "DLSS 5x",
+          "envs": {
+            "{prefix}_FRAMEGEN": "1",
+            "{prefix}_FRAMEGEN_X": "5",
+            "{prefix}_TEXTURE_ROOM_PERCENT": "80",
+            "{prefix}_FRAMEGEN_ROOM_RESERVE": "1"
+          }
+        },
+        {
+          "value": "6x",
+          "label": "DLSS 6x",
+          "envs": {
+            "{prefix}_FRAMEGEN": "1",
+            "{prefix}_FRAMEGEN_X": "6",
+            "{prefix}_TEXTURE_ROOM_PERCENT": "80",
+            "{prefix}_FRAMEGEN_ROOM_RESERVE": "1"
+          }
+        },
+        {
+          "value": "fsr",
+          "label": "FSR",
+          "envs": {
+            "{prefix}_FSR_FRAMEGEN": "1"
+          }
+        }
+      ]
+    },
+    {
+      "use": "mfg_unlocker",
+      "about": "DLSS Multi Frame Generation on RTX 20/30/40 cards. Works with DLSS frame generation. Vice-Tay doesn't have this.",
+      "needs": [
+        "frame_generation"
+      ]
+    },
+    {
+      "key": "victory_ray_tracing",
+      "label": "Ray tracing",
+      "env": "{prefix}_BVH_BUILDER",
+      "about": "Builds what ray traced light needs. Heavy. Prepare again after a change.",
+      "retranslates": true,
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ]
+    },
+    {
+      "key": "frame_rate",
+      "label": "Frame rate",
+      "env": "{prefix}_FRAME_INTERVAL_US",
+      "about": "The frame rate the game is paced at. Vice-Tay doesn't have this.",
+      "choices": [
+        {
+          "value": "20",
+          "label": "20",
+          "env": "50000"
+        },
+        {
+          "value": "30",
+          "label": "30",
+          "env": "33333"
+        },
+        {
+          "value": "40",
+          "label": "40",
+          "env": "25000"
+        },
+        {
+          "value": "60",
+          "label": "60",
+          "env": "16667"
+        },
+        {
+          "value": "120",
+          "label": "120",
+          "env": "8333"
+        }
+      ]
+    },
+    {
+      "key": "fullscreen",
+      "label": "Full screen",
+      "about": "Fills the screen without a border.",
+      "env": "{prefix}_FULLSCREEN",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ]
+    },
+    {
+      "key": "skip_intro",
+      "label": "Intro movies",
+      "about": "Skip the opening videos.",
+      "choices": [
+        {
+          "value": "skip",
+          "label": "Skipped",
+          "envs": {
+            "{prefix}_SKIP_TO_IIS": "1"
+          },
+          "gameArgs": [
+            "-skipToIIS"
+          ]
+        },
+        {
+          "value": "play",
+          "label": "Played"
+        }
+      ]
+    },
+    {
+      "use": "perf_overlay",
+      "label": "Performance panel",
+      "env": "{prefix}_PANEL",
+      "about": "Shows the performance panel from the start."
+    },
+    {
+      "key": "keyboard_mouse",
+      "label": "Keyboard and mouse",
+      "about": "Play with keyboard and mouse, with the keys in bindings.ini. Only VIctory-NVIDIA and VIctory-Neo have this.",
+      "env": "{prefix}_MNK",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ]
+    },
+    {
+      "key": "gpu_adapter",
+      "label": "Graphics card",
+      "env": "{prefix}_ADAPTER",
+      "about": "Which card to use on a PC with more than one ({prefix}_ADAPTER).",
+      "choices": [],
+      "custom": {
+        "kind": "text"
+      },
+      "group": "advanced"
+    },
+    "gpu_crash_diagnostics"
+  ]
+}

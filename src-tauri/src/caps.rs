@@ -22,6 +22,8 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub struct Probe {
     /// The exe's translate help lists the console flag.
     pub console_flag: bool,
+    /// Its help lists the preload's command (`preload.needsCommand`); None: not asked.
+    pub preload: Option<bool>,
 }
 
 /// What the launcher knows about one layer exe.
@@ -33,6 +35,8 @@ pub struct Caps {
     pub version: Option<String>,
     /// The probe's answer: None until it has run (or for a kind that doesn't need it).
     pub console_flag: Option<bool>,
+    /// Some(false): this exe has no preparation of its own (known once it was asked).
+    pub preload: Option<bool>,
 }
 
 impl Caps {
@@ -53,16 +57,27 @@ fn key(exe: &Path) -> Option<Key> {
     Some((exe.to_path_buf(), m.len(), m.modified().ok()))
 }
 
-/// The version written in a SOURCE-COMMIT.txt beside the exe or in a folder above it (a
-/// source build's exe sits in `target\release`), else in the layer's name or the exe's path.
+/// The version a layer's own files give: SOURCE-COMMIT.txt, a release's SOURCE.txt (first line)
+/// or build-info.json.
+fn version_in(dir: &Path) -> Option<Ver> {
+    let first = |name: &str| {
+        let t = std::fs::read_to_string(dir.join(name)).ok()?;
+        t.lines().next().and_then(parse_ver)
+    };
+    first("SOURCE-COMMIT.txt").or_else(|| first("SOURCE.txt")).or_else(|| {
+        let v: serde_json::Value = crate::util::read_json(&dir.join("build-info.json")).ok()?;
+        parse_ver(v.get("version")?.as_str()?)
+    })
+}
+
+/// The version written in the layer's files beside the exe or in a folder above it (a source
+/// build's exe sits in `target\release`), else in the layer's name or the exe's path.
 pub fn version_of(exe: &Path, name: &str) -> Option<Ver> {
     let mut dir = exe.parent();
     for _ in 0..4 {
         let Some(d) = dir else { break };
-        if let Ok(t) = std::fs::read_to_string(d.join("SOURCE-COMMIT.txt")) {
-            if let Some(v) = t.lines().next().and_then(parse_ver) {
-                return Some(v);
-            }
+        if let Some(v) = version_in(d) {
+            return Some(v);
         }
         dir = d.parent();
     }
@@ -88,7 +103,7 @@ fn probe_path(root: &Root, sha: &str) -> PathBuf {
 /// Runs `<exe> <translate verb> --help` (10 s at most, no window) and keeps what it says.
 /// A probe that fails counts as "no console flag".
 pub fn probe(root: &Root, exe: &Path, kind: &Kind) -> Probe {
-    if let Some(p) = cached(root, exe) {
+    if let Some(p) = cached(root, exe).filter(|p| !unasked(p, kind)) {
         return p;
     }
     let flag = kind
@@ -106,8 +121,10 @@ pub fn probe(root: &Root, exe: &Path, kind: &Kind) -> Probe {
     } else {
         run_help(exe, &[verb.as_str(), "--help"])
     };
+    let command = needed_command(kind);
     let p = Probe {
         console_flag: !flag.is_empty() && help.contains(&flag),
+        preload: command.and_then(|c| lists_command(&run_help(exe, &["--help"]), c)),
     };
     if let Some(k) = key(exe) {
         memo().lock().unwrap().insert(k, p.clone());
@@ -118,12 +135,45 @@ pub fn probe(root: &Root, exe: &Path, kind: &Kind) -> Probe {
     crate::log(
         root,
         &format!(
-            "probe {} {verb} --help: console flag listed = {}",
+            "probe {} {verb} --help: console flag listed = {}, preload command = {:?}",
             exe.display(),
-            p.console_flag
+            p.console_flag,
+            p.preload
         ),
     );
     p
+}
+
+/// The command the kind's preload depends on, when it names one.
+fn needed_command(kind: &Kind) -> Option<&str> {
+    kind.preload.as_ref().map(|p| p.needs_command.as_str()).filter(|c| !c.is_empty())
+}
+
+/// Whether the exe still has to be asked something for this kind.
+fn unasked(p: &Probe, kind: &Kind) -> bool {
+    needed_command(kind).is_some() && p.preload.is_none()
+}
+
+/// Whether anything about this kind's exes is found out by asking them.
+pub fn asks(kind: &Kind) -> bool {
+    kind.translate_capabilities.is_some() || needed_command(kind).is_some()
+}
+
+/// Whether a `--help` has a line that starts with the command. None when there is no help to go
+/// by (the exe didn't start): nothing is taken away then.
+fn lists_command(help: &str, command: &str) -> Option<bool> {
+    let mut words = help.lines().filter_map(|l| l.split_whitespace().next()).peekable();
+    words.peek()?;
+    Some(words.any(|w| w == command))
+}
+
+/// Takes the preparation out of a kind for an exe that has none. Asks the exe the first time.
+pub fn without_missing(root: &Root, exe: &Path, kind: &mut Kind) {
+    if needed_command(kind).is_some() && exe.is_file() && probe(root, exe, kind).preload == Some(false) {
+        kind.preload = None;
+        kind.prepare = None;
+        kind.preload_modes.clear();
+    }
 }
 
 pub fn run_help(exe: &Path, args: &[&str]) -> String {
@@ -176,8 +226,8 @@ pub fn run_help(exe: &Path, args: &[&str]) -> String {
 pub fn caps(root: &Root, inst: &Install, kind: Option<&Kind>) -> Caps {
     let exe = root.resolve(&inst.exe);
     let probe = kind
-        .filter(|k| k.translate_capabilities.is_some())
-        .and_then(|_| cached(root, &exe));
+        .filter(|k| asks(k))
+        .and_then(|k| cached(root, &exe).filter(|p| !unasked(p, k)));
     let mut ver = version_of(&exe, &inst.name);
     if ver.is_none() {
         // A help that lists the console flag means a layer at least as new as the flag.
@@ -192,7 +242,8 @@ pub fn caps(root: &Root, inst: &Install, kind: Option<&Kind>) -> Caps {
     }
     Caps {
         version: ver.map(|(a, b, c)| format!("{a}.{b}.{c}")),
-        console_flag: probe.map(|p| p.console_flag),
+        preload: probe.as_ref().and_then(|p| p.preload),
+        console_flag: probe.filter(|_| kind.is_some_and(|k| k.translate_capabilities.is_some())).map(|p| p.console_flag),
     }
 }
 
@@ -227,5 +278,36 @@ mod tests {
         let other = t.path().join("x").join("vodka.exe");
         assert_eq!(version_of(&other, "VODKA v0.7.6"), Some((0, 7, 6)));
         assert_eq!(version_of(&other, "VODKA"), None);
+        // A release's own files.
+        let rel = t.path().join("suspect");
+        std::fs::create_dir_all(&rel).unwrap();
+        let exe = rel.join("victory-suspect.exe");
+        std::fs::write(rel.join("build-info.json"), r#"{ "project": "victory-suspect", "version": "1.2.0" }"#).unwrap();
+        assert_eq!(version_of(&exe, "S"), Some((1, 2, 0)));
+        std::fs::write(rel.join("SOURCE.txt"), "VIctory Suspect 1.0.4, commit 87c2568b\n").unwrap();
+        assert_eq!(version_of(&exe, "S"), Some((1, 0, 4)));
+    }
+
+    #[test]
+    fn a_command_is_looked_for_at_the_start_of_a_line() {
+        let help = "Usage: victory.exe <COMMAND>\n\nCommands:\n  run      Run it (no preload first)\n  preload  Make the pipelines\n";
+        assert_eq!(lists_command(help, "preload"), Some(true));
+        assert_eq!(lists_command(&help.replace("  preload ", "  warm "), "preload"), Some(false));
+        assert_eq!(lists_command("\n", "preload"), None, "it said nothing: nothing is known");
+    }
+
+    #[test]
+    fn a_layer_without_the_command_has_no_preparation() {
+        let t = tempfile::tempdir().unwrap();
+        let root = Root { exe_dir: t.path().into(), root: t.path().into(), portable: true };
+        let kinds = crate::kinds::Kinds::built_in();
+        for (has, name) in [(true, "a.exe"), (false, "b.exe")] {
+            let exe = t.path().join(name);
+            std::fs::write(&exe, name).unwrap();
+            memo().lock().unwrap().insert(key(&exe).unwrap(), Probe { preload: Some(has), ..Default::default() });
+            let mut k = kinds.kinds["victory"].clone();
+            without_missing(&root, &exe, &mut k);
+            assert_eq!((k.preload.is_some(), k.prepare.is_some()), (has, has));
+        }
     }
 }

@@ -6,6 +6,7 @@ import { t as tr } from "./i18n";
 import * as libs from "./libraries";
 import { typeFilesPanel } from "./typefiles";
 import { cmdVars } from "./cmdvars";
+import { joined, parts, presetValues } from "./presets";
 
 type View = "players" | "settings" | "installs" | "paths" | "tools" | "trouble" | "running";
 let view: View = "players";
@@ -327,7 +328,10 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
   ];
   const presets = presetsFor(inst?.id);
   if (presets.length) {
-    items.push(quick(tr("ui.quality.presets"), qualityRow(presets, effValues, p.overrides, `player.${p.id}`, (next) => save({ overrides: next })),
+    items.push(quick(tr("ui.quality.presets"), qualityRow(presets, joined(effValues, { ...inst?.options, ...prof?.options, ...p.options }, p.console || prof?.options?.console || inst?.console), joined(p.overrides, p.options, p.console), `player.${p.id}`, (next) => {
+      const n = parts(next);
+      return save({ overrides: n.settings, options: n.options, console: n.console });
+    }),
       tr("ui.quality.for_player", { name: p.name })));
   }
   if (kind?.mods) {
@@ -580,7 +584,7 @@ function presetsFor(installId: string | undefined): QualityPreset[] {
  *  (kept per player/profile under `undoKey`), or are removed when there is no such record. */
 function qualityRow(presets: QualityPreset[], effective: Record<string, string>, current: Record<string, string>, undoKey: string, write: (next: Record<string, string>) => Promise<unknown>): HTMLElement {
   const nvidia = gpu?.vendor === "nvidia";
-  const settingsOf = (pr: QualityPreset) => ({ ...pr.settings, ...(nvidia ? pr.settingsNvidia : pr.settingsOther) });
+  const settingsOf = (pr: QualityPreset) => presetValues(pr, nvidia);
   const key = `vd.undo.${undoKey}`;
   const undo = (() => { try { return JSON.parse(localStorage.getItem(key) ?? "null") as { id?: string; label: string; prev: Record<string, string | null> } | null; } catch { return null; } })();
   const matches = (pr: QualityPreset) => Object.entries(settingsOf(pr)).every(([k, v]) => k === "frame_generation" || k === "frame_generator" || (effective[k] ?? "default") === v);
@@ -1347,7 +1351,7 @@ function layerTabBody(d: Install, tab: LayerTab, info: typeof layerInfo, kind: K
       ...files];
   }
   // Preload & pipelines.
-  const modes = kind?.preloadModes ?? [];
+  const modes = preloadModesOf(d as Install);
   const pg = info?.page;
   return [intro(tr("ui.layer.preload_about")),
     modes.length ? h("div", { id: "preload-modes" }, ...modes.map((m) => h("div", { style: "margin:6px 0" }, h("b", {}, m.label), h("div", { class: "muted small" }, m.about)))) : h("p", { class: "muted" }, tr("ui.layer.no_preload_modes")),
@@ -1526,6 +1530,7 @@ function everyLayerPanel(): HTMLElement {
 
 // ---------- Prepare ----------
 function preloadModesOf(inst: Install | null): PreloadMode[] {
+  if (inst && S.installs.find((x) => x.install.id === inst.id)?.caps?.preload === false) return [];
   return (inst && S.kindDefs?.[inst.kind]?.preloadModes) || [];
 }
 
@@ -1547,6 +1552,12 @@ function prepareDialog(p: Player, inst: Install, st: PrepareStatus | null) {
     h("div", { class: "muted small" }, about));
   const modes = preloadModesOf(inst);
   const fixes = h("div", { id: "prepare-fixes" });
+  // Some builds have no preparation of their own.
+  if (st?.nothing) {
+    modal(h("h2", {}, tr("ui.prepare.title", { name: inst.name })), h("p", { id: "prepare-nothing" }, tr("ui.prepare.nothing_about")),
+      h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.findDialog.close"), closeModal)));
+    return;
+  }
   modal(h("h2", {}, tr("ui.prepare.title", { name: inst.name })),
     h("p", { class: "muted small" }, tr("ui.prepare.about")),
     fixes,
@@ -1578,7 +1589,7 @@ function prepareStatusLine(p: Player, inst: Install | null, got: (s: PrepareStat
     got(s);
     const cls = { none: "muted", ready: "ok", stale: "warn", partly: "warn" }[s.state];
     el.append(h("span", { class: cls }, s.state === "stale" ? tr("ui.prepare.stale", { why: s.changed.join(", ") })
-      : s.state === "ready" ? tr("ui.prepare.ready", { when: when(s.date) }) : tr(`ui.prepare.${s.state}`)));
+      : s.state === "ready" ? tr("ui.prepare.ready", { when: when(s.date) }) : s.nothing ? tr("ui.prepare.nothing") : tr(`ui.prepare.${s.state}`)));
     if (s.state !== "none" && s.notes.length) el.append(h("div", { class: "muted small" }, ...s.notes.map((n) => h("div", {}, n))));
   }).catch(() => undefined);
   return el;
@@ -2059,7 +2070,10 @@ function profileLinks(profile: Profile, inst: Install | undefined): HTMLElement 
         sel("pl-console", profile.options?.console ?? "", [["", tr("ui.profileLinks.not_set_the_install_s", { v0: consoleName[inst?.console ?? ""] ?? tr("ui.profileLinks.layer_default") })], ["series-x", tr("ui.profileLinks.series_x")], ["series-s", tr("ui.profileLinks.series_s")]], (v) => setOpt("console", v)),
         h("span", { class: "muted small" }, [tr("ui.profileLinks.a_player_s_own_console_wins"), cNote].filter(Boolean).join(" "))),
       presetsFor(inst?.id).length ? h("label", { class: "q" }, h("span", { class: "ql" }, tr("ui.quality.presets")),
-        qualityRow(presetsFor(inst?.id), profile.values, profile.values, `profile.${profile.id}`, (next) => save({ values: next })),
+        qualityRow(presetsFor(inst?.id), joined(profile.values, profile.options ?? {}), joined(profile.values, profile.options ?? {}), `profile.${profile.id}`, (next) => {
+          const n = parts(next);
+          return save({ values: n.settings, options: { ...n.options, ...(n.console ? { console: n.console } : {}) } });
+        }),
         h("span", { class: "muted small" }, tr("ui.quality.for_profile"))) : null),
     others.length ? fold("profile-launch-options", { class: "more-opts", id: "pl-more" },
       tr("ui.profileLinks.launch_options", { v0: setCount ? tr("ui.profileLinks.set", { setCount: setCount }) : "" }),
@@ -2088,12 +2102,14 @@ async function presetDialog() {
     // The quality presets (Max FPS … Quality, PS5 Pro), for the layer the editor shows.
     ...presetsFor(settingsInstall || S.config.defaultInstall).map((q) => {
       const values = { ...q.settings, ...(gpu?.vendor === "nvidia" ? q.settingsNvidia : q.settingsOther) };
+      const picked = parts(presetValues(q, gpu?.vendor === "nvidia"));
+      const options = { ...picked.options, ...(picked.console ? { console: picked.console } : {}) };
       return h("div", { class: "panel", "data-preset": `quality-${q.id}` },
         h("div", { class: "row" }, h("b", {}, q.label), h("span", { class: "spacer" }),
           btn(tr("ui.presetDialog.make_this_profile"), async () => {
             const n = prompt(tr("ui.presetDialog.profile_name"), q.label);
             if (!n) return;
-            const p = await api.saveProfile({ version: 1, id: "", name: n, values, about: q.about }, false);
+            const p = await api.saveProfile({ version: 1, id: "", name: n, values, about: q.about, ...(Object.keys(options).length ? { options } : {}) }, false);
             settingsTarget = { kind: "profile", id: p.id };
             closeModal();
             await refresh();

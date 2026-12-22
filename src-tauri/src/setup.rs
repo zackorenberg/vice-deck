@@ -1185,6 +1185,11 @@ fn one(
                     tr!("setup.this_layer_s_command_needs_arguments"),
                 ));
             };
+            // Asked without changing anything, where the layer can.
+            let (args, not_set) = match &kind.nv_profile_check {
+                Some(c) => (&c.args, c.not_set),
+                None => (args, 2),
+            };
             let mut cmd = Command::new(exe);
             cmd.args(args)
                 .current_dir(exe.parent().unwrap_or(Path::new(".")));
@@ -1195,7 +1200,7 @@ fn one(
                     Status::Ok,
                     tr!("setup.the_driver_s_shader_heap_is"),
                 ),
-                Some(2) => Check::new(id, title, Status::Warn, tr!("setup.at_the_driver_s_512_mb"))
+                Some(c) if c == not_set => Check::new(id, title, Status::Warn, tr!("setup.at_the_driver_s_512_mb"))
                     .fix(tr!("setup.apply_nvidia_profile"), false),
                 Some(3) => Check::new(
                     id,

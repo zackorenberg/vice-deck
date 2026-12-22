@@ -13,7 +13,7 @@ const BASES: [(&str, &str); 1] = [(
     include_str!("../defaults/layer-types/larp-family.json"),
 )];
 const OPTIONS: &str = include_str!("../defaults/layer-types/options.json");
-const TYPES: [(&str, &str); 6] = [
+const TYPES: [(&str, &str); 8] = [
     ("darner", include_str!("../defaults/layer-types/darner.json")),
     ("larp", include_str!("../defaults/layer-types/larp.json")),
     (
@@ -22,6 +22,11 @@ const TYPES: [(&str, &str); 6] = [
     ),
     ("mandy", include_str!("../defaults/layer-types/mandy.json")),
     ("minixs", include_str!("../defaults/layer-types/minixs.json")),
+    ("victory", include_str!("../defaults/layer-types/victory.json")),
+    (
+        "victory-suspect",
+        include_str!("../defaults/layer-types/victory-suspect.json"),
+    ),
     ("vodka", include_str!("../defaults/layer-types/vodka.json")),
 ];
 
@@ -346,6 +351,7 @@ fn unknown_fields(v: &Value, k: &Kind) -> Vec<String> {
         ("mods", fields_of(serde_json::to_value(crate::kinds::ModsSupport::default()))),
         ("startRows", fields_of(serde_json::to_value(crate::kinds::StartRows::default()))),
         ("settingsList", fields_of(serde_json::to_value(crate::kinds::SettingsList::default()))),
+        ("nvProfileCheck", fields_of(serde_json::to_value(crate::kinds::NvProfileCheck::default()))),
     ] {
         for f in v.get(block).and_then(Value::as_object).into_iter().flat_map(|o| o.keys()) {
             if !fields.contains(f) {
@@ -478,9 +484,9 @@ mod tests {
     use super::*;
 
     const SUSPECT: &str = r#"{
-      "format": 1, "id": "victory-suspect", "label": "Victory Suspect", "extends": "larp-family",
+      "format": 1, "id": "suspect-copy", "label": "Victory Suspect", "extends": "larp-family",
       "detect": { "exeNames": ["victory-suspect.exe", "bogdy.exe"], "prefixInExe": "SUSPECT" },
-      "processNames": ["victory-suspect", "bogdy"],
+      "processNames": ["suspect-copy", "bogdy"],
       "prefixes": ["SUSPECT", "VICTORY", "BOGDY"],
       "versions": [{ "before": "1.1.0", "renamePrefix": { "from": "SUSPECT", "to": "BOGDY" } }],
       "paths": { "mods": { "env": "SUSPECT_MODS_DIR", "always": true }, "cache": "SUSPECT_CACHE_DIR" },
@@ -505,6 +511,7 @@ mod tests {
             of::<Kind>(), of::<k::Detect>(), of::<k::PathVar>(), of::<k::Library>(), of::<k::Preload>(), of::<k::PreloadMode>(),
             of::<k::ModsSupport>(), of::<k::StartRows>(), of::<k::SettingsList>(), of::<k::LaunchOption>(), of::<k::OptionChoice>(),
             of::<k::CustomValue>(), of::<k::ConsoleProfile>(), of::<k::QualityPreset>(), of::<k::TranslateCapabilities>(), of::<k::ProgressRule>(),
+            of::<k::NvProfileCheck>(),
         ];
         let missing: Vec<String> = fields
             .concat()
@@ -526,20 +533,20 @@ mod tests {
     fn one_file_adds_a_type() {
         let k = one(SUSPECT);
         assert_eq!(k.problems, []);
-        let s = &k.kinds["victory-suspect"];
+        let s = &k.kinds["suspect-copy"];
         assert_eq!(s.prefix(), "SUSPECT");
         assert_eq!(s.paths["game"].env, "SUSPECT_GAME_DIR");
         assert_eq!(s.paths["cache"].look, ["{exeDir}/cache"], "naming the variable keeps the rest");
         assert_eq!(s.libraries["dlss"].env.as_deref(), Some("SUSPECT_DLSS_PATH"));
         assert_eq!(s.launch_options[0].env.as_deref(), Some("SUSPECT_RESOLUTION"));
         assert_eq!(s.mods.as_ref().unwrap().dir_env.as_deref(), Some("SUSPECT_MODS_DIR"));
-        assert_eq!(k.kinds.len(), 7);
+        assert_eq!(k.kinds.len(), 9);
         // An older one goes by its former prefix, in every name.
-        let old = k.for_version("victory-suspect", Some((1, 0, 9))).unwrap();
+        let old = k.for_version("suspect-copy", Some((1, 0, 9))).unwrap();
         assert_eq!(old.prefixes, ["BOGDY", "SUSPECT", "VICTORY"]);
         assert_eq!(old.paths["game"].env, "BOGDY_GAME_DIR");
         assert!(old.fixed.contains_key("BOGDY_PRELOAD_THREADS"));
-        assert_eq!(k.for_version("victory-suspect", Some((1, 2, 0))).unwrap().prefix(), "SUSPECT");
+        assert_eq!(k.for_version("suspect-copy", Some((1, 2, 0))).unwrap().prefix(), "SUSPECT");
     }
 
     #[test]
@@ -583,7 +590,7 @@ mod tests {
             assert_eq!(k.problems.len(), 1, "{text}");
             assert!(k.problems[0].error && k.problems[0].text.contains(says), "{text}: {:?}", k.problems);
             assert!(!k.kinds.contains_key("x"));
-            assert!(k.kinds.contains_key("victory-suspect"));
+            assert!(k.kinds.contains_key("suspect-copy"));
         }
         // A misspelled field is named, and the rest of the file is used.
         let k = one(&format!("{{ {ok}, \"extends\": \"larp-family\", \"lable\": \"Y\", \"options\": [{{ \"use\": \"rt\", \"sinse\": \"1.0.0\" }}] }}"));
@@ -592,7 +599,7 @@ mod tests {
         // So is one inside a block, and a second file about the same type.
         let k = build(&[
             ("a.json".into(), SUSPECT.into()),
-            ("b.json".into(), r#"{ "format": 1, "id": "victory-suspect", "detect": { "marker": ["x"] } }"#.into()),
+            ("b.json".into(), r#"{ "format": 1, "id": "suspect-copy", "detect": { "marker": ["x"] } }"#.into()),
         ]);
         let said: Vec<&str> = k.problems.iter().map(|p| p.text.as_str()).collect();
         assert!(said.len() == 2 && said[0].contains("detect.marker") && said[1].contains("a.json"), "{said:?}");

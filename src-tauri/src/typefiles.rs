@@ -133,6 +133,9 @@ fn commands(k: &Kind) -> Vec<CommandView> {
     if let Some(s) = &k.settings_list {
         add(tr!("typefiles.settings_list"), &s.args, false);
     }
+    if let Some(c) = &k.nv_profile_check {
+        add(tr!("typefiles.nv_profile_check"), &c.args, false);
+    }
     add(tr!("typefiles.nv_profile"), k.nv_profile.as_deref().unwrap_or_default(), true);
     v
 }
