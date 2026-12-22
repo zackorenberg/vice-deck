@@ -151,7 +151,12 @@ export function fakeState() {
         case "tool": state.running = run(String(a.tool).startsWith("translate") ? "translate" : String(a.tool).split(":")[0]); return state.running;
         case "reload_layer_types": return null;
         case "seen_layer_types": state.typeFiles = (state.typeFiles ?? []).map((f) => ({ ...f, state: f.state === "broken" ? "broken" : "ok" })); return null;
+        case "layer_zip_inspect": return { exes: ["bin\\larp.exe"], files: 12, bytes: 5 << 20, folder: "D:\\deck\\imported-layers", name: "larp-1.4.0" };
+        case "layer_zip_unpack":
+          if (a.name === "taken") throw "D:\\deck\\imported-layers\\taken is there already.";
+          return emitLater("unpack-progress", { done: 1, total: 2, folder: "bin\\larp.exe" }).then(() => `${a.folder}\\${a.name}`);
         case "find_installs": {
+          if (String(a.folder ?? "").includes("imported-layers")) return [{ install: { ...state.config.installs[0], id: "", name: "Larp", exe: `${a.folder}\\bin\\larp.exe` }, found: [], check: [], gameDir: null, layout: "release", known: false }];
           if (a.wider !== undefined) state.config.findInstallsWider = a.wider as boolean;
           const wider = state.config.findInstallsWider;
           const found = (exe: string, name: string, known: boolean) => ({ install: { ...state.config.installs[0], id: "", name, exe }, found: [], check: [], gameDir: null, layout: "release", known });

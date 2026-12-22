@@ -7,6 +7,8 @@ mod chapters;
 mod caps;
 mod cmdvars;
 mod detect;
+mod layerzip;
+mod zips;
 mod discover;
 mod dlss5;
 mod dxcache;
@@ -1134,6 +1136,46 @@ async fn find_installs(
             },
         );
         Ok(out)
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+/// What a downloaded release zip holds, and where it would be unpacked.
+#[tauri::command]
+async fn layer_zip_inspect(st: State<'_, Arc<AppState>>, zip: String) -> R<layerzip::Contents> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let set = st.cfg.lock().unwrap().imported_layers_dir.clone();
+        let folder = if set.trim().is_empty() { st.root.root.join("imported-layers") } else { st.root.resolve(&set) };
+        let kinds = st.kinds.lock().unwrap().clone();
+        e(layerzip::inspect(&kinds, Path::new(&zip), &folder))
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+/// Unpacks it into a new folder (`unpack-progress` events) and gives that folder back; the
+/// layer in it is found with `find_installs`.
+#[tauri::command]
+async fn layer_zip_unpack(app: tauri::AppHandle, st: State<'_, Arc<AppState>>, zip: String, folder: String, name: String) -> R<String> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut last = u64::MAX;
+        let into = PathBuf::from(folder.trim());
+        let dir = e(layerzip::unpack(Path::new(&zip), &into, &name, |done, total, file| {
+            let part = done * 100 / total.max(1);
+            if part != last {
+                last = part;
+                let p = FindProgress { done: done as usize, total: total as usize, folder: file.display().to_string() };
+                let _ = tauri::Emitter::emit(&app, "unpack-progress", p);
+            }
+        }))?;
+        let mut cfg = st.cfg.lock().unwrap();
+        cfg.imported_layers_dir = if into == st.root.root.join("imported-layers") { String::new() } else { st.root.store(&into.display().to_string()) };
+        let _ = cfg.save(&st.root);
+        log(&st.root, &format!("layer zip unpacked: {}", dir.display()));
+        Ok(dir.display().to_string())
     })
     .await
     .map_err(|x| x.to_string())?
@@ -2902,6 +2944,8 @@ fn main() {
             remove_install,
             set_default_install,
             find_installs,
+            layer_zip_inspect,
+            layer_zip_unpack,
             typefiles::reload_layer_types,
             typefiles::seen_layer_types,
             create_player,

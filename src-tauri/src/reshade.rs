@@ -478,22 +478,7 @@ fn unzip_staged(root: &Path, zip_path: &Path) -> Result<PathBuf> {
         .join("_staging")
         .join(chrono::Local::now().format("%Y%m%d-%H%M%S%3f").to_string());
     fs::create_dir_all(&to)?;
-    let mut z = zip::ZipArchive::new(fs::File::open(zip_path)?)?;
-    for i in 0..z.len() {
-        let mut e = z.by_index(i)?;
-        let Some(rel) = e.enclosed_name() else {
-            continue;
-        };
-        let out = to.join(rel);
-        if e.is_dir() {
-            fs::create_dir_all(&out)?;
-        } else {
-            if let Some(d) = out.parent() {
-                fs::create_dir_all(d)?;
-            }
-            std::io::copy(&mut e, &mut fs::File::create(&out)?)?;
-        }
-    }
+    crate::zips::unpack(&mut crate::zips::open(zip_path)?, &to, |p| Some(p.to_path_buf()), |_, _| ())?;
     Ok(to)
 }
 

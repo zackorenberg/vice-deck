@@ -344,6 +344,22 @@ test.describe("Find installs next to the launcher", () => {
   });
 });
 
+test("a release zip is unpacked into a folder of its own and fills in the new layer form", async ({ page }) => {
+  await nav(page, "Layers");
+  await page.locator("#import-zip").click();
+  await expect(page.locator("#zip-holds")).toContainText("bin\\larp.exe: 12 files, 5 MB");
+  await page.locator("#zip-name").fill("taken");
+  await page.locator("#zip-import").click();
+  await expect(page.locator("body")).toContainText("is there already");
+  await page.locator("#zip-name").fill("larp-new");
+  await page.locator("#zip-import").click();
+  await expect(page.locator("#layer-page h3")).toHaveText("New layer");
+  await expect(page.locator("#layer-page label", { hasText: "Name" }).locator("input")).toHaveValue("larp-new");
+  await expect(page.locator(".modal")).toHaveCount(0);
+  expect((await calls(page, "layer_zip_unpack")).at(-1)!.args).toMatchObject({ folder: "D:\\deck\\imported-layers", name: "larp-new" });
+  expect((await calls(page, "find_installs")).at(-1)!.args.folder).toBe("D:\\deck\\imported-layers\\larp-new");
+});
+
 test.describe("Layer types", () => {
   const files = [
     { file: "bad.json", id: "", label: "", changesBuiltIn: false, state: "broken", notes: ["\"format\" should be 1"], commands: [] },

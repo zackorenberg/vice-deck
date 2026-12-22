@@ -97,10 +97,7 @@ pub fn newer(a: &str, b: &str) -> bool {
 
 /// Reads the zip without unpacking it.
 pub fn inspect(zip_path: &Path, current: &str) -> Result<Info> {
-    let mut z = zip::ZipArchive::new(
-        fs::File::open(zip_path).with_context(|| tr!("io.opening", path = zip_path.display()))?,
-    )
-    .with_context(|| tr!("update.not_a_zip", path = zip_path.display()))?;
+    let mut z = crate::zips::open(zip_path)?;
     let (mut files, mut version_txt, mut sha) = (vec![], None, None);
     for i in 0..z.len() {
         let mut f = z.by_index(i)?;
@@ -146,17 +143,8 @@ pub fn apply(zip_path: &Path, exe_dir: &Path, current: &str, stamp: &str) -> Res
     // Unpack beside the exe first, so the swap is renames on one drive.
     let staged = exe_dir.join(format!("_update-{stamp}"));
     fs::create_dir_all(&staged)?;
-    let mut z = zip::ZipArchive::new(fs::File::open(zip_path)?)?;
-    for i in 0..z.len() {
-        let mut f = z.by_index(i)?;
-        if f.is_dir() {
-            continue;
-        }
-        let Some(r) = rel(f.name()) else { continue };
-        let to = staged.join(&r);
-        fs::create_dir_all(to.parent().unwrap())?;
-        std::io::copy(&mut f, &mut fs::File::create(&to)?)?;
-    }
+    let ours = |p: &Path| rel(&p.to_string_lossy()).map(PathBuf::from);
+    crate::zips::unpack(&mut crate::zips::open(zip_path)?, &staged, ours, |_, _| ())?;
     let old = exe_dir.join("_to_delete").join(format!("update-{stamp}"));
     let mut done: Vec<(PathBuf, Option<PathBuf>)> = vec![];
     let r = (|| -> Result<()> {

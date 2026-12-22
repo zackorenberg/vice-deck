@@ -560,6 +560,11 @@ launch options):
 - A layer's **Extra environment** lines are passed as written, so any of the layer's own
   settings can be set there with its own prefix.
 
+**Import a zip…** takes a layer's release zip you downloaded, shows what is in it, and unpacks it
+into a new folder: `imported-layers` in Vice Deck's data folder, or another you pick (remembered).
+Then the form fills in as with **Detect from a folder…**. It never writes over a folder that is
+there, and the zip stays where it is. A zip of the source code can't be imported.
+
 **Detect from a folder…** searches the folder you pick, four levels down, for `larp.exe`,
 `vodka.exe`, `tequila.exe`, `MiniXS.exe`, `victory-suspect.exe`, `victory.exe`, `darner.exe` and `leonida.exe`
 (inside an older mandy checkout too, where it is built in `d3d12\target`), and fills in every field it can for each one. **Find
