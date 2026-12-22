@@ -30,6 +30,9 @@ pub struct PrepareInfo {
     pub ignore_env: Vec<String>,
     /// Output that means a step finished but left something out.
     pub warnings: Vec<String>,
+    /// The file in the cache folder where games list their pipelines, for a layer that can only
+    /// make those: before the first game a preparation makes none.
+    pub recorded: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -285,6 +288,10 @@ fn facts(st: &AppState, s: &Subject) -> BTreeMap<String, String> {
     f.insert("exe".to_string(), sha_of(&exe));
     f.insert("console".into(), s.console.clone());
     f.insert("game".into(), st.root.resolve(&cfg.game_dir).display().to_string());
+    if !info.recorded.is_empty() {
+        let there = st.root.resolve(&s.inst.cache_dir).join(&info.recorded).is_file();
+        f.insert(RECORDED.into(), if there { "yes" } else { "no" }.into());
+    }
     f.insert("d3d12".into(), sha_of(&exe_dir.join("D3D12").join("D3D12Core.dll")));
     if let Some((gpu, _)) = setup::main_gpu() {
         f.insert("card".into(), gpu.name);
@@ -357,13 +364,17 @@ fn matters(kind: &Kind, info: &PrepareInfo, env: Vec<(String, String)>) -> Vec<(
     out
 }
 
+const RECORDED: &str = "recorded";
+
 /// What differs between two sets of facts, in words, each thing once.
 fn changes(was: &BTreeMap<String, String>, now: &BTreeMap<String, String>) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for k in was.keys().chain(now.keys()) {
         // The card is read from Windows, which can fail: that is not a change.
         let unread = matches!(k.as_str(), "card" | "driver") && (!was.contains_key(k) || !now.contains_key(k));
-        if was.get(k) == now.get(k) || unread {
+        // Only a list that has come since; an older record doesn't say.
+        let no_news = k == RECORDED && was.get(k).map(String::as_str) != Some("no");
+        if was.get(k) == now.get(k) || unread || no_news {
             continue;
         }
         let text = match k.split_once(':') {
@@ -375,6 +386,7 @@ fn changes(was: &BTreeMap<String, String>, now: &BTreeMap<String, String>) -> Ve
                 "game" => tr!("prepare.changed_game").to_string(),
                 "card" => tr!("prepare.changed_card").to_string(),
                 "driver" => tr!("prepare.changed_driver").to_string(),
+                RECORDED => tr!("prepare.changed_recorded").to_string(),
                 "replacements" => tr!("prepare.changed_replacements").to_string(),
                 _ => tr!("prepare.changed_d3d12").to_string(),
             },
@@ -429,6 +441,9 @@ pub fn status(st: &AppState, s: &Subject) -> Status {
     let now = if rec.is_some() { facts(st, s) } else { BTreeMap::new() };
     let mut out = compare(rec.as_ref(), &now, cache_is_empty(&st.root, &s.inst), i.quick != i.full);
     out.nothing = i.quick.is_empty();
+    if out.state == "ready" && now.get(RECORDED).is_some_and(|r| r == "no") {
+        out.notes.push(tr!("prepare.no_game_yet").to_string());
+    }
     out.no_drawn = out.two && s.kind.pipeline_library && !crate::pipelines::drawn_known(&st.root, &s.inst);
     out
 }
@@ -851,6 +866,10 @@ mod tests {
         assert_eq!(state(&was, false).state, "ready");
         assert_eq!(state(&was, true).state, "none", "an emptied cache");
         assert_eq!(compare(None, &was, false, true).state, "none");
+        // A first game wrote down its pipelines: there is more to make now.
+        let with = |v: &str| was.iter().map(|(k, x)| (k.clone(), x.clone())).chain([(RECORDED.to_string(), v.to_string())]).collect::<BTreeMap<_, _>>();
+        assert_eq!(changes(&with("no"), &with("yes")).len(), 1);
+        assert!(changes(&with("no"), &with("no")).is_empty() && changes(&with("yes"), &with("no")).is_empty() && changes(&was, &with("yes")).is_empty());
         let mut now = was.clone();
         now.insert("driver".into(), "620.00".into());
         now.insert("setting:depth_of_field".into(), "off".into());

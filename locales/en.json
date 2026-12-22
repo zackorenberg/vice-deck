@@ -1371,6 +1371,8 @@
   "prepare.changed_card": "the graphics card changed",
   "prepare.changed_driver": "the graphics driver changed",
   "prepare.changed_replacements": "the shader replacements changed",
+  "prepare.changed_recorded": "a game has recorded its pipelines since, so there is more to prepare",
+  "prepare.no_game_yet": "Only the shaders are done: this layer makes the pipelines earlier games used, and none has been played with this cache. Prepare again after the first game.",
   "prepare.changed_d3d12": "the D3D12 files changed",
   "libraries.damaged_not_used": "Shared libraries with a wrong or damaged file: {names}. The layer's own files are used instead. Tools → Shared libraries can repair them.",
   "libraries.folder_inside_the_other": "Pick a folder that isn't inside {path}, and doesn't hold it.",

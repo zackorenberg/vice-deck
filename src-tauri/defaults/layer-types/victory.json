@@ -177,6 +177,7 @@
     "warnings": [
       "pipelines were not made"
     ],
+    "recorded": "pipelines\\known-pipelines.bin",
     "ignoreEnv": [
       "{prefix}_HOME",
       "{prefix}_MENU_FILE",
