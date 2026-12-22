@@ -1007,6 +1007,7 @@
   "ui.prepare.full_about": "Everything the layer knows, also what you have never met. Much longer.",
   "ui.prepare.leave_window": "The game may open for this. Leave its window alone: it closes by itself, about a minute after the last pipeline.",
   "ui.prepare.no_drawn": "No game has been played yet, so Quick doesn't know which pipelines you use and builds fewer. Full builds them all; or play once, then run Quick.",
+  "ui.prepare.filled": "No finished preparation on record for these settings, but the cache folder already has files. You can play now; Prepare makes only what is missing.",
   "ui.prepare.none": "Not prepared yet. You can play now; preparing first means less stutter.",
   "ui.prepare.not_finished": "Preparing {name} didn't finish",
   "ui.prepare.nothing": "This build has no preparation of its own. It makes everything while you play.",

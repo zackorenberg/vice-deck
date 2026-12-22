@@ -220,7 +220,11 @@ The same window is on a layer's page, under **Launch options → Command line**.
 player's name says how things stand:
 
 - **Not prepared yet:** nothing on record, or the layer's cache folder was emptied.
-- **Ready:** what was prepared matches what Play will use.
+- **No finished preparation on record, but the cache folder already has files:** the cache was
+  filled some other way, such as by playing. Prepare makes what is missing and leaves the rest.
+- **Ready:** what was prepared matches what Play will use. A finished preparation is also written
+  down in the cache folder (`vice-deck-prepared.json`), so another copy of Vice Deck or another
+  player that uses the folder sees it too, when the layer, settings, graphics card and driver match.
 - **Needs preparing again:** it says what changed: the layer's program, the graphics driver or
   card, the console, a launch option, the shader replacements, or a setting the shaders are made
   for (on VODKA: depth of field, vignette, dark edges and heat haze).

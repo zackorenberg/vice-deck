@@ -1176,7 +1176,7 @@ function prepareStatusLine(p: Player, inst: Install | null, got: (s: PrepareStat
     got(s);
     const cls = { none: "muted", ready: "ok", stale: "warn", partly: "warn" }[s.state];
     el.append(h("span", { class: cls }, s.state === "stale" ? tr("ui.prepare.stale", { why: s.changed.join(", ") })
-      : s.state === "ready" ? tr("ui.prepare.ready", { when: when(s.date) }) : s.nothing ? tr("ui.prepare.nothing") : tr(`ui.prepare.${s.state}`)));
+      : s.state === "ready" ? tr("ui.prepare.ready", { when: when(s.date) }) : s.nothing ? tr("ui.prepare.nothing") : s.filled ? tr("ui.prepare.filled") : tr(`ui.prepare.${s.state}`)));
     if (s.state !== "none" && s.notes.length) el.append(h("div", { class: "muted small" }, ...s.notes.map((n) => h("div", {}, n))));
   }).catch(() => undefined);
   return el;

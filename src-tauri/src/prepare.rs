@@ -90,6 +90,18 @@ pub struct Record {
     pub facts: BTreeMap<String, String>,
 }
 
+/// Finished preparations, kept in the cache folder they filled, so that another copy of Vice Deck
+/// (or another player) using that folder knows of them.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct InCache {
+    version: u32,
+    records: Vec<Record>,
+}
+
+const IN_CACHE: &str = "vice-deck-prepared.json";
+const KEPT_IN_CACHE: usize = 20;
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
@@ -105,6 +117,8 @@ pub struct Status {
     pub nothing: bool,
     /// No list of pipelines from an earlier game, which Quick goes by.
     pub no_drawn: bool,
+    /// Nothing is on record, but the cache folder already holds files.
+    pub filled: bool,
     /// Steps that finished with something left out, or did not finish.
     pub notes: Vec<String>,
 }
@@ -408,6 +422,7 @@ fn compare(rec: Option<&Record>, now: &BTreeMap<String, String>, emptied: bool, 
         two,
         nothing: false,
         no_drawn: false,
+        filled: false,
         notes: vec![],
     };
     let Some(r) = rec.filter(|_| !emptied) else { return s };
@@ -431,16 +446,55 @@ fn load(root: &Root, s: &Subject) -> Option<Record> {
 
 pub(crate) fn cache_is_empty(root: &Root, inst: &Install) -> bool {
     let dir = root.resolve(&inst.cache_dir);
-    inst.cache_dir.trim().is_empty() || std::fs::read_dir(dir).map_or(true, |mut d| d.next().is_none())
+    inst.cache_dir.trim().is_empty() || std::fs::read_dir(dir).map_or(true, |d| d.flatten().all(|f| f.file_name() == IN_CACHE))
+}
+
+fn in_cache(root: &Root, inst: &Install) -> Vec<Record> {
+    if inst.cache_dir.trim().is_empty() {
+        return vec![];
+    }
+    read_json::<InCache>(&root.resolve(&inst.cache_dir).join(IN_CACHE)).unwrap_or_default().records
+}
+
+/// Adds a finished preparation to those kept in the cache folder; it replaces the one like it.
+fn keep_in_cache(root: &Root, inst: &Install, r: &Record) -> Result<()> {
+    if cache_is_empty(root, inst) {
+        return Ok(());
+    }
+    let mut records = in_cache(root, inst);
+    records.retain(|x| x.choice != r.choice || x.facts != r.facts);
+    records.insert(0, r.clone());
+    records.truncate(KEPT_IN_CACHE);
+    write_json(&root.resolve(&inst.cache_dir).join(IN_CACHE), &InCache { version: 1, records }, false)
+}
+
+/// The record that says most about how things are now: this copy's own when it is up to date, else
+/// a finished one from the cache folder that matches in everything, `full` before `quick`.
+fn best(own: Option<Record>, kept: Vec<Record>, now: &BTreeMap<String, String>) -> Option<Record> {
+    if own.as_ref().is_some_and(|r| r.complete && changes(&r.facts, now).is_empty()) {
+        return own;
+    }
+    let mut fits: Vec<Record> = kept.into_iter().filter(|r| r.complete && same(&r.facts, now)).collect();
+    fits.sort_by_key(|r| r.choice != "full");
+    fits.into_iter().next().or(own)
+}
+
+/// As `changes` finds none, but a card or driver that can't be read doesn't pass either: the
+/// folder may have come from another PC.
+fn same(was: &BTreeMap<String, String>, now: &BTreeMap<String, String>) -> bool {
+    changes(was, now).is_empty() && ["card", "driver"].iter().all(|k| was.contains_key(*k) && was.get(*k) == now.get(*k))
 }
 
 pub fn status(st: &AppState, s: &Subject) -> Status {
     let i = info(&s.kind);
-    let rec = load(&st.root, s);
+    let (own, kept) = (load(&st.root, s), in_cache(&st.root, &s.inst));
     // Nothing recorded: no need to read the exe or the card.
-    let now = if rec.is_some() { facts(st, s) } else { BTreeMap::new() };
-    let mut out = compare(rec.as_ref(), &now, cache_is_empty(&st.root, &s.inst), i.quick != i.full);
+    let now = if own.is_some() || !kept.is_empty() { facts(st, s) } else { BTreeMap::new() };
+    let rec = best(own, kept, &now);
+    let emptied = cache_is_empty(&st.root, &s.inst);
+    let mut out = compare(rec.as_ref(), &now, emptied, i.quick != i.full);
     out.nothing = i.quick.is_empty();
+    out.filled = out.state == "none" && !out.nothing && !emptied;
     if out.state == "ready" && now.get(RECORDED).is_some_and(|r| r == "no") {
         out.notes.push(tr!("prepare.no_game_yet").to_string());
     }
@@ -553,6 +607,11 @@ pub fn start(app: tauri::AppHandle, st: Arc<AppState>, s: Subject, choice: Strin
             };
             if let Err(x) = write_json(&path, &r, false) {
                 crate::log(&st.root, &format!("prepare: the record wasn't saved: {x:#}"));
+            }
+            if complete {
+                if let Err(x) = keep_in_cache(&st.root, &s.inst, &r) {
+                    crate::log(&st.root, &format!("prepare: the record wasn't saved in the cache folder: {x:#}"));
+                }
             }
         };
         let ok = run_steps(
@@ -883,6 +942,40 @@ mod tests {
         assert_eq!(state(&unread, false).state, "ready");
         let part = Record { complete: false, ..rec.clone() };
         assert_eq!(compare(Some(&part), &was, false, true).state, "partly");
+    }
+
+    #[test]
+    fn a_cache_another_copy_prepared_counts_only_when_everything_matches() {
+        let t = tempfile::tempdir().unwrap();
+        let root = Root { exe_dir: t.path().into(), root: t.path().into(), portable: true };
+        let cache = t.path().join("cache");
+        std::fs::create_dir(&cache).unwrap();
+        let inst = Install { cache_dir: cache.display().to_string(), ..Default::default() };
+        let now = facts_of(&[("exe", "1"), ("card", "A"), ("driver", "617.42"), ("setting:vignette", "on")]);
+        let rec = |choice: &str, facts: &BTreeMap<String, String>| Record { version: 1, complete: true, choice: choice.into(), facts: facts.clone(), ..Default::default() };
+        keep_in_cache(&root, &inst, &rec("quick", &now)).unwrap();
+        assert!(in_cache(&root, &inst).is_empty(), "nothing is written to an empty cache folder");
+        std::fs::write(cache.join("pipelines.bin"), "x").unwrap();
+        for c in ["quick", "full", "quick"] {
+            keep_in_cache(&root, &inst, &rec(c, &now)).unwrap();
+        }
+        let kept = in_cache(&root, &inst);
+        assert_eq!(kept.len(), 2, "one for each choice");
+        assert_eq!(best(None, kept.clone(), &now).unwrap().choice, "full");
+        for (k, v) in [("exe", "2"), ("card", "B"), ("driver", "620.00"), ("setting:vignette", "off")] {
+            let mut other = now.clone();
+            other.insert(k.into(), v.into());
+            assert!(best(None, kept.clone(), &other).is_none(), "{k} differs");
+            // This copy's own older record still says what changed.
+            assert_eq!(best(Some(rec("quick", &now)), kept.clone(), &other).unwrap().facts, now);
+        }
+        let mut unread = now.clone();
+        unread.remove("card");
+        assert!(best(None, kept.clone(), &unread).is_none(), "the card has to be known");
+        let old = facts_of(&[("exe", "0"), ("card", "A"), ("driver", "617.42")]);
+        assert_eq!(best(Some(rec("quick", &old)), kept, &now).unwrap().facts, now, "the cache folder's fits better");
+        std::fs::remove_file(cache.join("pipelines.bin")).unwrap();
+        assert!(cache_is_empty(&root, &inst), "the record alone is not a cache");
     }
 
     #[test]

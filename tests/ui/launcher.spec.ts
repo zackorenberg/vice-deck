@@ -748,6 +748,8 @@ test.describe("Prepare", () => {
   test("the status says whether the layer is ready, and why not", async ({ page }) => {
     const line = page.locator("#prepare-status");
     await expect(line).toContainText("Not prepared yet");
+    await setStatus(page, { filled: true });
+    await expect(line).toContainText("the cache folder already has files");
     await setStatus(page, { state: "stale", choice: "quick", date: "2026-12-22T01:00:00", changed: ["the graphics driver changed", "the setting vignette changed"] });
     await expect(line).toContainText("Needs preparing again: the graphics driver changed, the setting vignette changed.");
     await setStatus(page, { state: "ready", changed: [] });

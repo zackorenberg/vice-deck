@@ -28,7 +28,7 @@ export type GlobalVar = { line: string; on: boolean };
 /** One step of a preparation, and the whole of it as the back end runs it. */
 export type PrepareStep = { id: string; state: "waiting" | "running" | "done" | "warned" | "nothing" | "failed" | "stopped"; note: string };
 export type PrepareJob = { playerId: string; installId: string; installName: string; choice: string; steps: PrepareStep[]; stopping: boolean; ok: boolean | null };
-export type PrepareStatus = { state: "none" | "ready" | "stale" | "partly"; choice: string; date: string; changed: string[]; two: boolean; nothing?: boolean; noDrawn: boolean; notes: string[] };
+export type PrepareStatus = { state: "none" | "ready" | "stale" | "partly"; choice: string; date: string; changed: string[]; two: boolean; nothing?: boolean; noDrawn: boolean; filled?: boolean; notes: string[] };
 export type PreloadMode = { id: string; label: string; about: string; steps: string[]; recommended?: boolean };
 export type FoundVar = { name: string; values: string; default: string; about: string; source: "docs" | "exe" };
 export type FoundFlag = { flag: string; value: string; about: string; verb: string };
