@@ -26,7 +26,7 @@ const code = (s) =>
 
 const problems = [];
 const usedKeys = new Set();
-for (const f of ["src/main.ts", "src/api.ts"]) {
+for (const f of fs.readdirSync(path.join(root, "src")).filter((f) => f.endsWith(".ts") && f !== "i18n.ts").map((f) => `src/${f}`)) {
   const text = fs.readFileSync(path.join(root, f), "utf8");
   const sf = ts.createSourceFile(f, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const visit = (n) => {

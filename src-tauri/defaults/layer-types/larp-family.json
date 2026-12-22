@@ -48,22 +48,32 @@
   },
   "libraries": {
     "dlss": {
+      "version": "310.9.16",
       "env": "{prefix}_DLSS_PATH"
     },
     "streamline": {
+      "version": "2.14.16",
       "env": "{prefix}_STREAMLINE_DIR"
     },
     "sdl3": {
+      "version": "3.4.20",
       "env": "{prefix}_SDL_PATH"
     },
     "fsr": {
+      "version": "2.4.0",
       "env": "{prefix}_FSR_PATH"
     },
     "xess": {
+      "version": "3.0.2",
       "env": "{prefix}_XESS_PATH"
     },
     "framewarp": {
       "env": "{prefix}_LATEWARP_PATH"
+    },
+    "d3d12": {
+      "version": "1.620.2",
+      "place": "{exeDir}\\D3D12",
+      "required": true
     }
   }
 }

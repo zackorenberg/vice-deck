@@ -254,12 +254,14 @@ darner / mods player: run G:\Game\game.exe --execute
 darner / FSR and XeSS beside the exe: run G:\Game\game.exe --execute
     DARNER_CACHE_DIR=C:\cache
     DARNER_DATA_DIR=P:\data
+    DARNER_FIDELITYFX_DIR={root}\full\fsr
     DARNER_FSR_PATH={root}\full\fsr
     DARNER_GAME_DIR=G:\Game
 darner / everything set, play: run G:\Game\game.exe --execute --layer-arg -- -game-arg
     DARNER_CACHE_DIR=C:\cache
     DARNER_DATA_DIR=P:\data
     DARNER_DLSS_PATH=C:\dlss5
+    DARNER_FIDELITYFX_DIR=C:\chosen\FSR
     DARNER_FOUND=1
     DARNER_FSR_PATH=C:\chosen\FSR
     DARNER_GAME_DIR=G:\Game
@@ -275,6 +277,7 @@ darner / everything set, preload: preload G:\Game\game.exe
     DARNER_CACHE_DIR=C:\cache
     DARNER_DATA_DIR=P:\data
     DARNER_DLSS_PATH=C:\dlss5
+    DARNER_FIDELITYFX_DIR=C:\chosen\FSR
     DARNER_FOUND=1
     DARNER_FSR_PATH=C:\chosen\FSR
     DARNER_GAME_DIR=G:\Game
@@ -291,6 +294,7 @@ darner / everything set, reference: run G:\Game\game.exe --execute --layer-arg -
     DARNER_CACHE_DIR=C:\cache
     DARNER_DATA_DIR=P:\data
     DARNER_DLSS_PATH=C:\dlss
+    DARNER_FIDELITYFX_DIR=C:\chosen\FSR
     DARNER_FOUND=1
     DARNER_FSR_PATH=C:\chosen\FSR
     DARNER_GAME_DIR=G:\Game
@@ -306,6 +310,7 @@ darner / everything set, config: config
     DARNER_CACHE_DIR=C:\cache
     DARNER_DATA_DIR=P:\data
     DARNER_DLSS_PATH=C:\dlss
+    DARNER_FIDELITYFX_DIR=C:\chosen\FSR
     DARNER_FOUND=1
     DARNER_FSR_PATH=C:\chosen\FSR
     DARNER_GAME_DIR=G:\Game

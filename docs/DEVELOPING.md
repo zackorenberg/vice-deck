@@ -114,6 +114,11 @@ into the interface and the back end reads it with `include_str!`, so it ships in
   (`arg`) or the game (`gameArg`), an entry in one shared variable (`startRow`, `append`).
 - **`starts.rs` + `testdata/starts.txt`:** every start of every type, as recorded. A change to a
   type or to `run::assemble` shows there; `UPDATE_STARTS=1 cargo test starts` accepts it.
+- **`libraries.rs` + `src/libraries.ts`:** the shared libraries: one folder per library and
+  version, checked against `runtimes.json` (`library` and `version` on a component). A type's
+  `libraries` entry with a `version` can be shared; `"version": null` can't. `effective` gives a
+  start the layer with its shared folders filled in, and `place` links or copies what has to be
+  beside the exe. `Install.libraries` holds the choice; a library that isn't ready is left out.
 - **`release-scripts/`:** the download scripts shipped in the release's `scripts` folder.
 - **`detect.rs`:** finding installs in a folder and filling in their paths.
 - **`layerdata.rs`:** a layer's own data folder: its untouched settings.ini (the settings

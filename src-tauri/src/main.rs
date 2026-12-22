@@ -14,6 +14,7 @@ mod ini;
 mod kinds;
 mod layerdata;
 mod larpdir;
+mod libraries;
 mod layertypes;
 mod model;
 mod mods;
@@ -586,7 +587,11 @@ fn get_state(st: S) -> R<AppView> {
             let cache = st.root.resolve(&i.cache_dir);
             InstallView {
                 problems: run::validate_install(&st.root, &kinds, i),
-                warnings: run::install_warnings(&st.root, i),
+                warnings: {
+                    let mut w = run::install_warnings(&st.root, i);
+                    w.extend(libraries::warnings(&st.root, &cfg, &kinds, i));
+                    w
+                },
                 shares_cache_with: cfg
                     .installs
                     .iter()
@@ -814,7 +819,9 @@ async fn portable_plan(st: State<'_, Arc<AppState>>) -> R<portable::Plan> {
     let st = st.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let cfg = st.cfg.lock().unwrap().clone();
-        Ok(portable::plan(&st.root, &cfg))
+        let ids: Vec<String> = cfg.installs.iter().map(|i| i.id.clone()).collect();
+        let kinds = st.kinds.lock().unwrap().clone();
+        Ok(portable::plan(&st.root, &cfg, &libraries::for_copy(&st.root, &cfg, &kinds, &ids)))
     })
     .await
     .map_err(|x| x.to_string())?
@@ -825,11 +832,14 @@ async fn portable_plan(st: State<'_, Arc<AppState>>) -> R<portable::Plan> {
 async fn portable_make(
     app: tauri::AppHandle,
     st: State<'_, Arc<AppState>>,
-    req: portable::Request,
+    mut req: portable::Request,
 ) -> R<String> {
     let st = st.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let cfg = st.cfg.lock().unwrap().clone();
+        let kinds = st.kinds.lock().unwrap().clone();
+        let ids: Vec<String> = req.layers.iter().map(|l| l.id.clone()).collect();
+        req.shared = libraries::for_copy(&st.root, &cfg, &kinds, &ids);
         let mut last = std::time::Instant::now();
         let mut tick = |p: portable::Progress| {
             if last.elapsed().as_millis() >= 200 || p.done == p.total {
@@ -861,6 +871,16 @@ async fn find_component_files(st: State<'_, Arc<AppState>>, component: String) -
 fn import_component_file(st: S, install_id: String, component: String, path: String) -> R<String> {
     let cfg = st.cfg.lock().unwrap().clone();
     let inst = cfg.install(&install_id).cloned().ok_or(tr!("main.add_an_install_first"))?;
+    // A library this layer shares: the file goes to the libraries folder, if it is the right one.
+    let library = setup::runtimes().components.into_iter().find(|c| c.id == component).map(|c| c.library);
+    if library.is_some_and(|l| libraries::is_shared(&inst, &l)) {
+        let dir = libraries::dir(&st.root, &cfg);
+        let r = e(libraries::add_files(&st.root, &dir, &[PathBuf::from(&path)]))?;
+        if let Some(name) = r.refused.first() {
+            return Err(tr!("libraries.refused", names = name));
+        }
+        return Ok(dir.display().to_string());
+    }
     let dest = e(setup::import_component_file(&inst, &st.root, &component, Path::new(&path)))?;
     log(&st.root, &format!("{component} file for {}: {}", inst.name, dest.display()));
     Ok(dest.display().to_string())
@@ -961,6 +981,16 @@ fn save_install(
         return Err(problems.join("\n"));
     }
     let mut cfg = st.cfg.lock().unwrap();
+    // Sharing is switched by its own buttons (`libraries_use`). A layer that is new here starts
+    // with every library its type can share.
+    install.libraries = match cfg.installs.iter().find(|i| i.id == install.id) {
+        Some(was) => was.libraries.clone(),
+        None if cfg.installs.iter().any(|i| st.root.resolve(&i.exe) == st.root.resolve(&install.exe)) => BTreeMap::new(),
+        None => {
+            let version = caps::version_of(&st.root.resolve(&install.exe), &install.name);
+            st.kinds.lock().unwrap().for_version(&install.kind, version).map(|k| libraries::all_shared(&k)).unwrap_or_default()
+        }
+    };
     if install.id.is_empty() {
         let base = util::slugify(&install.name);
         let mut id = base.clone();
@@ -1629,6 +1659,7 @@ fn launch_parts(
     let Some(kind) = st.kinds.lock().unwrap().for_version(&inst.kind, version) else {
         bail!(tr!("main.unknown_kind", kind = inst.kind))
     };
+    libraries::effective(&st.root, &cfg, &kind, &mut inst);
     Ok((player, inst, kind))
 }
 
@@ -1698,10 +1729,11 @@ fn tool(
     let parts = match launch_parts(&st, player_id, install_id.clone()) {
         Err(_) if tool == "reference" => {
             let cfg = st.cfg.lock().unwrap().clone();
-            let inst = install_id
+            let mut inst = install_id
                 .and_then(|id| cfg.install(&id).cloned())
                 .ok_or(tr!("main.no_install_selected_add_one_under"))?;
             let kind = st.kinds.lock().unwrap().kinds.get(&inst.kind).cloned().unwrap_or_default();
+            libraries::effective(&st.root, &cfg, &kind, &mut inst);
             Ok((Player::default(), inst, kind))
         }
         r => r,
@@ -2123,10 +2155,13 @@ fn tool_install(st: &AppState, install_id: Option<String>) -> Option<store::Inst
 
 fn with_setup<T>(st: &AppState, install_id: Option<String>, f: impl FnOnce(&setup::Ctx) -> T) -> T {
     let cfg = st.cfg.lock().unwrap().clone();
-    let inst = tool_install(st, install_id);
+    let mut inst = tool_install(st, install_id);
     let kind = inst
         .as_ref()
         .and_then(|i| st.kinds.lock().unwrap().kinds.get(&i.kind).cloned());
+    if let (Some(i), Some(k)) = (&mut inst, &kind) {
+        libraries::effective(&st.root, &cfg, k, i);
+    }
     let ctx = setup::Ctx {
         root: &st.root,
         install: inst.as_ref(),
@@ -2312,9 +2347,14 @@ async fn install_files(
     tauri::async_runtime::spawn_blocking(move || {
         with_setup(&st, install_id, |ctx| {
             let inst = ctx.install.ok_or(tr!("main.add_an_install_first"))?;
+            let mut files = setup::check_files(inst, ctx.root, &setup::runtimes(), ctx.kind);
+            let shared = libraries::dir(&st.root, &st.cfg.lock().unwrap()).display().to_string();
+            for f in files.iter_mut().filter(|f| libraries::is_shared(inst, &f.library)) {
+                f.shared_from = shared.clone();
+            }
             Ok(InstallFiles {
                 install_name: inst.name.clone(),
-                files: setup::check_files(inst, ctx.root, &setup::runtimes()),
+                files,
                 game: setup::check_game_files(&ctx.game_dir, &ctx.game_exe_name),
                 shaders: Some(setup::check_shader_replace(inst, ctx.root)),
                 scripts_dir: scripts_dir(&st).display().to_string(),
@@ -2511,7 +2551,9 @@ fn dlss5_parts(
 async fn dlss5_view(st: S<'_>, player_id: String) -> R<Dlss5View> {
     let (player, inst, kind, exe) = e(dlss5_parts(&st, &player_id))?;
     let exe_dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
-    let dlss_dir = if inst.dlss_path.trim().is_empty() {
+    let dlss_dir = if let Some(d) = inst.shared.get("dlss") {
+        d.clone()
+    } else if inst.dlss_path.trim().is_empty() {
         exe_dir.join("dlss")
     } else {
         st.root.resolve(&inst.dlss_path)
@@ -2563,7 +2605,9 @@ fn dlss5_add_files(st: S, player_id: String, files: Vec<String>) -> R<String> {
 fn dlss5_copy_dlss(st: S, player_id: String) -> R<String> {
     e(assert_quiet(&st))?;
     let (_, inst, _, exe) = e(dlss5_parts(&st, &player_id))?;
-    let from = if inst.dlss_path.trim().is_empty() {
+    let from = if let Some(d) = inst.shared.get("dlss") {
+        d.clone()
+    } else if inst.dlss_path.trim().is_empty() {
         exe.parent().unwrap_or(Path::new(".")).join("dlss")
     } else {
         st.root.resolve(&inst.dlss_path)
@@ -2879,7 +2923,16 @@ fn main() {
             import_component_file,
             replace_file_copies,
             perf_details,
-            perf_sessions
+            perf_sessions,
+            libraries::libraries_view,
+            libraries::libraries_layer,
+            libraries::libraries_find,
+            libraries::libraries_add,
+            libraries::libraries_repair,
+            libraries::libraries_remove_unused,
+            libraries::libraries_set_dir,
+            libraries::libraries_use,
+            libraries::libraries_replace
         ])
         .run(tauri::generate_context!())
         .expect("error while running the launcher");

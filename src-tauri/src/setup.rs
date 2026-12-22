@@ -505,6 +505,18 @@ pub struct Component {
     /// Builds of one thing, of which one is enough (the DLSS 5 model).
     pub variant_of: Option<String>,
     pub gpu: Option<String>,
+    /// The library this is (part of) and its version, for the shared libraries folder.
+    pub library: String,
+    pub version: String,
+    /// The library works without it.
+    pub extra: bool,
+    /// Few need this library: it isn't among the ones Get missing fetches.
+    pub optional: bool,
+    /// Only for the shared libraries, or for a layer type that names this version.
+    pub library_only: bool,
+    /// Where the script gets it; neither = it can only be added from a file.
+    pub archive: Option<String>,
+    pub base: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -521,6 +533,7 @@ pub fn runtimes() -> Runtimes {
 pub fn script_for(id: &str) -> &'static str {
     match id {
         "D3D12" => "Get-D3D12.cmd",
+        "D3D12v614" => "Get-D3D12-1.614.1.cmd",
         "DLSS" | "DLSSRR" => "Get-DLSS.cmd",
         "Streamline" => "Get-Streamline.cmd",
         "MFG" => "Get-MFG-Unlocker.cmd",
@@ -556,6 +569,10 @@ pub struct FileResult {
     pub copy_to: String,
     /// Files in that folder that differ from the source and were not replaced.
     pub copy_blocked: Vec<String>,
+    /// The library it is part of ("" = none), and the libraries folder if this layer has that
+    /// one shared ("" = it hasn't).
+    pub library: String,
+    pub shared_from: String,
 }
 
 fn install_field<'a>(inst: &'a Install, field: &str) -> &'a str {
@@ -575,10 +592,24 @@ pub fn for_kind(c: &Component, kind: &str) -> bool {
         || (matches!(kind, "larp-more-better" | "minixs") && c.kinds.iter().any(|k| k == "larp"))
 }
 
-/// The folder a component's files are in for this layer: a folder chosen on the Files tab,
-/// else the layer's own field (DLSS, Streamline, SDL), else its usual folder beside the exe
+/// A component is for this layer: its type names that library at that version, or doesn't name
+/// the library and the component lists the type.
+fn applies(c: &Component, id: &str, kind: Option<&Kind>) -> bool {
+    match kind.and_then(|k| k.libraries.get(&c.library)).filter(|l| !l.version.is_empty()) {
+        Some(l) => l.version == c.version && (!c.library_only || c.required),
+        None => !c.library_only && for_kind(c, id),
+    }
+}
+
+/// The folder a component's files are in for this layer: the shared libraries folder when the
+/// layer uses it for this one, else a folder chosen on the Files tab, else the layer's own field (DLSS, Streamline, SDL), else its usual folder beside the exe
 /// (the DLSS 5 ones in the layer's DLSS 5 folder).
 pub fn component_dir(inst: &Install, root: &Root, c: &Component) -> (PathBuf, bool) {
+    // A shared library: there only when its files were found right.
+    if let Some(p) = inst.shared.get(&c.library) {
+        let dir = if p.is_file() { p.parent().unwrap_or(p) } else { p };
+        return (dir.to_path_buf(), true);
+    }
     if let Some(d) = inst.file_dirs.get(&c.id).filter(|d| !d.trim().is_empty()) {
         return (root.resolve(d), true);
     }
@@ -787,7 +818,7 @@ pub fn import_component_file(inst: &Install, root: &Root, id: &str, src: &Path) 
     Ok(dest)
 }
 
-pub fn check_files(inst: &Install, root: &Root, rt: &Runtimes) -> Vec<FileResult> {
+pub fn check_files(inst: &Install, root: &Root, rt: &Runtimes, kind: Option<&Kind>) -> Vec<FileResult> {
     let exe = root.resolve(&inst.exe);
     let exe_dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
     let mut out = vec![];
@@ -795,7 +826,7 @@ pub fn check_files(inst: &Install, root: &Root, rt: &Runtimes) -> Vec<FileResult
     for c in rt
         .components
         .iter()
-        .filter(|c| for_kind(c, &inst.kind))
+        .filter(|c| applies(c, &inst.kind, kind))
         .filter(|c| !c.opt_in || crate::dlss5::folder(&exe).is_dir())
     {
         let (folder, chosen) = component_dir(inst, root, c);
@@ -881,6 +912,8 @@ pub fn check_files(inst: &Install, root: &Root, rt: &Runtimes) -> Vec<FileResult
             chosen,
             copy_to: inst.file_copy.get(&c.id).cloned().unwrap_or_default(),
             copy_blocked,
+            library: c.library.clone(),
+            shared_from: String::new(),
         });
     }
     // Builds of one thing: show the one that's there, else the first.
@@ -924,8 +957,8 @@ pub fn check_files(inst: &Install, root: &Root, rt: &Runtimes) -> Vec<FileResult
 }
 
 /// The install-files result as one check line.
-pub fn files_check(inst: &Install, root: &Root) -> Check {
-    let r = check_files(inst, root, &runtimes());
+pub fn files_check(inst: &Install, root: &Root, kind: Option<&Kind>) -> Check {
+    let r = check_files(inst, root, &runtimes(), kind);
     let bad: Vec<&FileResult> = r.iter().filter(|f| f.status == Status::Bad).collect();
     let warn: Vec<&FileResult> = r.iter().filter(|f| f.status == Status::Warn).collect();
     let title = tr!("setup.install_files");
@@ -1308,7 +1341,7 @@ fn one(
                 Check::new(id, tr!("setup.memory_and_disk"), status, notes.join(" "))
             }
         }
-        "files" => files_check(ctx.install?, ctx.root),
+        "files" => files_check(ctx.install?, ctx.root, ctx.kind),
         "dlss5" => {
             let title = tr!("setup.dlss_5");
             let exe = exe?;
@@ -1693,12 +1726,12 @@ mod tests {
         let rt = runtimes();
         let ids = |v: &[FileResult]| v.iter().map(|f| f.component.clone()).collect::<Vec<_>>();
         assert!(
-            !ids(&check_files(&inst, &r, &rt))
+            !ids(&check_files(&inst, &r, &rt, None))
                 .iter()
                 .any(|i| i.contains("DLSS5"))
         );
         fs::create_dir_all(exe_dir.join("dlss5")).unwrap();
-        let rows = ids(&check_files(&inst, &r, &rt));
+        let rows = ids(&check_files(&inst, &r, &rt, None));
         assert!(
             rows.contains(&"DLSS5Runtime".to_string())
                 && rows.contains(&"ReShadeAddon".to_string())
@@ -1710,7 +1743,7 @@ mod tests {
         // A model of the RTX 20-40 build's size shows that build, not the RTX 50 one as missing.
         let f = fs::File::create(exe_dir.join("dlss5").join("nvngx_dlssnr.dll")).unwrap();
         f.set_len(165_830_144).unwrap();
-        let res = check_files(&inst, &r, &rt);
+        let res = check_files(&inst, &r, &rt, None);
         let m = res
             .iter()
             .find(|f| f.component.starts_with("DLSS5Model"))
@@ -1769,19 +1802,19 @@ mod tests {
                 },
             ],
         };
-        let res = check_files(&inst, &r, &rt);
+        let res = check_files(&inst, &r, &rt, None);
         assert_eq!(res.len(), 2, "components of other kinds are left out");
         assert_eq!(res[0].status, Status::Bad, "required and missing");
         assert_eq!(res[0].script, "Get-D3D12.cmd");
         assert_eq!(res[1].status, Status::Info, "optional and missing");
         fs::write(exe_dir.join(r"D3D12\D3D12Core.dll"), b"other").unwrap();
         assert_eq!(
-            check_files(&inst, &r, &rt)[0].status,
+            check_files(&inst, &r, &rt, None)[0].status,
             Status::Info,
             "another version"
         );
         fs::write(exe_dir.join(r"D3D12\D3D12Core.dll"), b"right").unwrap();
-        assert_eq!(check_files(&inst, &r, &rt)[0].status, Status::Ok);
+        assert_eq!(check_files(&inst, &r, &rt, None)[0].status, Status::Ok);
         // SDL3 taken from the install's SDL folder when set.
         let sdl = t.path().join("sdl");
         fs::create_dir_all(&sdl).unwrap();
@@ -1790,7 +1823,7 @@ mod tests {
             sdl_path: sdl.display().to_string(),
             ..inst.clone()
         };
-        assert_eq!(check_files(&inst2, &r, &rt)[1].status, Status::Ok);
+        assert_eq!(check_files(&inst2, &r, &rt, None)[1].status, Status::Ok);
     }
 
     #[test]
@@ -1809,7 +1842,7 @@ mod tests {
             rt.components
                 .iter()
                 .filter(|c| c.required)
-                .all(|c| c.id == "D3D12")
+                .all(|c| c.library == "d3d12")
         );
     }
 
@@ -1861,7 +1894,7 @@ mod tests {
         for c in run(&ids, &ctx) {
             eprintln!("{:<10} {:?} {}", c.id, c.status, c.detail);
         }
-        for f in check_files(&inst, &r, &runtimes()) {
+        for f in check_files(&inst, &r, &runtimes(), None) {
             eprintln!("{:<10} {:?} {}", f.component, f.status, f.detail);
         }
     }

@@ -88,6 +88,16 @@ pub struct RunEnded {
     pub perf: Option<crate::perf::Perf>,
 }
 
+/// The components of the Files tab that a layer is told the folder of, and their libraries.
+const FILES: [(&str, &str); 6] = [
+    ("DLSS", "dlss"),
+    ("Streamline", "streamline"),
+    ("SDL3", "sdl3"),
+    ("FSR", "fsr"),
+    ("XeSS", "xess"),
+    ("FrameWarp", "framewarp"),
+];
+
 /// The environment of spec 3.2: the parent's minus every LARP_* / VODKA_* (and the kind's own
 /// prefix), plus the launch's, named with the kind's prefix.
 fn build_env(
@@ -173,14 +183,23 @@ fn build_env(
         }
     }
     // Folders chosen on the layer's Files tab for runtimes the layer is told about by a
-    // variable (FSR, XeSS, Frame Warp).
-    for (id, name) in [("FSR", "fsr"), ("XeSS", "xess"), ("FrameWarp", "framewarp")] {
+    // variable.
+    for (id, name) in FILES {
         if inst.file_copy.get(id).is_some_and(|c| !c.trim().is_empty()) {
             continue;
         }
         if let Some(d) = inst.file_dirs.get(id).filter(|d| !d.trim().is_empty()) {
             for v in library(name) {
                 set(v, root.resolve(d).display().to_string());
+            }
+        }
+    }
+    // Shared libraries, for the ones this layer uses them for (`libraries::effective`).
+    for (name, p) in &inst.shared {
+        let copied = FILES.iter().any(|(id, n)| n == name && inst.file_copy.get(*id).is_some_and(|c| !c.trim().is_empty()));
+        if !copied && kind.libraries.get(name).is_some_and(|l| l.when.is_empty()) {
+            for v in library(name) {
+                set(v, p.display().to_string());
             }
         }
     }
@@ -278,7 +297,7 @@ pub fn install_warnings(root: &Root, inst: &Install) -> Vec<String> {
     {
         v.push(tr!("run.extra_environment_has_larp_no_mods").to_string());
     }
-    if !inst.dlss_path.trim().is_empty() {
+    if !inst.dlss_path.trim().is_empty() && !inst.libraries.contains_key("dlss") {
         let d = root.resolve(&inst.dlss_path);
         if d.join("nvngx_dlss.dll").is_file() && !d.join("nvngx_dlssd.dll").is_file() {
             v.push(tr!("run.has_nvngx_dlss_dll_but_no", a0 = d.display()));
@@ -602,6 +621,22 @@ pub fn assemble(
         for (k, v) in opt_env {
             put(&mut env, k, v.map(|v| v.replace("{exeDir}", &exe_dir)));
         }
+        // A library that goes with an option (the MFG-Unlocker's file): over the option's own
+        // value when both use one variable, else only where nothing names it yet.
+        for (name, p2) in &p.inst.shared {
+            let Some(l) = p.kind.libraries.get(name) else { continue };
+            let Some((key, value)) = l.when.split_once('=') else { continue };
+            if p.kind.choice(&p.inst.options, &p.player.options, key).as_deref() != Some(value) {
+                continue;
+            }
+            let option = p.kind.launch_options.iter().find(|o| o.key == key).and_then(|o| o.env.clone());
+            for v in l.env.iter().chain(&l.also_env) {
+                let named = env.iter().any(|(k, _)| k.eq_ignore_ascii_case(v));
+                if !named || option.as_deref() == Some(v) {
+                    put(&mut env, v.clone(), Some(p2.display().to_string()));
+                }
+            }
+        }
         for (k, v) in options.append {
             join(&mut env, &k, ",", v);
         }
@@ -779,6 +814,11 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         }
         for n in crate::setup::copy_for_run(&l.install, &root) {
             crate::log(&root, &format!("files: {n}"));
+        }
+    }
+    if l.mode != Mode::Config {
+        for n in crate::libraries::place(&root, &cfg, &l.kind, &l.install) {
+            crate::log(&root, &format!("shared libraries: {n}"));
         }
     }
 

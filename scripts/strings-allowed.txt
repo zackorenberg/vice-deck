@@ -22,3 +22,5 @@ scripts\Get-DLSS5.cmd
 mono muted
 --stream-budget 6000
 LARP_RT=HARDWARE
+Get-Library.cmd
+env.ini: {v}

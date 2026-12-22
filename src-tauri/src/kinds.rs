@@ -247,6 +247,12 @@ pub struct Library {
     /// What the variable holds: `folder` (the default) or `file`.
     pub value: String,
     pub required: bool,
+    /// Only while this launch option is on: `key=value`.
+    pub when: String,
+    /// Other libraries whose files the layer looks for in the same folder.
+    pub with: Vec<String>,
+    /// The layer writes in the folder, so each one gets a folder of its own.
+    pub per_layer: bool,
 }
 
 /// Values that go together in one variable, `key=value` each (Suspect's F10 start rows).
