@@ -233,7 +233,11 @@ player's name says how things stand:
   player that uses the folder sees it too, when the layer, settings, graphics card and driver match.
 - **Needs preparing again:** it says what changed: the layer's program, the graphics driver or
   card, the console, a launch option, the shader replacements, or a setting the shaders are made
-  for (on VODKA: depth of field, vignette, dark edges and heat haze).
+  for (on VODKA: depth of field, vignette, dark edges and heat haze; from 0.9.0 also anisotropic
+  filtering).
+- **Needs preparing, the cache folder already has files:** nothing finished is on record for this
+  version. A VODKA 0.9.0 pointed at a 0.8.x cache folder starts like this. That folder is the right
+  one to use: about 10,900 of VODKA's 25,900 programs are translated again once, and the rest is kept.
 - **Partly prepared:** it was stopped or a step failed. Prepare carries on with the unfinished step.
 
 You can always play, whatever it says. The button (also on Tools, and on the layer's page) offers:
@@ -465,7 +469,8 @@ The table warns about:
 
 - missing files;
 - a cache folder inside a `.larp-root` tree, which the layer refuses;
-- a VODKA source build without its shader-replace folder;
+- a VODKA source build without its shader-replace folder, or with the shader files of another
+  folder (from 0.9.0 on, shader files and exe have to be from the same release);
 - layers that share a cache.
 
 One layer is the default. Each player can use another.
@@ -851,10 +856,21 @@ All of them run `get-runtimes.ps1` with the list in `runtimes.json` (URLs and ha
 Named options per layer type. Each sets an
 environment variable or adds a game argument after `--`:
 
-- VODKA: Resolution (`LARP_RESOLUTION`; VODKA takes it at launch only), Ultrawide, DLSS preset (`LARP_DLSS_PRESET`),
+- VODKA: Resolution (`LARP_RESOLUTION`; VODKA takes it at launch only; 13 more sizes from 0.9.0), Ultrawide, DLSS preset (`LARP_DLSS_PRESET`),
   MFG-Unlocker (`LARP_MFG_UNLOCKER` = `mfg\MFGUnlocker.dll` beside the layer), Ray
   tracing (`LARP_RT`), Performance overlay (`LARP_PERF_OVERLAY`), Pipeline banner, V-sync,
   Tearing, Intro movies (`-skipToIIS`), GPU crash diagnostics (`LARP_D3D12_DRED`).
+  Rain fix (`LARP_RAIN_FIX`: on by itself from 0.9.0, where only Off is passed) and, under
+  Advanced, DLSS INT8 for RTX 20 and 30 cards (`LARP_DLSS_INT8`; suggested on Play when Ray
+  Reconstruction is on with such a card). From 0.9.0: Black bars in cutscenes
+  (`LARP_NO_LETTERBOX`), Smooth frame pacing (`LARP_FRAME_PACING`), Full-detail reflections
+  (`LARP_FULL_REFLECTIONS`) and Less yellow cast (`LARP_COLOR_FILTER`). The last three are
+  settings too: set as a launch option, they can't be changed in F10. If the NVIDIA driver crashes
+  while it recompiles shaders in the background, try Advanced → **Driver's background shader work**
+  → Stopped (`LARP_D3D12_BG_MODE=no-work`, 0.8.0 and later). It needs Windows Developer Mode
+  (Settings → System → For developers).
+- An option that isn't set shows what the layer does then, where that is known ("On by
+  default"). Nothing is passed for it. A layer is offered the choices of its own version.
 - Tequila: VODKA's, but for the ones it doesn't have, and four of its own (see **Layers**).
 - larp: the ones larp knows (Resolution, DLSS preset, MFG-Unlocker, Ray tracing, Performance
   overlay, Tearing, GPU crash diagnostics).
@@ -883,7 +899,7 @@ Where each layer finds mods (read from their source, and checked with a test mod
 
 | Layer | Folders, in order | Off |
 |---|---|---|
-| VODKA | `LARP_MODS_DIR` when set, then `mods\` beside `vodka.exe` | `LARP_NO_MODS=1` |
+| VODKA | `LARP_MODS_DIR` when set, then `mods\` beside `vodka.exe` (from 0.9.0 the launch option Mods beside the layer can skip that one) | `LARP_NO_MODS=1` |
 | Tequila | `LARP_MODS_DIR` when set, then `mods\` beside `tequila.exe` | `LARP_NO_MODS=1` |
 | larp | `<larp root>\mods`, `mods\` beside `larp.exe`, `%LOCALAPPDATA%\larp\mods` | `LARP_NO_MODS=1` |
 
@@ -909,6 +925,11 @@ Where each layer finds mods (read from their source, and checked with a test mod
   hooks Direct3D 12 in time depends on the layer. Remove it if the game doesn't start.
 
 ## DLSS 5
+
+VODKA has a DLSS 5 of its own (Neural Rendering), without ReShade. **Tools → DLSS 5** shows its
+settings for the player at the bottom: on or off, resolution, and from 0.9.0 passes, style,
+strength, detail, local tone, skin detail, auto mask and preset, with the video memory it is
+reckoned to take (the sum VODKA's launcher uses). Use that one or the ReShade one below, not both.
 
 Experimental. DLSS 5 neural rendering through ReShade and RenoDX's DLSS 5 add-on, run on the
 layer's own DLSS calls (the sources follow

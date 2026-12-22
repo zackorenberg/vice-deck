@@ -18,12 +18,28 @@ pub struct ErrorEntry {
     pub fault_modules: Vec<String>,
     /// Offsets in the game's own code (`larp-image-*.dll`), hex.
     pub fault_offsets: Vec<String>,
+    /// Modules that called one another, the crash first, as neighbours in the crash record's stack.
+    /// An entry with them matches only such a crash.
+    pub fault_stack: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ErrorDb {
     pub version: u32,
     pub entries: Vec<ErrorEntry>,
+}
+
+/// Whether the frames of a crash record (`#1  module.dll+0x1f`) go through `modules`, one right
+/// after another.
+fn stack_has(record: &str, modules: &[String]) -> bool {
+    let frames: Vec<&str> = record
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix('#')?.split_once(' '))
+        .map(|(_, at)| at.trim().split_once("+0x").map_or("", |(module, _)| module))
+        .collect();
+    frames
+        .windows(modules.len())
+        .any(|w| w.iter().zip(modules).all(|(a, b)| a.eq_ignore_ascii_case(b)))
 }
 
 fn code_matches(v: &serde_json::Value, code: i32) -> bool {
@@ -67,8 +83,10 @@ impl ErrorDb {
             }
             let by_code =
                 code.is_some_and(|c| c != 0 && e.codes.iter().any(|v| code_matches(v, c)));
-            let wants_site = !e.fault_modules.is_empty() || !e.fault_offsets.is_empty();
-            let by_site = site.as_ref().is_some_and(|(module, offset)| {
+            let wants_stack = !e.fault_stack.is_empty();
+            let by_stack = wants_stack && crash.is_some_and(|c| stack_has(c, &e.fault_stack));
+            let wants_site = wants_stack || !e.fault_modules.is_empty() || !e.fault_offsets.is_empty();
+            let by_site = by_stack || site.as_ref().is_some_and(|(module, offset)| {
                 let m = module.to_ascii_lowercase();
                 e.fault_modules
                     .iter()
@@ -126,6 +144,9 @@ mod tests {
             m.iter().any(|e| e.id == "breakpoint"),
             "the generic entry still shows, after"
         );
+        // An archive the game could not unpack, as VODKA 0.9.0's launcher reads it.
+        let m = db.matches_crash("vodka", Some(bp), "", Some(&rec("larp-image-x.dll+0x1330a44")));
+        assert_eq!(m[0].id, "damaged-rpf");
         // A site entry never matches another site.
         let m = db.matches_crash("vodka", Some(bp), "", Some(&rec("larp-image-x.dll+0x1")));
         assert!(!m.iter().any(|e| e.id == "missing-ttdb"));
@@ -137,6 +158,17 @@ mod tests {
             Some("larp: unhandled exception 0xc0000005 at nvwgf2umx.dll+0x77"),
         );
         assert_eq!(m[0].id, "crash-nvidia-fg");
+        let stack = |second: &str| {
+            format!("larp: unhandled exception 0xc0000005 at 0x7ffb522b0000\n  r8 0x5 r9 0x6\n  #0  0x7ffb522b0000\n  #1  NvPresent64.dll+0x388d1\n  #2  {second}+0x71ffb\n  #3  sl.dlss_g.dll+0x6756c\n")
+        };
+        let m = db.matches_crash("vodka", Some(av), "", Some(&stack("RTSSHooks64.dll")));
+        assert_eq!(m[0].id, "rtss-dlss-fg");
+        let m = db.matches_crash("vodka", Some(av), "", Some(&stack("other.dll")));
+        assert!(!m.iter().any(|e| e.id == "rtss-dlss-fg"));
+        assert!(!db.matches("vodka", Some(av), "RTSSHooks64.dll+0x1").iter().any(|e| e.id == "rtss-dlss-fg"));
+        // VODKA 0.9.0 refuses older shader files with exit code 1 and this line.
+        let m = db.matches("vodka", Some(1), "Error: Incompatible lighting-tile shaders: pre-v0.9.0 shaders use an 8-bit tile layout.");
+        assert_eq!(m[0].id, "shader-pack-mismatch");
         let m = db.matches_crash("larp", Some(1), "LLVM ERROR: out of memory", None);
         assert_eq!(m[0].id, "out-of-memory");
         let m = db.matches_crash(

@@ -210,7 +210,7 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
       sel("q-mods", p.mods, [["", tr("ui.playPanel.install_s_mods_folder")], ...(kind.mods.dirEnv ? [["player", tr("ui.playPanel.own_folder_then_the_install_s")] as [string, string]] : []), ["off", tr("ui.playPanel.none")]], (v) => save({ mods: v })),
       btn(tr("ui.playPanel.manage"), () => modsDialog(p.id), "b small"))));
   }
-  const opts = kind?.launchOptions ?? [];
+  const opts = optionsOf(inst);
   const dlss = opts.find((o) => o.key === "dlss5");
   if (dlss && inst) {
     const ready = iv?.dlss5 === "ready";
@@ -259,8 +259,13 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
     h("label", { class: "check" }, h("input", { type: "checkbox", id: "q-fps", checked: S.config.showFps ?? true, onchange: (e: Event) => launcherOpt("showFps", (e.target as HTMLInputElement).checked) }), h("span", {}, tr("ui.playPanel.show_fps_and_frame_time"))),
     h("label", { class: "check" }, h("input", { type: "checkbox", id: "q-minimize", checked: S.config.minimizeWhilePlaying ?? false, onchange: (e: Event) => launcherOpt("minimizeWhilePlaying", (e.target as HTMLInputElement).checked) }), h("span", {}, tr("ui.playPanel.minimize_the_launcher")))),
     h("span", {}, tr("ui.playPanel.for_every_player_also_under_options"))));
+  // As VODKA's own launcher does: Ray Reconstruction is slow on these cards without INT8.
+  const allOptions = { ...belowOptions, ...p.options }, int8 = rest.find((o) => o.key === "dlss_int8");
+  const int8Hint = int8 && hasSince(int8.since, ver) && (allOptions.dlss_int8 || "off") === "off" && effValues.ray_reconstruction === "on" && /\bRTX\s*[23]0\d0/i.test(gpu?.name ?? "")
+    ? h("p", { class: "small", id: "q-int8" }, tr("ui.playPanel.int8_hint", { choice: choiceLabel(int8, "auto-precision") ?? "" }), " ",
+      btn(tr("ui.playPanel.int8_turn_on"), () => setOpt("dlss_int8", "auto-precision"), "b small")) : null;
   const optRow = (o: LaunchOption) => quick(o.label,
-    optControl(o, p.options[o.key] ?? "", `${above(o.key)[0]} (${choiceLabel(o, above(o.key)[1]) ?? above(o.key)[1] ?? tr("ui.playPanel.layer_default")})`, kind?.label ?? "", ver, (v) => setOpt(o.key, v), `q-opt-${o.key}`));
+    optControl(o, p.options[o.key] ?? "", `${above(o.key)[0]} (${choiceLabel(o, above(o.key)[1]) ?? above(o.key)[1] ?? unset(o, tr("ui.playPanel.layer_default"))})`, kind?.label ?? "", ver, (v) => setOpt(o.key, v), `q-opt-${o.key}`));
   // The layer's extra environment lines and command line, here too (they are the layer's).
   const extra = inst ? (() => {
     const name = `extra:${inst.id}`;
@@ -300,6 +305,7 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
     warn.length ? h("div", { class: "warn", style: "margin:10px 0" }, ...warn.map((w) => h("div", {}, `⚠ ${w}`))) : null,
     h("div", { class: "quick" }, ...items),
     changesFold(`player.${p.id}`, p.name, ownValues, joined(prof?.values ?? {}, belowOptions, prof?.options?.console || inst?.console), inst?.id, saveValues),
+    int8Hint,
     more,
     cur.sync ? syncPanel(cur) : null,
     vram,
@@ -334,14 +340,22 @@ function newPlayer() {
 }
 
 /** One select per launch option of a kind. `values` is changed in place; "" removes the key. */
-function optionFields(kind: string, values: Record<string, string>, defaultLabel: (o: LaunchOption) => string, version: string | null = null): HTMLElement[] {
-  const k = S.kindDefs?.[kind];
-  if (!k?.launchOptions?.length) return [];
+function optionFields(inst: Install, values: Record<string, string>, defaultLabel: (o: LaunchOption) => string, version: string | null = null): HTMLElement[] {
+  const k = S.kindDefs?.[inst.kind], opts = optionsOf(inst);
+  if (!k || !opts.length) return [];
   // DLSS 5 is chosen with its ReShade setup on the Play panel and in settings profiles.
   const row = (o: LaunchOption) => field(o.label, optControl(o, values[o.key] ?? "", defaultLabel(o), k.label, version, (v) => { if (v) values[o.key] = v; else delete values[o.key]; }),
     h("span", { class: "muted small" }, o.about));
-  return groupedOptions(k.launchOptions.filter((o) => o.key !== "dlss5"), row, `form-${kind}`, (kids) => h("div", {}, ...kids));
+  return groupedOptions(opts.filter((o) => o.key !== "dlss5"), row, `form-${inst.kind}`, (kids) => h("div", {}, ...kids));
 }
+/** The launch options a layer has: those of its own version, unless its type was just changed on its page. */
+export function optionsOf(inst: Install | null | undefined): LaunchOption[] {
+  if (!inst) return [];
+  const iv = S.installs.find((x) => x.install.id === inst.id && x.install.kind === inst.kind);
+  return iv?.launchOptions ?? S.kindDefs?.[inst.kind]?.launchOptions ?? [];
+}
+/** What "not set" means for an option: the layer's default, by name when its type tells. */
+export const unset = (o: LaunchOption, none = tr("ui.installForm.layer_default")) => { const v = choiceLabel(o, o.default); return v ? tr("ui.opt.default_is", { choice: v }) : none; };
 const choiceLabel = (o: LaunchOption, v: string | undefined) => o.choices.find((c) => c.value === v)?.label;
 
 /** The main graphics card, read once in the background (null when it can't be read). */
@@ -478,7 +492,7 @@ async function withRecord(undoKey: string, record: Applied | null, change: () =>
 function valueLabel(k: string, installId: string | undefined): string {
   if (!k.startsWith("option:")) return schemaKeys[installId ?? ""]?.get(k) || k;
   const o = k.slice(7), inst = S.config.installs.find((i) => i.id === installId);
-  return o === "console" ? tr("ui.playPanel.console") : (inst && S.kindDefs?.[inst.kind]?.launchOptions.find((x) => x.key === o)?.label) || o;
+  return o === "console" ? tr("ui.playPanel.console") : optionsOf(inst).find((x) => x.key === o)?.label || o;
 }
 
 /** What a player has of its own, or what a preset wrote into a profile: each setting with its value
@@ -1073,9 +1087,9 @@ async function findFileDialog(d: Install, r: FileResult) {
 /** The Launch options tab: named options, options found in the layer, command line, every-layer
  *  lines and the extra environment. */
 function launchTab(d: Install, info: typeof layerInfo, kind: Kind | undefined, ver: string | null): Kid[] {
-  const opts = optionFields(d.kind, d.options, () => tr("ui.installForm.layer_default"), ver);
+  const opts = optionFields(d, d.options, (o) => unset(o), ver);
   const pg = info?.page;
-  const named = new Set((kind?.launchOptions ?? []).map((o) => o.env).filter(Boolean) as string[]);
+  const named = new Set(optionsOf(d).map((o) => o.env).filter(Boolean) as string[]);
   // Found in the layer.
   const foundBox = h("div", { id: "found-options" });
   const drawFound = (found: Found | null | undefined) => {

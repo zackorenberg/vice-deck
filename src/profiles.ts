@@ -3,7 +3,7 @@ import { save as pickSave } from "@tauri-apps/plugin-dialog";
 import { api, type Install, type Preset, type Profile, type ReshadeProfile } from "./api";
 import { t as tr } from "./i18n";
 import { joined, parts, presetValues } from "./presets";
-import { consoleNote, consoleProfileNames, current, gpu, groupedOptions, layerVersion, optControl, presetsFor, changesFold, qualityRow, refresh, S, setSettingsTarget, settingsInstall, setView } from "./main";
+import { consoleNote, consoleProfileNames, current, gpu, groupedOptions, layerVersion, optControl, optionsOf, presetsFor, changesFold, qualityRow, refresh, S, setSettingsTarget, settingsInstall, setView } from "./main";
 import { ask, askText, btn, closeModal, copyOf, field, fold, h, modal, pickFile, pickFiles, pickFolder, run } from "./ui";
 
 // ---------- settings profiles: presets, imports, DLSS 5 and ReShade ----------
@@ -47,7 +47,7 @@ export function profileLinks(profile: Profile, inst: Install | undefined): HTMLE
     if (v) o[key] = v; else delete o[key];
     return run(() => save({ options: o }));
   };
-  const opts = kind?.launchOptions ?? [];
+  const opts = optionsOf(inst);
   const sel = (id: string, value: string, choices: [string, string][], onchange: (v: string) => unknown, title = "") =>
     h("select", { id, title, onchange: (e: Event) => onchange((e.target as HTMLSelectElement).value) }, ...choices.map(([v, l]) => h("option", { value: v, selected: v === value }, l)));
   const others = opts.filter((o) => o.key !== "dlss5");

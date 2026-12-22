@@ -62,6 +62,8 @@ export type OptionChoice = { value: string; label: string; env: string | null; g
 export type LaunchOption = {
   key: string; label: string; about: string; env: string | null; choices: OptionChoice[];
   custom?: { kind: string; min: number | null; max: number | null; unit: string } | null; identity?: boolean; retranslates?: boolean; since?: string; group?: string;
+  /** The choice the layer goes by when nothing is set. */
+  default?: string;
 };
 export type ConsoleProfile = { id: string; label: string; since: string; console: string; settings: Record<string, string>; settingsNvidia: Record<string, string>; env: Record<string, string>; options?: Record<string, string>; minVramGiB: number; about: string };
 export type QualityPreset = { id: string; label: string; about: string; settings: Record<string, string>; settingsNvidia: Record<string, string>; settingsOther: Record<string, string>;
@@ -110,7 +112,9 @@ export type Profile = { version: number; id: string; name: string; values: Recor
 export type Preset = { id: string; name: string; about: string; values: Record<string, string>; options: Record<string, string> };
 export type FoundIni = { path: string; folder: string; modified: number; values: Record<string, string> };
 export type ReshadeProfile = { version: number; id: string; name: string; about: string; dir: string; presets: string[]; preset: string; shaders: number; textures: number; strength: string; style: string; fastStart: boolean; addons: { name: string; on: boolean; managed: boolean }[] };
-export type InstallView = { install: Install; problems: string[]; warnings: string[]; sharesCacheWith: string[]; hasSchema: boolean; dlss5: string; caps?: LayerCaps; reference?: boolean; consoleProfiles?: ConsoleProfile[] };
+export type InstallView = { install: Install; problems: string[]; warnings: string[]; sharesCacheWith: string[]; hasSchema: boolean; dlss5: string; caps?: LayerCaps; reference?: boolean; consoleProfiles?: ConsoleProfile[];
+  /** The launch options of the layer's own version, when they aren't the type's newest. */
+  launchOptions?: LaunchOption[] | null };
 export type RunInfo = { pid: number; mode: string; installId: string; installName: string; playerId: string; started: string; log: string; command: string; live: boolean };
 export type AppView = {
   /** Edited data files of an older version, kept but no longer read. */

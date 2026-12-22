@@ -123,6 +123,8 @@ pub struct LaunchOption {
     pub identity: bool,
     /// The shader translator reads it: changing it re-translates the shaders it touches.
     pub retranslates: bool,
+    /// The choice the layer goes by when nothing is set, shown as that.
+    pub default: String,
     /// The first layer version that reads it (`0.8.0`); older layers get it greyed and unset.
     pub since: String,
     /// Where it is listed: "" (the main list), `advanced` or `shaderFixes` (folded shut).
