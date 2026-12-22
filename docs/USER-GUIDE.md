@@ -725,6 +725,11 @@ each one with its version, state, size and the layers that use it.
   that layer or for every layer. **Use its own files** goes back. A new layer uses the shared ones
   from the start. The layer's own files stay, so this frees no space by itself: see
   [Free up space](#free-up-space).
+- **Direct3D 12** has to be in the layer's own folder. A layer that has none there, and a cache made
+  without it, doesn't get it from **Use shared libraries**: it would then make most of its pipelines
+  again. Its row on the **Files** tab can still add it.
+- A library that the **Files** tab copies beside the exe is read from the shared folder instead
+  while it is shared.
 - **Get the missing ones…** runs a download script, after the same question as every other one.
   **Look on this PC…** copies files other layers or Downloads already have. **Add files…** takes
   files you pick. Only files whose SHA-256 Vice Deck knows are taken.

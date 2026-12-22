@@ -411,6 +411,16 @@ pub fn all_shared(kind: &Kind) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// Sharing `id` would put a file in a layer that has none there and has a cache made without it.
+/// With Direct3D 12 the layer then runs on another version and makes its pipelines again, so it
+/// is only done when that library itself is picked.
+pub fn adds_to_a_used_layer(root: &Root, kind: &Kind, inst: &Install, id: &str) -> bool {
+    let libs = catalog();
+    let Some(l) = kind.libraries.get(id) else { return false };
+    let (Some(lib), Some(to)) = (wanted(&libs, id, l), l.place.as_deref().and_then(|p| place_dir(p, &exe_dir(root, inst)))) else { return false };
+    !is_shared(inst, id) && !to.join(lib.first_file()).exists() && !crate::prepare::cache_is_empty(root, inst)
+}
+
 pub(crate) fn exe_dir(root: &Root, inst: &Install) -> PathBuf {
     root.resolve(&inst.exe).parent().unwrap_or(Path::new(".")).to_path_buf()
 }
@@ -916,7 +926,7 @@ fn view(root: &Root, cfg: &Config, kinds: &Kinds, how: Look) -> View {
                     id: i.id.clone(),
                     name: i.name.clone(),
                     shared: can.keys().filter(|id| is_shared(i, id)).count(),
-                    of: can.len(),
+                    of: can.keys().filter(|id| !adds_to_a_used_layer(root, k, i, id)).count(),
                 }
             })
             .collect(),
@@ -941,6 +951,8 @@ pub struct LayerLibrary {
     components: Vec<String>,
     /// What else names the folder, and wins: a line of the layer's, or its `env.ini`.
     set_by: Option<String>,
+    /// See `adds_to_a_used_layer`.
+    adds: bool,
 }
 
 /// What else names the library's folder for this layer, and wins over the shared one: its
@@ -1004,6 +1016,7 @@ fn layer_view(root: &Root, cfg: &Config, kinds: &Kinds, inst: &Install) -> Vec<L
             placed,
             components: lib.parts.iter().map(|p| p.id.clone()).collect(),
             set_by,
+            adds: adds_to_a_used_layer(root, &kind, inst, id),
         });
     }
     out
@@ -1139,7 +1152,10 @@ fn share(root: &Root, cfg: &mut Config, kinds: &Kinds, layers: &[String], librar
     let seen = cfg.clone();
     for i in cfg.installs.iter_mut().filter(|i| layers.is_empty() || layers.contains(&i.id)) {
         let Some(kind) = kind_of(root, kinds, i) else { continue };
-        let ids: Vec<String> = all_shared(&kind).into_keys().filter(|id| libraries.is_empty() || libraries.contains(id)).collect();
+        let ids: Vec<String> = all_shared(&kind)
+            .into_keys()
+            .filter(|id| if libraries.is_empty() { !(on && adds_to_a_used_layer(root, &kind, i, id)) } else { libraries.contains(id) })
+            .collect();
         for id in &ids {
             if on {
                 i.libraries.insert(id.clone(), SHARED.into());
@@ -1328,6 +1344,46 @@ pub(crate) mod tests {
         plain.libraries.clear();
         p.cfg.installs[0] = plain;
         assert!(!p.env(0, &[]).contains_key("LARP_DLSS_PATH"));
+    }
+
+    #[test]
+    fn sharing_wins_over_a_copy_beside_the_exe_which_counts_again_afterwards() {
+        let mut p = pc(&[("one", "larp-more-better")]);
+        let mine = p.t.path().join("mine");
+        write(&mine.join("nvngx_dlss.dll"), "mine");
+        let i = &mut p.cfg.installs[0];
+        i.dlss_path = mine.display().to_string();
+        i.file_copy.insert("DLSS".into(), "dlss".into());
+        let copies = |p: &Pc| {
+            let mut i = p.cfg.installs[0].clone();
+            effective(&p.root, &p.cfg, &p.kinds.kinds["larp-more-better"], &mut i);
+            let rt = runtimes();
+            crate::setup::copies_for(&i, &p.root, rt.components.iter().find(|c| c.id == "DLSS").unwrap()).0.len()
+        };
+        assert_eq!((p.env(0, &[])["LARP_DLSS_PATH"].clone(), copies(&p)), (mine.display().to_string(), 1));
+        p.share(true);
+        assert!(p.env(0, &[])["LARP_DLSS_PATH"].ends_with("dlss\\310.9.16"));
+        assert_eq!(copies(&p), 0);
+        p.share(false);
+        assert_eq!((p.env(0, &[])["LARP_DLSS_PATH"].clone(), copies(&p)), (mine.display().to_string(), 1));
+    }
+
+    /// larp-more-better 0.8.1 made 83,655 of its 94,943 pipelines again once it got the file.
+    #[test]
+    fn a_layer_with_a_cache_made_without_direct3d_gets_it_only_when_it_is_picked() {
+        let mut p = pc(&[("used", "larp-more-better"), ("new", "larp-more-better")]);
+        let cache = p.t.path().join("cache");
+        write(&cache.join("pipelines").join("x.bin"), "x");
+        p.cfg.installs[0].cache_dir = cache.display().to_string();
+        assert!(layer_view(&p.root, &p.cfg, &p.kinds, &p.cfg.installs[0]).iter().any(|l| l.id == "d3d12" && l.adds));
+        p.share(true);
+        assert!(!p.sdk("used").exists() && p.sdk("new").is_file());
+        let v = view(&p.root, &p.cfg, &p.kinds, Look::Changed);
+        assert_eq!(v.layers[0].shared, v.layers[0].of);
+        assert_eq!(v.layers[0].of + 1, v.layers[1].of);
+        assert!(p.place(0).is_empty() && !p.sdk("used").exists());
+        share(&p.root, &mut p.cfg, &p.kinds, &["used".into()], &["d3d12".into()], true).unwrap();
+        assert!(p.sdk("used").is_file());
     }
 
     #[test]

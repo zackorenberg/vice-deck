@@ -417,7 +417,7 @@ fn load(root: &Root, s: &Subject) -> Option<Record> {
     read_json(&record_path(root, &s.player.id, &s.inst.id, &s.console)).ok()
 }
 
-fn cache_is_empty(root: &Root, inst: &Install) -> bool {
+pub(crate) fn cache_is_empty(root: &Root, inst: &Install) -> bool {
     let dir = root.resolve(&inst.cache_dir);
     inst.cache_dir.trim().is_empty() || std::fs::read_dir(dir).map_or(true, |mut d| d.next().is_none())
 }

@@ -646,6 +646,10 @@ pub fn copies_for(inst: &Install, root: &Root, c: &Component) -> (Vec<(PathBuf, 
     let Some(sub) = inst.file_copy.get(&c.id).filter(|s| !s.trim().is_empty()) else {
         return (vec![], vec![]);
     };
+    // Read from the shared folder instead.
+    if inst.shared.contains_key(&c.library) {
+        return (vec![], vec![]);
+    }
     let exe = root.resolve(&inst.exe);
     let exe_dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
     let target = if sub.trim() == "." { exe_dir } else { exe_dir.join(sub.trim()) };

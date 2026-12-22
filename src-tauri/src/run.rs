@@ -231,10 +231,10 @@ fn build_env(
             }
         }
     }
-    // Shared libraries, for the ones this layer uses them for (`libraries::effective`).
+    // Shared libraries, for the ones this layer uses them for (`libraries::effective`). They win
+    // over a copy beside the exe, which counts again once the library is no longer shared.
     for (name, p) in &inst.shared {
-        let copied = FILES.iter().any(|(id, n)| n == name && inst.file_copy.get(*id).is_some_and(|c| !c.trim().is_empty()));
-        if !copied && kind.libraries.get(name).is_some_and(|l| l.when.is_empty()) {
+        if kind.libraries.get(name).is_some_and(|l| l.when.is_empty()) {
             for v in library(name) {
                 set(v, p.display().to_string());
             }

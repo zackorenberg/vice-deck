@@ -17,7 +17,7 @@ type LibrariesView = {
   dir: string; defaultDir: string; custom: boolean; inOneDrive: boolean; throughLink: boolean; libraries: Library[];
   layers: { id: string; name: string; shared: number; of: number }[];
 };
-export type LayerLibrary = { id: string; label: string; purpose: string; from: "shared" | "folder" | "beside" | "none"; folder: string; state: State; placed: Placed | null; components: string[]; setBy: string | null };
+export type LayerLibrary = { id: string; label: string; purpose: string; from: "shared" | "folder" | "beside" | "none"; folder: string; state: State; placed: Placed | null; components: string[]; setBy: string | null; adds?: boolean };
 type FoundLibrary = { library: string; label: string; name: string; path: string; bytes: number };
 
 const call = {
@@ -224,10 +224,12 @@ export function folderPanel(): HTMLElement {
 export function layerBar(layer: string, list: LayerLibrary[]): HTMLElement | null {
   if (!list.length) return null;
   const shared = list.filter((l) => l.from === "shared").length;
-  return h("div", { class: "row", id: "layer-shared" }, h("span", {}, layerText(shared, list.length)), h("span", { class: "spacer" }), ...layerButtons(layer, tr("ui.libs.this_layer"), shared, list.length, true));
+  const of = list.filter((l) => !l.adds).length;
+  return h("div", { class: "row", id: "layer-shared" }, h("span", {}, layerText(shared, of)), h("span", { class: "spacer" }), ...layerButtons(layer, tr("ui.libs.this_layer"), shared, of, true));
 }
 
 const setOne = (layer: string, l: LayerLibrary, on: boolean) => async () => {
+  if (on && l.adds && !await page.ask(tr("ui.libs.adds_ask", { name: l.label }), tr("ui.libs.use_this"))) return;
   const r = await call.use([layer], [l.id], on);
   await page.reload(layer);
   return notes(r, on ? tr("ui.libs.one_shared", { name: l.label }) : tr("ui.libs.one_own", { name: l.label }));
@@ -267,6 +269,6 @@ export function otherRows(layer: string, list: LayerLibrary[], files: FileResult
   return list.filter((l) => !files.some((f) => l.components.includes(f.component))).map((l) => fileLine({
     id: { "data-layer-library": l.id }, cls: MARK[l.state][0], icon: MARK[l.state][1], label: l.label, purpose: l.purpose,
     ...(l.from === "shared" ? { from: fromShared(l.folder), ...sharedLine(layer, l, null, dir) }
-      : { from: [l.from === "folder" ? tr("ui.files.from_own") : l.from === "beside" ? tr("ui.files.from_beside") : "–", h("div", { class: "muted" }, l.folder)], result: [stateText(l.state)], buttons: [shareButton(layer, l)] }),
+      : { from: [l.from === "folder" ? tr("ui.files.from_own") : l.from === "beside" ? tr("ui.files.from_beside") : "–", h("div", { class: "muted" }, l.folder)], result: [stateText(l.state), l.adds ? h("div", { class: "muted small", "data-adds": l.id }, tr("ui.libs.adds")) : null], buttons: [shareButton(layer, l)] }),
   }));
 }

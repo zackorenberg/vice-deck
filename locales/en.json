@@ -1402,6 +1402,8 @@
   "ui.freeup.waiting": "{name} still reads its own copies ({size}). Press Use shared libraries for it first.",
   "ui.libs.about": "DLSS, Streamline, FSR and the rest, kept once here instead of in every layer's folder. Only files whose checksum Vice Deck knows are used. A wrong or missing one is never used: the layer then takes its own files, as before.",
   "ui.libs.add": "Add files…",
+  "ui.libs.adds": "This layer runs without this file, and its cache was made that way. Use shared libraries leaves it out.",
+  "ui.libs.adds_ask": "Put {name} in this layer's folder? The layer has none there and its cache was made without it, so its next start makes most of its pipelines again.",
   "ui.libs.added": "Added: {names}",
   "ui.libs.added_none": "Those files are here already.",
   "ui.libs.check": "Check every file",

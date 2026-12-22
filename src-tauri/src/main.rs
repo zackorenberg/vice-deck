@@ -999,7 +999,12 @@ fn save_install(
         None if cfg.installs.iter().any(|i| st.root.resolve(&i.exe) == st.root.resolve(&install.exe)) => BTreeMap::new(),
         None => {
             let version = caps::version_of(&st.root.resolve(&install.exe), &install.name);
-            st.kinds.lock().unwrap().for_version(&install.kind, version).map(|k| libraries::all_shared(&k)).unwrap_or_default()
+            st.kinds
+                .lock()
+                .unwrap()
+                .for_version(&install.kind, version)
+                .map(|k| libraries::all_shared(&k).into_iter().filter(|(id, _)| !libraries::adds_to_a_used_layer(&st.root, &k, &install, id)).collect())
+                .unwrap_or_default()
         }
     };
     if install.id.is_empty() {
