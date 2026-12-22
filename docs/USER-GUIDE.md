@@ -723,7 +723,8 @@ each one with its version, state, size and the layers that use it.
   picks another, and can copy what is there; the old folder stays as it is.
 - **A layer you already had keeps its own files** until you press **Use shared libraries**, for
   that layer or for every layer. **Use its own files** goes back. A new layer uses the shared ones
-  from the start. The layer's own files are never deleted, so this frees no space by itself.
+  from the start. The layer's own files stay, so this frees no space by itself: see
+  [Free up space](#free-up-space).
 - **Get the missing ones…** runs a download script, after the same question as every other one.
   **Look on this PC…** copies files other layers or Downloads already have. **Add files…** takes
   files you pick. Only files whose SHA-256 Vice Deck knows are taken.
@@ -738,6 +739,30 @@ each one with its version, state, size and the layers that use it.
   under every layer.
 - ReShade and RenoDX aren't shared: they stay in the DLSS 5 folder and the ReShade profiles.
 - A portable copy takes along the libraries its layers use.
+
+### Free up space
+
+Once a layer uses the shared libraries, its own copies only take up room. **Tools → Shared
+libraries → Free up space…** lists them by layer and library, with the size and each file's
+path. Untick what should stay, press **Move to the Recycle Bin…** and confirm. The space is free
+once you empty the Recycle Bin.
+
+- Only exact copies are listed: the SHA-256 is the same as the shared file's, and both are read
+  again just before a file goes. Nothing is listed while the shared copy is missing or damaged.
+- A layer that still reads its own files is named with the size, and keeps them. Press **Use
+  shared libraries** for it first.
+- A file stays when another layer reads it, when a line in the layer's extra environment, in its
+  `env.ini` or under every layer names it or its library, and in the DLSS 5, mods and cache
+  folders. So do the files of a layer whose type Vice Deck doesn't know.
+- The Agility SDK has to be in the layer's folder: a link to the shared file takes its place. On
+  another drive than the libraries folder it stays, because a copy would free nothing.
+- A copy in a folder you chose for a layer, outside every layer's own folder, starts unticked:
+  other programs or scripts may use it.
+- A file goes only where Windows has a Recycle Bin. On a network drive it stays, and Vice Deck
+  says so. It is refused while a game or a preparation runs.
+- **To go back,** restore the files from the Recycle Bin. Until then a layer started without Vice
+  Deck, or set back to **Use its own files**, doesn't find them. Get them again under
+  [Layer files](#layer-files-and-download-scripts) if the Recycle Bin is empty.
 
 ## Layer files and download scripts
 
@@ -1113,6 +1138,8 @@ saves into it, and share that player.
   pruned backups go to `backups\_pruned`, and old snapshots go to the sync folder's
   `_to_delete`. Only **Empty…** under Tools erases anything, after showing the list and asking,
   and never the folders with copies of larp's saves or sync snapshots.
+- **Free up space** moves only exact copies of shared libraries that no layer reads, to the Recycle
+  Bin, after showing the list and asking.
 - It never writes saves while a layer is running, whether or not the launcher started it.
 - It never changes `%LOCALAPPDATA%\larp\data`, except for a player with **Keep larp's own save
   folder in step** turned on: then the player's saves are copied there after each session, and
