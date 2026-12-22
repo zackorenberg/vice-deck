@@ -75,16 +75,18 @@ export async function runScript(file: string, args: string[] = [], after?: () =>
   return r;
 }
 
-/** Yes/no in the launcher's own style; stacks above an open dialog without closing it. */
-export function ask(text: string | Node, yes = tr("ui.ask.ok")): Promise<boolean> {
+/** Yes/no in the launcher's own style; stacks above an open dialog without closing it. `forGood`:
+ *  yes can't be undone, so it is red and Enter alone cancels. */
+export function ask(text: string | Node, yes = tr("ui.ask.ok"), forGood = false): Promise<boolean> {
   return new Promise((resolve) => {
     const done = (v: boolean) => { hideDialog(bg); resolve(v); };
-    const ok = btn(yes, () => done(true), "b primary");
+    const ok = btn(yes, () => done(true), forGood ? "b danger" : "b primary");
+    const no = btn(tr("ui.ask.cancel"), () => done(false));
     const bg = h("div", { class: "modal-bg ask", onclick: (e: Event) => { if (e.target === bg) done(false); } },
       h("div", { class: "modal small-modal", ...DIALOG, onkeydown: (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); done(false); } } },
-        typeof text === "string" ? h("p", {}, text) : text, h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.ask.cancel"), () => done(false)), ok)));
+        typeof text === "string" ? h("p", {}, text) : text, h("div", { class: "row" }, h("span", { class: "spacer" }), no, ok)));
     showDialog(bg);
-    ok.focus();
+    (forGood ? no : ok).focus();
   });
 }
 

@@ -119,7 +119,9 @@ test("_to_delete is listed with its size, and erased only after a list and a yes
   await expect(q).toContainText("This is permanent");
   await expect(q.locator("#trash-saves")).toContainText("1 of them holds saves");
   await expect(q.locator("li").first()).toContainText("saves-20261202");
-  await q.getByRole("button", { name: "Cancel" }).click();
+  // Enter alone cancels.
+  await page.keyboard.press("Enter");
+  await expect(q).toHaveCount(0);
   expect(await calls(page, "trash_empty")).toHaveLength(0);
   await bin.locator('[data-empty="launcher"]').click();
   await q.getByRole("button", { name: "Erase for good" }).click();
@@ -164,5 +166,35 @@ test.describe("Settings: where each value comes from", () => {
     await expect(key(page, "Frame-rate cap").locator("select")).toBeDisabled();
     await page.locator("#only-changed").check();
     await expect(key(page, "Frame-rate cap")).toBeVisible();
+  });
+});
+
+test.describe("Layer page", () => {
+  const open = async (page: Page, tab: string) => {
+    await nav(page, "Layers");
+    await page.locator("tr", { hasText: "VODKA 0.7.0" }).locator("button", { hasText: "Edit" }).click();
+    await page.locator(`[data-layer-tab="${tab}"]`).click();
+  };
+
+  test("the Prepare tab says how the layer stands and starts a preparation or a single step", async ({ page }) => {
+    await open(page, "preload");
+    await expect(page.locator("#layer-page #prepare-status")).toContainText("Not prepared yet");
+    await page.locator('[data-step-mode="warm"] button').click();
+    expect((await calls(page, "prepare_start"))[0].args).toEqual({ playerId: "zac", installId: "vodka-070", choice: "mode:warm" });
+    // Nothing else can start while it runs.
+    await nav(page, "Layers");
+    await expect(page.locator("#layer-prepare-open")).toBeDisabled();
+    await expect(page.locator('[data-step-mode="warm"] button')).toBeDisabled();
+  });
+
+  test("the files are one table: the Files tab chooses where each comes from, Check only says it", async ({ page }) => {
+    await open(page, "files");
+    const row = page.locator('#layer-page table.files [data-component="DLSS"]');
+    await expect(row.locator(".from")).toContainText("Beside the exe");
+    await expect(row.locator("select")).toHaveCount(2);
+    await page.locator("tr", { hasText: "VODKA 0.7.0" }).locator("button", { hasText: "Check" }).click();
+    const seen = page.locator('.modal table.files [data-component="DLSS"]');
+    await expect(seen.locator(".from")).toContainText("Beside the exe");
+    await expect(seen.locator("select")).toHaveCount(0);
   });
 });

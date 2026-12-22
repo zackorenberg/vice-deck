@@ -41,6 +41,7 @@ input[type=color]::-webkit-color-swatch { border: 0; border-radius: 4px; }
 button.card { font-family: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .modal:focus { outline: none; }
+table + .panel { margin-top: 14px; }
 .trash-list { max-height: 40vh; overflow: auto; margin: 6px 0; }
 table.vars td { overflow-wrap: anywhere; vertical-align: top; }
 table.vars td:first-child { overflow-wrap: normal; }
@@ -139,6 +140,9 @@ details.more-opts summary { cursor: pointer; opacity: .85; }
 .stack > button { white-space: nowrap; }
 .cmd-row { align-items: flex-start; flex-wrap: nowrap; }
 .cmd-row > pre { flex: 1; margin: 0; white-space: pre-wrap; word-break: break-all; }
+td.from label { display: grid; gap: 2px; margin-top: 4px; color: var(--muted); }
+td.from select { max-width: 230px; }
+table.files td { overflow-wrap: anywhere; }
 table.files .stack { width: max-content; margin-left: auto; }
 /* Layer page, Preload ▾, charts */
 .tabs { margin: 10px 0 12px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }

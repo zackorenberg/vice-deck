@@ -2,6 +2,7 @@
 // tab says about each library. The back end is src-tauri/src/libraries.rs.
 import { invoke } from "@tauri-apps/api/core";
 import type { FileResult } from "./api";
+import { fileLine } from "./files";
 import { t as tr } from "./i18n";
 
 type State = "ready" | "missing" | "partial" | "damaged" | "unchecked";
@@ -232,37 +233,38 @@ const setOne = (layer: string, l: LayerLibrary, on: boolean) => async () => {
 
 export const shareButton = (layer: string, l: LayerLibrary) => btn(tr("ui.libs.use_this"), setOne(layer, l, true), "b small", { "data-share": l.id, title: l.label });
 
-function sharedLine(layer: string, l: LayerLibrary, get: string[] | null, dir: string): Kid[] {
+/** How a shared library stands with this layer, and what can be done about it. */
+function sharedLine(layer: string, l: LayerLibrary, get: string[] | null, dir: string): { result: Kid[]; buttons: Kid[] } {
   const placed: Record<Placed, string> = { linked: tr("ui.libs.placed_linked"), copied: tr("ui.libs.placed_copied"), own: tr("ui.libs.placed_own"), blocked: tr("ui.libs.placed_blocked"), waiting: tr("ui.libs.placed_waiting") };
   const bad = l.state !== "ready";
-  return [
-    h("div", { class: `small${bad ? " warn" : ""}` }, bad ? tr("ui.libs.not_used", { state: stateText(l.state) }) : l.placed ? placed[l.placed] : tr("ui.libs.from_shared", { folder: l.folder })),
-    l.setBy ? h("div", { class: "warn small" }, tr("ui.libs.set_by", { name: l.setBy })) : null,
-    h("div", { class: "row small" }, h("span", { class: "spacer" }),
+  return {
+    result: [h("div", { class: `small${bad ? " warn" : ""}` }, bad ? tr("ui.libs.not_used", { state: stateText(l.state) }) : l.placed ? placed[l.placed] : tr("ui.libs.from_shared", { folder: l.folder })),
+    l.setBy ? h("div", { class: "warn small" }, tr("ui.libs.set_by", { name: l.setBy })) : null],
+    buttons: [
       bad && get?.length && l.state !== "damaged" ? btn(tr("ui.libs.get"), () => { const [script, args] = getArgs(get, dir); return page.runScript(script, args, () => page.reload(layer)); }, "b small", { "data-get": l.id }) : null,
       l.placed === "blocked" ? btn(tr("ui.files.replace"), async () => {
         if (!await page.ask(tr("ui.libs.replace_ask", { name: l.label }), tr("ui.files.replace"))) return;
         await call.replace(layer, l.id);
         await page.reload(layer);
       }, "b small danger", { "data-replace": l.id }) : null,
-      btn(tr("ui.libs.use_own"), setOne(layer, l, false), "b small", { "data-unshare": l.id })),
-  ];
+      btn(tr("ui.libs.use_own"), setOne(layer, l, false), "b small", { "data-unshare": l.id }),
+    ],
+  };
 }
+const fromShared = (dir: string): Kid[] => [tr("ui.files.from_shared"), h("div", { class: "muted" }, dir)];
 
 /** A component of the Files tab whose library this layer has shared. */
 export function sharedRow(layer: string, l: LayerLibrary, r: FileResult): HTMLElement {
   const [cls, icon] = MARK[l.state];
-  return h("div", { class: "checkline", "data-component": r.component },
-    h("div", { class: "row" }, h("span", { class: cls }, icon), h("b", {}, r.label), h("span", { class: "badge" }, tr("ui.libs.shared"))),
-    h("div", { class: "muted small" }, r.purpose),
-    ...sharedLine(layer, l, [r.component], r.sharedFrom ?? ""));
+  return fileLine({ id: { "data-component": r.component }, cls, icon, label: r.label, required: r.required, purpose: r.purpose, from: fromShared(l.folder), ...sharedLine(layer, l, [r.component], r.sharedFrom ?? "") });
 }
 
 /** Libraries of the layer that have no row of their own there. */
 export function otherRows(layer: string, list: LayerLibrary[], files: FileResult[]): HTMLElement[] {
   const dir = files.find((f) => f.sharedFrom)?.sharedFrom ?? "";
-  return list.filter((l) => !files.some((f) => l.components.includes(f.component))).map((l) => h("div", { class: "checkline", "data-layer-library": l.id },
-    h("div", { class: "row" }, h("span", { class: MARK[l.state][0] }, MARK[l.state][1]), h("b", {}, l.label), l.from === "shared" ? h("span", { class: "badge" }, tr("ui.libs.shared")) : null, h("span", { class: "spacer" }), l.from === "shared" ? null : shareButton(layer, l)),
-    h("div", { class: "muted small" }, l.purpose),
-    ...(l.from === "shared" ? sharedLine(layer, l, null, dir) : [])));
+  return list.filter((l) => !files.some((f) => l.components.includes(f.component))).map((l) => fileLine({
+    id: { "data-layer-library": l.id }, cls: MARK[l.state][0], icon: MARK[l.state][1], label: l.label, purpose: l.purpose,
+    ...(l.from === "shared" ? { from: fromShared(l.folder), ...sharedLine(layer, l, null, dir) }
+      : { from: [l.from === "folder" ? tr("ui.files.from_own") : l.from === "beside" ? tr("ui.files.from_beside") : "–", h("div", { class: "muted" }, l.folder)], result: [stateText(l.state)], buttons: [shareButton(layer, l)] }),
+  }));
 }

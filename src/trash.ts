@@ -22,7 +22,7 @@ function confirmEmpty(b: Bin): Promise<boolean> {
     h("p", {}, tr("ui.trash.confirm", { n: b.items.length, size: kb(b.bytes), path: b.path })),
     h("p", { class: "bad" }, tr("ui.trash.for_good")),
     saves.length ? h("p", { class: "warn", id: "trash-saves" }, tr("ui.trash.has_saves", { n: saves.length })) : null,
-    h("ul", { class: "small trash-list" }, ...[...saves, ...rest].map(line))), tr("ui.trash.erase"));
+    h("ul", { class: "small trash-list" }, ...[...saves, ...rest].map(line))), tr("ui.trash.erase"), true);
 }
 
 export function trashPanel(): HTMLElement {

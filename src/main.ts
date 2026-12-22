@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { save as pickSave } from "@tauri-apps/plugin-dialog";
 import { api, checked, Perf, AppView, Check, CheckInfo, ConsoleProfile, Detected, FileResult, Found, FoundFlag, GlobalVar, GpuSummary, Install, InstallFiles, InstallView, KeyInfo, Kind, LaunchOption, LayerPage, ModFile, PortableRequest, PreloadMode, PrepareJob, PrepareStatus, QualityPreset, Player, PlayerCard, Preset, Profile, Progress, ReshadeProfile, RunEnded, Schema, SyncStatus } from "./api";
 import { t as tr } from "./i18n";
+import { fileLine, filesTable, fromWords } from "./files";
 import * as libs from "./libraries";
 import { commandDialog, fromText, startPreview } from "./startcmd";
 import { trashPanel } from "./trash";
@@ -1014,7 +1015,7 @@ function viewInstalls(m: HTMLElement) {
   for (const v of S.installs) {
     const i = v.install;
     t.append(h("tr", {}, h("td", {}, i.name, i.id === S.config.defaultInstall ? h("span", { class: "badge" }, tr("ui.badge.default")) : null),
-      h("td", {}, kindLabel(i.kind)), h("td", { class: "small" }, i.cacheDir, v.sharesCacheWith.length ? h("div", { class: "muted" }, tr("ui.installs.shared_with", { sharesCacheWith: v.sharesCacheWith.join(", ") })) : null),
+      h("td", { style: "overflow-wrap:normal" }, kindLabel(i.kind)), h("td", { class: "small" }, i.cacheDir, v.sharesCacheWith.length ? h("div", { class: "muted" }, tr("ui.installs.shared_with", { sharesCacheWith: v.sharesCacheWith.join(", ") })) : null),
       h("td", { class: "small" }, v.problems.length ? h("span", { class: "bad" }, v.problems.join(" ")) : h("span", { class: layerStatus(v) === tr("ui.layer.ready") ? "ok" : "warn" }, layerStatus(v)), ...(v.warnings ?? []).map((w) => h("div", { class: "warn" }, `⚠ ${w}`)), v.hasSchema ? (v.reference ? h("div", { class: "muted" }, tr("ui.layer.list_from_own_file")) : null) : h("div", { class: "muted" }, tr("ui.installs.no_settings_schema_yet"))),
       h("td", {}, h("div", { class: "row" },
         btn(tr("ui.installs.edit"), () => { editingInstall = structuredClone(i); layerTab = "basics"; layerInfo = null; render(); setTimeout(() => document.getElementById("layer-page")?.scrollIntoView({ block: "start" })); }),
@@ -1055,10 +1056,7 @@ async function findDialog(wider = S.config.findInstallsWider ?? false) {
   findProgress = null;
   bar.style.width = "100%";
   if (!document.body.contains(list)) return;
-  const use = (f: Detected) => { editingInstall = f.install; detectedNotes = f; closeModal(); view = "installs"; render(); };
-  list.replaceChildren(...(found.length ? found.map((f) => h("div", { class: "row", "data-found": f.install.name },
-    h("span", {}, h("b", {}, f.install.name), ` · ${foundType(f)} · ${f.layout}`, f.known ? h("span", { class: "badge" }, tr("ui.findDialog.already_added")) : null, h("div", { class: "muted small" }, f.install.exe)),
-    h("span", { class: "spacer" }), f.known ? null : btn(tr("ui.findDialog.use"), () => use(f), "b primary")))
+  list.replaceChildren(...(found.length ? found.map(foundRow)
     : [h("p", { class: "muted" }, wider ? tr("ui.findDialog.no_installs_found") : tr("ui.findDialog.no_installs_found_tick_the_box"))]));
   status.textContent = tr("ui.findDialog.install_found_not_added_yet", { length: found.length, length2: found.filter((f) => !f.known).length });
 }
@@ -1067,14 +1065,23 @@ void listen<{ done: number; total: number; folder: string }>("find-progress", (e
 
 let detectedNotes: Detected | null = null;
 const foundType = (f: Detected) => (f.install.kind ? kindLabel(f.install.kind) : tr("ui.typeFiles.not_recognised"));
+/** Fills the new-layer form in from a folder that was found. */
+function useFound(f: Detected) {
+  editingInstall = f.install;
+  detectedNotes = f;
+  layerTab = "basics";
+  closeModal();
+  view = "installs";
+  render();
+}
+const foundRow = (f: Detected) => h("div", { class: "row", "data-found": f.install.name },
+  h("span", {}, h("b", {}, f.install.name), ` · ${foundType(f)} · ${f.layout}`, f.known ? h("span", { class: "badge" }, tr("ui.findDialog.already_added")) : null, h("div", { class: "muted small" }, f.install.exe)),
+  h("span", { class: "spacer" }), f.known ? null : btn(tr("ui.findDialog.use"), () => useFound(f), "b primary"));
 function showFound(found: Detected[], none: string) {
   if (!found.length) return none;
-  const use = (f: Detected) => { editingInstall = f.install; detectedNotes = f; closeModal(); render(); };
-  if (found.length === 1) { use(found[0]); return tr("ui.showFound.filled_in_from_the_folder_check"); }
+  if (found.length === 1) { useFound(found[0]); return tr("ui.showFound.filled_in_from_the_folder_check"); }
   modal(h("h2", {}, tr("ui.showFound.found")), h("p", { class: "muted" }, tr("ui.showFound.pick_one_to_fill_in_the")),
-    ...found.map((f) => h("div", { class: "row" },
-      h("span", {}, h("b", {}, f.install.name), ` · ${foundType(f)} · ${f.layout}`, h("div", { class: "muted small" }, f.install.exe)),
-      h("span", { class: "spacer" }), btn(tr("ui.showFound.use"), () => use(f)))));
+    ...found.map(foundRow), h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.findDialog.close"), closeModal)));
 }
 
 type LayerTab = "basics" | "files" | "launch" | "inis" | "preload";
@@ -1185,7 +1192,7 @@ function layerTabBody(d: Install, tab: LayerTab, info: typeof layerInfo, kind: K
     (dlss5Path[0] as HTMLInputElement).id = "install-dlss5-dir";
     const rows = !d.id ? [h("p", { class: "muted" }, tr("ui.layer.save_first"))] : !info?.files ? [loading()] : info.files.files.map((r) => fileRow(d, r));
     const shared = d.id && info?.files ? info.libraries ?? [] : [];
-    return [intro(tr("ui.layer.files_about")), libs.layerBar(d.id, shared), ...rows, ...libs.otherRows(d.id, shared, info?.files?.files ?? []),
+    return [intro(tr("ui.layer.files_about")), libs.layerBar(d.id, shared), ...(d.id && info?.files ? [filesTable([...rows, ...libs.otherRows(d.id, shared, info.files.files)])] : rows),
       fold("layer-folders", { id: "layer-folders" }, tr("ui.layer.folders"),
         field(tr("ui.installForm.shader_replace"), ...path("shaderReplace")), field(tr("ui.installForm.dlss_folder"), ...path("dlssPath")), field(tr("ui.installForm.streamline_folder"), ...path("streamlineDir")), field(tr("ui.installForm.sdl_folder"), ...path("sdlPath")),
         field(tr("ui.installForm.dlss5_folder"), ...dlss5Path))];
@@ -1218,11 +1225,22 @@ function layerTabBody(d: Install, tab: LayerTab, info: typeof layerInfo, kind: K
       files.length ? h("p", { class: "muted small" }, tr("ui.layer.other_inis_about")) : h("p", { class: "muted small" }, tr("ui.layer.no_other_inis")),
       ...files];
   }
-  // Preload & pipelines.
+  // Prepare: for the current player, as on Play, and with every single step at hand.
   const modes = kind?.preloadModes ?? [];
   const pg = info?.page;
+  const saved = S.config.installs.find((i) => i.id === d.id);
+  const p = current()?.player;
+  const busy = !!S.running || !!activeJob();
+  let last: PrepareStatus | null = null;
   return [intro(tr("ui.layer.preload_about")),
-    modes.length ? h("div", { id: "preload-modes" }, ...modes.map((m) => h("div", { style: "margin:6px 0" }, h("b", {}, m.label), h("div", { class: "muted small" }, m.about)))) : h("p", { class: "muted" }, tr("ui.layer.no_preload_modes")),
+    !saved ? h("p", { class: "muted" }, tr("ui.layer.save_first")) : !p ? h("p", { class: "muted" }, tr("ui.players.pick_a_player")) : h("div", { class: "row", id: "layer-prepare" },
+      h("div", { style: "flex:1" }, h("div", { class: "muted small" }, tr("ui.layer.prepare_for", { name: p.name })), prepareStatusLine(p, saved, (s) => { last = s; })),
+      btn(tr("ui.prepare.prepare"), () => prepareDialog(p, saved, last), "b primary", { id: "layer-prepare-open", disabled: busy })),
+    modes.length ? h("h4", {}, tr("ui.layer.single_steps")) : null,
+    modes.length ? h("div", { id: "preload-modes" }, ...modes.map((m) => h("div", { class: "checkline", "data-step-mode": m.id },
+      h("div", { class: "row" }, h("b", {}, m.label), h("span", { class: "spacer" }),
+        saved && p ? btn(tr("ui.preload.run"), () => startPrepare(p, saved, `mode:${m.id}`), "b small", { disabled: busy }) : null),
+      h("div", { class: "muted small" }, m.about)))) : h("p", { class: "muted" }, tr("ui.layer.no_preload_modes")),
     kind?.pipelineLibrary ? h("h4", {}, tr("ui.library.title")) : null,
     kind?.pipelineLibrary ? (!d.id ? h("p", { class: "muted" }, tr("ui.layer.save_first")) : !pg ? loading() : h("div", { id: "layer-library" },
       h("p", {}, pg.libraryMissing ? tr("ui.library.layer_missing", { n: pg.libraryMissing.toLocaleString(), total: pg.libraryPipelines.toLocaleString() }) : tr("ui.library.layer_has_all", { total: pg.libraryPipelines.toLocaleString() })),
@@ -1254,9 +1272,14 @@ function fileRow(d: Install, r: FileResult): HTMLElement {
   const args = scriptArgs(r.script, exeDir);
   const lib = layerInfo?.libraries?.find((l) => l.components.includes(r.component));
   if (lib && r.sharedFrom) return libs.sharedRow(d.id, lib, r);
-  return h("div", { class: "checkline", "data-component": r.component },
-    h("div", { class: "row" }, h("span", { class: CLS[r.status] }, ICON[r.status]), h("b", {}, r.label), r.required ? h("span", { class: "badge" }, tr("ui.badge.required")) : null,
-      h("span", { class: "small" }, r.detail), h("span", { class: "spacer" }),
+  return fileLine({
+    id: { "data-component": r.component }, cls: CLS[r.status], icon: ICON[r.status], label: r.label, required: r.required, purpose: r.purpose,
+    from: [...fromWords(r, exeDir), h("label", {}, tr("ui.files.where"), whereSel), h("label", {}, tr("ui.files.how"), howSel)],
+    result: [r.detail,
+      r.copyBlocked?.length ? h("div", { class: "warn" }, tr("ui.files.copy_blocked", { files: r.copyBlocked.join(", "), to: r.copyTo ?? "" })) : null,
+      r.component === "FrameWarp" ? h("div", { class: "muted" }, tr("ui.files.framewarp_note")) : null],
+    buttons: [
+      r.status === "ok" ? null : btn(tr("ui.files.get"), () => runScript(r.script, args, () => loadLayerInfo(d.id)), "b small primary", { title: r.script }),
       btn(tr("ui.files.find"), () => findFileDialog(d, r), "b small", { "data-find": r.component }),
       btn(tr("ui.files.import"), async () => {
         const f = await pickFile(undefined, ["dll"]);
@@ -1265,12 +1288,10 @@ function fileRow(d: Install, r: FileResult): HTMLElement {
         await loadLayerInfo(d.id);
         return tr("ui.files.imported", { to });
       }, "b small"),
-      r.status === "ok" ? null : btn(tr("ui.files.get"), () => runScript(r.script, args, () => loadLayerInfo(d.id)), "b small", { title: r.script })),
-    h("div", { class: "muted small" }, r.purpose, " · ", r.folder),
-    h("div", { class: "row small" }, h("span", {}, tr("ui.files.where")), whereSel, h("span", {}, tr("ui.files.how")), howSel, lib ? libs.shareButton(d.id, lib) : null),
-    r.copyBlocked?.length ? h("div", { class: "row warn small" }, tr("ui.files.copy_blocked", { files: r.copyBlocked.join(", "), to: r.copyTo ?? "" }), h("span", { class: "spacer" }),
-      btn(tr("ui.files.replace"), async () => { const n = await api.replaceFileCopies(d.id, r.component); await loadLayerInfo(d.id); return tr("ui.files.replaced", { n }); }, "b small danger")) : null,
-    r.component === "FrameWarp" ? h("div", { class: "muted small" }, tr("ui.files.framewarp_note")) : null);
+      lib ? libs.shareButton(d.id, lib) : null,
+      r.copyBlocked?.length ? btn(tr("ui.files.replace"), async () => { const n = await api.replaceFileCopies(d.id, r.component); await loadLayerInfo(d.id); return tr("ui.files.replaced", { n }); }, "b small danger") : null,
+    ],
+  });
 }
 
 /** "Find on this PC": copies of a runtime's file in other layers, NVIDIA's folder and Downloads. */
@@ -1636,16 +1657,16 @@ function scriptArgs(script: string, exeDir: string, dlss5Dir?: string | null, gp
 }
 
 function fileRows(f: InstallFiles, exeDir: string, again?: () => unknown): HTMLElement {
-  const t = h("table", { class: "files" }, h("tr", {}, ...["", tr("ui.fileRows.component"), tr("ui.fileRows.result"), ""].map((x) => h("th", {}, x))));
-  for (const r of f.files) {
+  const t = filesTable(f.files.map((r) => {
     const [script, args] = r.sharedFrom ? libs.getArgs([r.component], r.sharedFrom) : [r.script, scriptArgs(r.script, exeDir, f.dlss5Dir)];
     const cmd = [`"${f.scriptsDir}\\${script}"`, ...args.map((a) => `"${a}"`)].join(" ");
-    t.append(h("tr", { "data-component": r.component }, h("td", { class: CLS[r.status] }, ICON[r.status]), h("td", {}, h("b", {}, r.label), r.required ? h("span", { class: "badge" }, tr("ui.badge.required")) : null, h("div", { class: "muted small" }, r.purpose)),
-      h("td", { class: "small" }, r.detail),
-      h("td", {}, r.status === "ok" ? null : h("div", { class: "stack" },
+    return fileLine({
+      id: { "data-component": r.component }, cls: CLS[r.status], icon: ICON[r.status], label: r.label, required: r.required, purpose: r.purpose, from: fromWords(r, exeDir), result: [r.detail],
+      buttons: r.status === "ok" ? [] : [
         btn(tr("ui.fileRows.run"), () => runScript(script, args, again), "b primary", { "data-run-script": script, title: script }),
-        btn(tr("ui.fileRows.copy_command"), async () => { await navigator.clipboard.writeText(cmd); return tr("ui.fileRows.copied", { cmd: cmd }); }, "b", { title: cmd })))));
-  }
+        btn(tr("ui.fileRows.copy_command"), async () => { await navigator.clipboard.writeText(cmd); return tr("ui.fileRows.copied", { cmd: cmd }); }, "b", { title: cmd })],
+    });
+  }));
   return h("div", {}, checkRow(f.game), f.shaders ? checkRow(f.shaders) : null, t,
     h("p", { class: "muted small" }, tr("ui.fileRows.the_launcher_downloads_nothing_the_scripts")),
     h("div", { class: "row" }, btn(tr("ui.fileRows.open_scripts_folder"), () => api.open(f.scriptsDir)), btn(tr("ui.fileRows.open_install_folder"), () => api.open(exeDir))));
@@ -1676,7 +1697,10 @@ async function afterAddInstall(inst: Install, added: boolean) {
       const n = await api.pipelineSeed(inst.id);
       libBox!.replaceChildren(h("p", { class: "ok" }, tr("ui.library.copied_in", { n: n.toLocaleString(), name: inst.name })));
     }, "b primary"))) : null;
-  modal(h("h2", {}, added ? tr("ui.afterAddInstall.added", { name: inst.name }) : `${inst.name}`), libBox, h("h3", {}, tr("ui.afterAddInstall.install_files")), fileRows(f, exeFolder(inst), async () => { const f2 = await api.installFiles(inst.id); document.querySelector(".modal table.files")?.parentElement?.replaceWith(fileRows(f2, exeFolder(inst))); }),
+  const files = h("div", {});
+  const showFiles = (x: InstallFiles): void => files.replaceChildren(fileRows(x, exeFolder(inst), async () => showFiles(await api.installFiles(inst.id))));
+  showFiles(f);
+  modal(h("h2", {}, added ? tr("ui.afterAddInstall.added", { name: inst.name }) : `${inst.name}`), libBox, h("h3", {}, tr("ui.afterAddInstall.install_files")), files,
     h("h3", {}, tr("ui.afterAddInstall.pc_checks_that_need_administrator_rights")), adminBox,
     h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.afterAddInstall.close"), closeModal, "b primary")));
 }
