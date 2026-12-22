@@ -90,7 +90,8 @@ pub struct RunEnded {
 
 /// The environment of spec 3.2: the parent's minus every LARP_* / VODKA_* (and the kind's own
 /// prefix), plus the launch's, named with the kind's prefix.
-pub fn build_env(
+fn build_env(
+    parent: impl Iterator<Item = (String, String)>,
     cfg: &Config,
     root: &Root,
     inst: &Install,
@@ -98,7 +99,7 @@ pub fn build_env(
     data_dir: &Path,
 ) -> Vec<(String, String)> {
     let own = format!("{}_", kind.prefix().to_ascii_uppercase());
-    let mut env: Vec<(String, String)> = std::env::vars()
+    let mut env: Vec<(String, String)> = parent
         .filter(|(k, _)| {
             let u = k.to_ascii_uppercase();
             !u.starts_with("LARP_") && !u.starts_with("VODKA_") && !u.starts_with(&own)
@@ -312,9 +313,6 @@ pub struct Launch {
     pub player: Player,
     pub args: Vec<String>,
     pub extra_env: Vec<(String, String)>,
-    /// A console profile's (PS5 Pro) settings.ini values and variables, for Play and Preload.
-    pub console_settings: std::collections::BTreeMap<String, String>,
-    pub console_env: Vec<(String, String)>,
     /// Minimized and quiet until the layer exits: its output goes straight to the log file.
     pub idle: bool,
 }
@@ -507,6 +505,141 @@ impl Scan {
     }
 }
 
+/// Everything a start's command and variables are made from.
+pub struct Parts<'a> {
+    pub cfg: &'a Config,
+    pub root: &'a Root,
+    pub kinds: &'a Kinds,
+    pub inst: &'a Install,
+    pub kind: &'a Kind,
+    pub player: &'a Player,
+    pub mode: Mode,
+    pub data_dir: &'a Path,
+    pub player_mods: &'a Path,
+    pub version: Option<crate::kinds::Ver>,
+    /// What `dlss5_for_run` returned.
+    pub dlss5_env: &'a [(String, String)],
+    /// The mode's own command (`tool_start`).
+    pub args: &'a [String],
+    pub extra_env: &'a [(String, String)],
+}
+
+/// The one place a start's arguments and variables are put together. It reads and writes no
+/// file of its own beyond looking for the FSR and XeSS folders beside the exe.
+pub fn assemble(
+    parent: impl Iterator<Item = (String, String)>,
+    p: &Parts,
+) -> (Vec<String>, Vec<(String, String)>) {
+    let mut env = build_env(parent, p.cfg, p.root, p.inst, p.kind, p.data_dir);
+    let mut put = |k: String, v: Option<String>| {
+        env.retain(|(ek, _)| !ek.eq_ignore_ascii_case(&k));
+        if let Some(v) = v {
+            env.push((k, v));
+        }
+    };
+    let mut args = p.args.to_vec();
+    if matches!(p.mode, Mode::Play | Mode::Preload) {
+        let (mut opt_env, game_args) =
+            option_env(p.kind, p.inst, p.player, p.player_mods, p.version);
+        // Launch options always go as launch variables, never into settings.ini; an option
+        // this kind doesn't list is still passed under its own prefix (another kind's name).
+        opt_env.extend(p.kind.foreign_options(p.kinds, &p.inst.options, &p.player.options));
+        let exe = p.root.resolve(&p.inst.exe);
+        let exe_dir = exe.parent().unwrap_or(Path::new(".")).display().to_string();
+        for (k, v) in opt_env {
+            put(k, v.map(|v| v.replace("{exeDir}", &exe_dir)));
+        }
+        for (k, v) in p.dlss5_env {
+            put(k.clone(), Some(v.clone()));
+        }
+        args = with_game_args(args, &game_args);
+    }
+    // The layer's own extra arguments, for the runs that start the game.
+    let starts_game = matches!(p.mode, Mode::Play | Mode::Reference)
+        || (p.mode == Mode::Preload && p.kind.preload.as_ref().is_none_or(|x| x.mode != "command"));
+    if starts_game {
+        args = with_layer_args(args, &p.inst.args, &p.inst.game_args);
+    }
+    for (k, v) in p.extra_env {
+        put(k.clone(), Some(v.clone()));
+    }
+    (args, env)
+}
+
+/// The mode, command and extra variables of one of the layer's tools: `play`, `reference`,
+/// `preload`, `preload:<variant>`, `translate:<mode>` or `config`. `takes_console`: the
+/// layer's translate command accepts `--console`.
+pub fn tool_start(
+    kind: &Kind,
+    cfg: &Config,
+    root: &Root,
+    console: &str,
+    tool: &str,
+    takes_console: bool,
+) -> Result<(Mode, Vec<String>, Vec<(String, String)>)> {
+    let no_mode = |mode: &str| {
+        anyhow::anyhow!(tr!(
+            "main.has_no_preparation_mode",
+            label = kind.label,
+            mode = mode
+        ))
+    };
+    Ok(match tool {
+        "play" => (Mode::Play, expand(&kind.play, cfg, root, console), vec![]),
+        "reference" => (Mode::Reference, expand(&kind.play, cfg, root, console), vec![]),
+        "config" => (Mode::Config, vec!["config".into()], vec![]),
+        t if t == "preload" || t.starts_with("preload:") => {
+            let Some(pre) = kind.preload.clone() else {
+                bail!(tr!("main.this_kind_has_no_preload"));
+            };
+            let env = if pre.mode == "env-exit" {
+                pre.env.into_iter().collect()
+            } else {
+                vec![]
+            };
+            // `command`: the layer's own preparation command (Darner's `preload`, mandy's
+            // `first-start`), which ends by itself.
+            let template = if pre.mode == "command" && !pre.args.is_empty() {
+                &pre.args
+            } else {
+                &kind.play
+            };
+            // `preload:<variant>`: the kind's extra arguments for that choice (Darner's `--all`).
+            let mut args = expand(template, cfg, root, console);
+            if let Some(v) = t.strip_prefix("preload:") {
+                let extra = pre.variants.get(v).ok_or_else(|| no_mode(v))?;
+                let at = args.iter().position(|a| a == "--").unwrap_or(args.len());
+                args.splice(at..at, extra.iter().cloned());
+            }
+            (Mode::Preload, args, env)
+        }
+        "translate" | "translate:full" | "translate:balanced" | "translate:fast" => {
+            let Some(template) = &kind.translate else {
+                bail!(tr!("main.this_kind_cannot_translate_shaders_on"));
+            };
+            let mode = tool.strip_prefix("translate:").unwrap_or("full");
+            let prepare = if kind.prepare_modes.is_empty() {
+                vec![]
+            } else {
+                kind.prepare_modes.get(mode).cloned().ok_or_else(|| no_mode(mode))?
+            };
+            // `{prepareConsoleArgs}`: the console, only for a layer whose preparation takes
+            // it (VODKA 0.8.0; older ones refuse the unknown flag).
+            let template: Vec<String> = template
+                .iter()
+                .flat_map(|a| match a.as_str() {
+                    "{prepareConsoleArgs}" if takes_console => vec!["{consoleArgs}".to_string()],
+                    "{prepareConsoleArgs}" => vec![],
+                    "{prepareArgs}" => prepare.clone(),
+                    _ => vec![a.clone()],
+                })
+                .collect();
+            (Mode::Translate, expand(&template, cfg, root, console), vec![])
+        }
+        _ => bail!(tr!("main.unknown_tool", tool = tool)),
+    })
+}
+
 /// Prepare and start; returns at once. The waiter thread does the post-run steps and emits `run-ended`.
 pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo> {
     let cfg = state.cfg.lock().unwrap().clone();
@@ -567,7 +700,6 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             &cfg,
             &l.install,
             &l.player,
-            &l.console_settings,
         )?;
         if l.kind.bindings_env.is_some() {
             ensure_bindings(&players_root, &pp)?;
@@ -584,13 +716,13 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
     }
 
     let exe = root.resolve(&l.install.exe);
-    let mut env = build_env(&cfg, &root, &l.install, &l.kind, &run_data);
-    let mut args = l.args.clone();
+    let mut dlss5_env = vec![];
+    let mut version = None;
     if l.mode == Mode::Play || l.mode == Mode::Preload {
         if l.player.mods == "player" {
             fs::create_dir_all(pp.mods())?;
         }
-        let dlss5_env = dlss5_for_run(&root, &exe, &l.kind, &l.install, &l.player, &pp.mods())?;
+        dlss5_env = dlss5_for_run(&root, &exe, &l.kind, &l.install, &l.player, &pp.mods())?;
         if l.player.sync_larp_folder && l.mode == Mode::Play {
             match crate::larpdir::pull_here(&pp) {
                 Ok(0) => {}
@@ -604,63 +736,24 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
                 Err(x) => crate::log(&root, &format!("reading larp's own folder failed: {x:#}")),
             }
         }
-        let version = crate::caps::version(&root, &l.install, &l.kind);
-        let (mut opt_env, game_args) =
-            option_env(&l.kind, &l.install, &l.player, &pp.mods(), version);
-        // Launch options always go as launch variables, never into settings.ini; an option
-        // this kind doesn't list is still passed under its own prefix (another kind's name).
-        let foreign = l.kind.foreign_options(
-            &state.kinds.lock().unwrap(),
-            &l.install.options,
-            &l.player.options,
-        );
-        opt_env.extend(foreign);
-        let exe_dir = exe.parent().unwrap_or(Path::new(".")).display().to_string();
-        for (k, v) in opt_env {
-            let v = v.map(|v| v.replace("{exeDir}", &exe_dir));
-            env.retain(|(ek, _)| !ek.eq_ignore_ascii_case(&k));
-            if let Some(v) = v {
-                env.push((k, v));
-            }
-        }
-        for (k, v) in dlss5_env {
-            env.retain(|(ek, _)| !ek.eq_ignore_ascii_case(&k));
-            env.push((k, v));
-        }
-        // A console profile's variables (PS5 Pro on larp-more-better), under launch options
-        // the player chose: those are set above and win.
-        for (k, v) in &l.console_env {
-            let chosen = l.kind.launch_options.iter().any(|o| {
-                o.env.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(k))
-                    && (l.player.options.get(&o.key).is_some_and(|x| !x.is_empty())
-                        || l.install.options.get(&o.key).is_some_and(|x| !x.is_empty()))
-            });
-            // `{monitorResolution}`: the main monitor's own size; left out when unknown.
-            let v = if v.contains("{monitorResolution}") {
-                match app.primary_monitor().ok().flatten().map(|m| *m.size()) {
-                    Some(sz) => v.replace("{monitorResolution}", &format!("{}x{}", sz.width, sz.height)),
-                    None => continue,
-                }
-            } else {
-                v.clone()
-            };
-            if !chosen {
-                env.retain(|(ek, _)| !ek.eq_ignore_ascii_case(k));
-                env.push((k.clone(), v));
-            }
-        }
-        args = with_game_args(args, &game_args);
+        version = crate::caps::version(&root, &l.install, &l.kind);
     }
-    // The layer's own extra arguments, for the runs that start the game.
-    let starts_game = matches!(l.mode, Mode::Play | Mode::Reference)
-        || (l.mode == Mode::Preload && l.kind.preload.as_ref().is_none_or(|p| p.mode != "command"));
-    if starts_game {
-        args = with_layer_args(args, &l.install.args, &l.install.game_args);
-    }
-    for (k, v) in &l.extra_env {
-        env.retain(|(ek, _)| !ek.eq_ignore_ascii_case(k));
-        env.push((k.clone(), v.clone()));
-    }
+    let kinds = state.kinds.lock().unwrap().clone();
+    let (args, env) = assemble(std::env::vars(), &Parts {
+        cfg: &cfg,
+        root: &root,
+        kinds: &kinds,
+        inst: &l.install,
+        kind: &l.kind,
+        player: &l.player,
+        mode: l.mode,
+        data_dir: &run_data,
+        player_mods: &pp.mods(),
+        version,
+        dlss5_env: &dlss5_env,
+        args: &l.args,
+        extra_env: &l.extra_env,
+    });
     let log_dir = if l.mode == Mode::Play {
         pp.logs()
     } else {
@@ -1627,7 +1720,8 @@ mod tests {
                 ..Default::default()
             };
             build_env(
-                &cfg,
+            std::env::vars(),
+            &cfg,
                 &root,
                 &inst,
                 &kinds.kinds[kind],
@@ -1725,7 +1819,9 @@ mod tests {
             bindings_env: Some("LARP_MNK_BINDINGS".into()),
             ..Default::default()
         };
-        let env = build_env(&cfg, &root, &inst, &kind, Path::new("C:\\P\\data"));
+        let env = build_env(
+            std::env::vars(),
+            &cfg, &root, &inst, &kind, Path::new("C:\\P\\data"));
         assert!(
             install_warnings(&root, &inst)
                 .iter()
@@ -1889,6 +1985,7 @@ mod tests {
             ..Default::default()
         };
         let env = build_env(
+            std::env::vars(),
             &Config::default(),
             &root,
             &inst,

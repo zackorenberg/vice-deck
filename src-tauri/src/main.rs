@@ -28,6 +28,8 @@ mod saves;
 mod scripts;
 mod settings;
 mod setup;
+#[cfg(test)]
+mod starts;
 mod store;
 mod sync;
 mod update;
@@ -1625,51 +1627,6 @@ fn launch_parts(
     Ok((player, inst, kind))
 }
 
-/// What a console choice means for a run: the `--console` value, and a console profile's
-/// settings and variables (PS5 Pro) when the layer has that profile in this version. A profile
-/// the layer lacks counts as its console alone (PS5 Pro → Series X).
-struct ConsoleParts {
-    console: String,
-    settings: BTreeMap<String, String>,
-    env: Vec<(String, String)>,
-}
-
-fn console_parts(st: &AppState, _kind: &kinds::Kind, _inst: &Install, value: &str) -> ConsoleParts {
-    // The console is only a console (Series X / Series S). PS5 Pro is a quality preset now (its
-    // settings.ini values, for any layer); a value saved as PS5 Pro before starts with the
-    // layer's own console, never `--console series-x` with changed settings.
-    ConsoleParts {
-        console: st.kinds.lock().unwrap().console_of(value),
-        settings: BTreeMap::new(),
-        env: vec![],
-    }
-}
-
-#[allow(dead_code)]
-/// A console profile's `key = value` list from the layer's own files (larp-more-better's
-/// `bin\presets\launcher\PS5 Pro.ini`), looked for beside the exe and in the folders above.
-/// Lines naming the launcher's own keys (`launcher.*`, `game.*`) are left out.
-fn console_profile_file(exe: &Path, rel: &str) -> Option<BTreeMap<String, String>> {
-    if rel.trim().is_empty() {
-        return None;
-    }
-    let mut dir = exe.parent();
-    for _ in 0..4 {
-        let d = dir?;
-        if let Ok(t) = util::read_text(&d.join(rel)) {
-            let v: BTreeMap<String, String> = ini::read_values(&t)
-                .into_iter()
-                .filter(|(k, _)| !k.contains('.'))
-                .collect();
-            if !v.is_empty() {
-                return Some(v);
-            }
-        }
-        dir = d.parent();
-    }
-    None
-}
-
 /// The console value in effect: the player's own, else the install's (a settings profile's
 /// is put there by `launch_parts`).
 fn console_value(player: &Player, install: &Install) -> String {
@@ -1693,8 +1650,8 @@ fn play(
 ) -> R<run::RunInfo> {
     let (player, install, kind) = e(launch_parts(&st, player_id, install_id))?;
     let cfg = st.cfg.lock().unwrap().clone();
-    let cp = console_parts(&st, &kind, &install, &console_value(&player, &install));
-    let args = run::expand(&kind.play, &cfg, &st.root, &cp.console);
+    let console = console_value(&player, &install);
+    let (mode, args, extra_env) = e(run::tool_start(&kind, &cfg, &st.root, &console, "play", false))?;
     let shared = if player.sync_id.is_empty() {
         None
     } else {
@@ -1706,14 +1663,12 @@ fn play(
         app,
         st.inner().clone(),
         run::Launch {
-            mode: run::Mode::Play,
+            mode,
             install,
             kind,
             player,
             args,
-            extra_env: vec![],
-            console_settings: cp.settings,
-            console_env: cp.env,
+            extra_env,
             idle: cfg.minimize_while_playing,
         },
     );
@@ -1723,20 +1678,6 @@ fn play(
         }
     }
     e(r)
-}
-
-/// The translate command with `{prepareArgs}` replaced by the mode's arguments.
-fn prepare_template(template: &[String], prepare: &[String]) -> Vec<String> {
-    template
-        .iter()
-        .flat_map(|a| {
-            if a == "{prepareArgs}" {
-                prepare.to_vec()
-            } else {
-                vec![a.clone()]
-            }
-        })
-        .collect()
 }
 
 /// Preload, Translate shaders or Show active paths (spec 7.2, 15.2).
@@ -1762,85 +1703,12 @@ fn tool(
     };
     let (player, install, kind) = e(parts)?;
     let cfg = st.cfg.lock().unwrap().clone();
-    let cp = console_parts(&st, &kind, &install, &console_value(&player, &install));
-    let console = cp.console.clone();
-    let (mode, args, extra_env) = match tool.as_str() {
-        "reference" => (
-            run::Mode::Reference,
-            run::expand(&kind.play, &cfg, &st.root, &console),
-            vec![],
-        ),
-        t if t == "preload" || t.starts_with("preload:") => {
-            let pre = kind
-                .preload
-                .clone()
-                .ok_or(tr!("main.this_kind_has_no_preload"))?;
-            let env = if pre.mode == "env-exit" {
-                pre.env.into_iter().collect()
-            } else {
-                vec![]
-            };
-            // `command`: the layer's own preparation command (Darner's `preload`, mandy's
-            // `first-start`), which ends by itself.
-            let template = if pre.mode == "command" && !pre.args.is_empty() {
-                &pre.args
-            } else {
-                &kind.play
-            };
-            // `preload:<variant>`: the kind's extra arguments for that choice (Darner's `--all`).
-            let mut args = run::expand(template, &cfg, &st.root, &console);
-            if let Some(v) = t.strip_prefix("preload:") {
-                let extra = pre.variants.get(v).ok_or(tr!(
-                    "main.has_no_preparation_mode",
-                    label = kind.label,
-                    mode = v
-                ))?;
-                let at = args.iter().position(|a| a == "--").unwrap_or(args.len());
-                args.splice(at..at, extra.iter().cloned());
-            }
-            (run::Mode::Preload, args, env)
-        }
-        "translate" | "translate:full" | "translate:balanced" | "translate:fast" => {
-            let template = kind
-                .translate
-                .as_ref()
-                .ok_or(tr!("main.this_kind_cannot_translate_shaders_on"))?;
-            let mode = tool.strip_prefix("translate:").unwrap_or("full");
-            let prepare = if kind.prepare_modes.is_empty() {
-                vec![]
-            } else {
-                kind.prepare_modes.get(mode).cloned().ok_or(tr!(
-                    "main.has_no_preparation_mode",
-                    label = kind.label,
-                    mode = mode
-                ))?
-            };
-            // `{prepareConsoleArgs}`: the console, only for a layer whose preparation takes
-            // it (VODKA 0.8.0; older ones refuse the unknown flag).
-            let takes_console = kind.translate_capabilities.is_some()
-                && caps::probe(&st.root, &st.root.resolve(&install.exe), &kind).console_flag;
-            let template: Vec<String> = template
-                .iter()
-                .filter_map(|a| match a.as_str() {
-                    "{prepareConsoleArgs}" if takes_console => Some("{consoleArgs}".to_string()),
-                    "{prepareConsoleArgs}" => None,
-                    _ => Some(a.clone()),
-                })
-                .collect();
-            (
-                run::Mode::Translate,
-                run::expand(
-                    &prepare_template(&template, &prepare),
-                    &cfg,
-                    &st.root,
-                    &console,
-                ),
-                vec![],
-            )
-        }
-        "config" => (run::Mode::Config, vec!["config".into()], vec![]),
-        _ => return Err(tr!("main.unknown_tool", tool = tool)),
-    };
+    let console = console_value(&player, &install);
+    let takes_console = tool.starts_with("translate")
+        && kind.translate_capabilities.is_some()
+        && caps::probe(&st.root, &st.root.resolve(&install.exe), &kind).console_flag;
+    let (mode, args, extra_env) =
+        e(run::tool_start(&kind, &cfg, &st.root, &console, &tool, takes_console))?;
     e(run::start(
         app,
         st.inner().clone(),
@@ -1851,16 +1719,6 @@ fn tool(
             player,
             args,
             extra_env,
-            console_settings: if matches!(mode, run::Mode::Preload) {
-                cp.settings
-            } else {
-                BTreeMap::new()
-            },
-            console_env: if matches!(mode, run::Mode::Preload) {
-                cp.env
-            } else {
-                vec![]
-            },
             idle: false,
         },
     ))
@@ -2820,7 +2678,7 @@ struct VramLastRun {
 async fn vram_last_run(st: State<'_, Arc<AppState>>, player_id: String) -> R<Option<VramLastRun>> {
     let st = st.inner().clone();
     tauri::async_runtime::spawn_blocking(move || -> R<Option<VramLastRun>> {
-        let (player, install, kind) = e(launch_parts(&st, Some(player_id), None))?;
+        let (player, install, _) = e(launch_parts(&st, Some(player_id), None))?;
         let cfg = st.cfg.lock().unwrap().clone();
         let pp = PlayerPaths::new(&cfg.players_root(&st.root), &player.id);
         let path = pp.title().join("vram-observed.json");
@@ -2833,11 +2691,11 @@ async fn vram_last_run(st: State<'_, Arc<AppState>>, player_id: String) -> R<Opt
         if setup::main_gpu_name().is_none_or(|g| g.trim() != gpu.trim()) {
             return Ok(None);
         }
-        let cp = console_parts(&st, &kind, &install, &console_value(&player, &install));
-        if !cp.console.is_empty() && !s("console").is_empty() && s("console") != cp.console {
+        let console = console_value(&player, &install);
+        if !console.is_empty() && !s("console").is_empty() && s("console") != console {
             return Ok(None);
         }
-        let values = settings::run_values(&st.root, &cfg, &player, &cp.settings);
+        let values = settings::run_values(&st.root, &cfg, &player);
         let same = [
             ("upscaler", "upscaler"),
             ("upscalerMode", "upscaler_mode"),

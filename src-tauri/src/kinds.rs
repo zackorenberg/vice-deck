@@ -212,8 +212,9 @@ pub struct Kind {
 pub type Ver = (u32, u32, u32);
 
 pub fn parse_ver(s: &str) -> Option<Ver> {
-    let re = regex::Regex::new(r"(\d+)\.(\d+)\.(\d+)").unwrap();
-    let c = re.captures(s)?;
+    static RE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"(\d+)\.(\d+)\.(\d+)").unwrap());
+    let c = RE.captures(s)?;
     Some((c[1].parse().ok()?, c[2].parse().ok()?, c[3].parse().ok()?))
 }
 
@@ -386,6 +387,11 @@ impl Kind {
 }
 
 impl Kinds {
+    /// The layer types that ship with Vice Deck.
+    pub fn built_in() -> Kinds {
+        serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap()
+    }
+
     /// What `--console` gets for a console value: a console profile's console (on any kind
     /// that has one), else the value as it is.
     pub fn console_of(&self, value: &str) -> String {
