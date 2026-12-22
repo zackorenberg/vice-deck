@@ -86,6 +86,35 @@ pub struct RunEnded {
     pub notes: Vec<String>,
     /// Frame rate and what held it back, for a game run.
     pub perf: Option<crate::perf::Perf>,
+    /// The layer said it made every pipeline it was asked for.
+    #[serde(skip)]
+    pub finished: bool,
+    #[serde(skip)]
+    pub shaders: crate::output::ShaderStats,
+}
+
+impl RunEnded {
+    /// An end with nothing known but how it exited.
+    pub fn bare(mode: Mode, code: Option<i32>) -> RunEnded {
+        RunEnded {
+            mode,
+            player_id: String::new(),
+            code,
+            elapsed_secs: 0,
+            summary: String::new(),
+            backup: None,
+            archived: 0,
+            settings_changes: vec![],
+            errors: vec![],
+            log: String::new(),
+            crash: None,
+            shader_summary: None,
+            notes: vec![],
+            perf: None,
+            finished: false,
+            shaders: Default::default(),
+        }
+    }
 }
 
 /// The environment of spec 3.2: the parent's minus every LARP_* / VODKA_* (and the kind's own
@@ -357,6 +386,8 @@ pub struct Launch {
     pub extra_env: Vec<(String, String)>,
     /// Minimized and quiet until the layer exits: its output goes straight to the log file.
     pub idle: bool,
+    /// Told how it ended, after everything a run does at its end.
+    pub ended: Option<std::sync::mpsc::Sender<RunEnded>>,
 }
 
 /// The launch options and mods of a start.
@@ -1003,6 +1034,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
 
     let pid = info.pid;
     let l_mode = l.mode;
+    let told = l.ended.clone();
     let kind = l.kind.clone();
     let inst = l.install.clone();
     let player = l.player.clone();
@@ -1125,6 +1157,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         let gpu = gpu.map(|g| g.lock().unwrap().clone()).unwrap_or_default();
         drop(log);
         let elapsed = started.elapsed().as_secs();
+        let finished = live.done_at.is_some();
         // Lines skipped while the live log was off are read from the file for the summary.
         let (tail_text, scan) = if paused {
             read_log(&log_path, want_fps)
@@ -1135,7 +1168,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             )
         };
         *state.run.lock().unwrap() = None;
-        let ended = finish(
+        let mut ended = finish(
             &state,
             l_mode,
             &inst,
@@ -1158,7 +1191,11 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
                 l_mode, inst.name, code, elapsed, ended.summary
             ),
         );
-        let _ = app.emit("run-ended", ended);
+        ended.finished = finished;
+        let _ = app.emit("run-ended", ended.clone());
+        if let Some(tx) = told {
+            let _ = tx.send(ended);
+        }
     });
     Ok(info)
 }
@@ -1207,14 +1244,8 @@ fn finish(
             .unwrap()
             .matches_crash(&inst.kind, code, tail, crash.as_deref());
     let mut ended = RunEnded {
-        mode,
         player_id: player.id.clone(),
-        code,
         elapsed_secs: elapsed,
-        summary: String::new(),
-        backup: None,
-        archived: 0,
-        settings_changes: vec![],
         errors,
         log: log.display().to_string(),
         crash,
@@ -1224,7 +1255,8 @@ fn finish(
             None
         },
         notes: scan.shaders.notes(),
-        perf: None,
+        shaders: scan.shaders.clone(),
+        ..RunEnded::bare(mode, code)
     };
     if mode == Mode::Reference {
         let f = crate::layerdata::reference_ini(&state.root, inst);

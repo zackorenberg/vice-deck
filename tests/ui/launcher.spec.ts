@@ -347,7 +347,7 @@ test("the version shows, and a cache inside .larp-root is a warning, not a probl
   await nav(page, "Layers");
   const row = page.locator("tr", { hasText: "VODKA 0.7.0" });
   // No settings.ini of the layer's own yet: its status says so (a note, not a problem).
-  await expect(row.locator(".warn").first()).toHaveText("Needs its first Preload (it makes the settings list)");
+  await expect(row.locator(".warn").first()).toHaveText("Needs its first Prepare (it makes the settings list)");
   await expect(row.locator(".warn").nth(1)).toContainText("Fine for a release or portable layer");
 });
 
@@ -679,32 +679,89 @@ test.describe("Layer page", () => {
     await expect(page.locator("#layer-library")).toContainText("120 of them are new");
     await page.locator("#library-copy-in").click();
     await expect(page.locator(".toast")).toContainText("120 pipelines copied");
-    await page.locator('#preload-modes input[value="warm"]').check();
     await page.locator("#layer-page button", { hasText: "Save" }).click();
-    const inst = (await calls(page, "save_install"))[0].args.install as { iniValues: Record<string, Record<string, string>>; preloadMode: string };
+    const inst = (await calls(page, "save_install"))[0].args.install as { iniValues: Record<string, Record<string, string>> };
     expect(inst.iniValues).toEqual({ "7952987A\\menu_style.ini": { style: "modern" } });
-    expect(inst.preloadMode).toBe("warm");
   });
 });
 
-test.describe("Preload choices", () => {
-  test("Preload makes the settings list first, then runs each step of the recommended choice", async ({ page }) => {
-    await page.locator("#preload").click();
-    expect((await calls(page, "tool")).map((c) => c.args.tool)).toEqual(["reference"]);
-    const end = (mode: string) => emit(page, "run-ended", { mode, playerId: "zac", code: 0, elapsedSecs: 5, summary: "done", backup: null, archived: 0, settingsChanges: [], log: "C:\\L\\x.log", notes: [], shaderSummary: null, crash: null, errors: [] });
-    await page.evaluate(() => { (window as unknown as { __fake: { state: { running: unknown } } }).__fake.state.running = null; });
-    await end("reference");
-    await expect.poll(async () => (await calls(page, "tool")).map((c) => c.args.tool)).toEqual(["reference", "translate:balanced"]);
-    await page.evaluate(() => { (window as unknown as { __fake: { state: { running: unknown } } }).__fake.state.running = null; });
-    await end("translate");
-    await expect.poll(async () => (await calls(page, "tool")).map((c) => c.args.tool)).toEqual(["reference", "translate:balanced", "preload"]);
+test.describe("Prepare", () => {
+  type FakeWin = { __fake: { state: { running: unknown; job: unknown }; prepared: Record<string, unknown> } };
+  const setStatus = async (page: Page, s: Record<string, unknown>) => {
+    await page.evaluate((v) => { Object.assign((window as unknown as FakeWin).__fake.prepared, v); }, s);
+    await nav(page, "Tools");
+    await nav(page, "Play");
+  };
+  const step = (id: string, state: string, note = "") => ({ id, state, note });
+  const job = async (page: Page, steps: unknown[], ok: boolean | null) => {
+    const j = { playerId: "zac", installId: "vodka-070", installName: "VODKA 0.7.0", choice: "quick", steps, stopping: false, ok };
+    await page.evaluate((v) => { (window as unknown as FakeWin).__fake.state.job = v; }, j);
+    await emit(page, "prepare", j);
+  };
+
+  test("the status says whether the layer is ready, and why not", async ({ page }) => {
+    const line = page.locator("#prepare-status");
+    await expect(line).toContainText("Not prepared yet");
+    await setStatus(page, { state: "stale", choice: "quick", date: "2026-12-22T01:00:00", changed: ["the graphics driver changed", "the setting vignette changed"] });
+    await expect(line).toContainText("Needs preparing again: the graphics driver changed, the setting vignette changed.");
+    await setStatus(page, { state: "ready", changed: [] });
+    await expect(line).toContainText("Ready: prepared");
+    await expect(page.locator("button", { hasText: "Play as Zac" })).toBeEnabled();
+    await setStatus(page, { state: "partly" });
+    await page.locator("#prepare-open").click();
+    await expect(page.locator('[data-prepare="quick"]')).toHaveText("Continue");
+    await expect(page.locator('[data-prepare="full"]')).toHaveText("Run");
+    await expect(page.locator("#prepare-no-drawn")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await setStatus(page, { state: "none", noDrawn: true });
+    await page.locator("#prepare-open").click();
+    await expect(page.locator("#prepare-no-drawn")).toContainText("Full builds them all");
   });
 
-  test("the menu lists the layer's choices", async ({ page }) => {
-    await page.locator("#preload-more").click();
-    await expect(page.locator('[data-preload-mode="setup"]')).toContainText("recommended");
+  test("Quick, Full and single steps each start one job; the NVIDIA fix is offered first", async ({ page }) => {
+    await page.locator("#prepare-open").click();
+    await expect(page.locator("#prepare-nvprofile")).toContainText("512 MB default");
+    await page.locator('[data-prepare="full"]').click();
+    expect((await calls(page, "prepare_start"))[0].args).toEqual({ playerId: "zac", installId: "vodka-070", choice: "full" });
+    // The window starts no step of its own.
+    expect(await calls(page, "tool")).toHaveLength(0);
+    await job(page, [step("check", "done")], true);
+    await nav(page, "Play");
+    await page.locator("#prepare-open").click();
+    await page.locator("#prepare-advanced summary").click();
     await page.locator('[data-preload-mode="warm"] button').click();
-    expect((await calls(page, "tool")).map((c) => c.args.tool)).toEqual(["reference"]);
+    expect((await calls(page, "prepare_start"))[1].args.choice).toBe("warm");
+  });
+
+  test("the steps show as they go, Stop is one call, and nothing else can start meanwhile", async ({ page }) => {
+    await page.locator("#prepare-open").click();
+    await page.locator('[data-prepare="quick"]').click();
+    await job(page, [step("check", "warned", "Windows pagefile: small"), step("translate:balanced", "running"), step("preload", "waiting")], null);
+    await expect(page.locator('#job [data-step="check"]')).toContainText("Windows pagefile: small");
+    await expect(page.locator('#job [data-step="translate:balanced"]')).toHaveAttribute("data-state", "running");
+    await page.locator("#job-stop").click();
+    expect(await calls(page, "stop")).toHaveLength(1);
+    await nav(page, "Play");
+    await expect(page.locator("#prepare-open")).toBeDisabled();
+    await expect(page.locator("button", { hasText: "Play as Zac" })).toBeDisabled();
+    await job(page, [step("check", "done"), step("translate:balanced", "stopped"), step("preload", "waiting")], false);
+    await expect(page.locator(".toast")).toContainText("didn't finish");
+    await expect(page.locator("button", { hasText: "Play as Zac" })).toBeEnabled();
+  });
+
+  test("a job still running shows after the window is reloaded", async ({ page }) => {
+    await job(page, [step("check", "done"), step("preload", "running")], null);
+    await page.locator("nav button.run").click();
+    await expect(page.locator("#job")).toContainText("Preparing VODKA 0.7.0");
+    await expect(page.locator('#job [data-step="preload"]')).toContainText("Build pipelines");
+    await page.screenshot({ path: "test-results/prepare-running.png" });
+  });
+
+  test("a layer with one way to prepare shows one choice", async ({ page }) => {
+    await setStatus(page, { state: "none", two: false });
+    await page.locator("#prepare-open").click();
+    await expect(page.locator('[data-prepare="quick"]')).toHaveCount(1);
+    await expect(page.locator('[data-prepare="full"]')).toHaveCount(0);
   });
 });
 
@@ -766,19 +823,6 @@ test.describe("Quality presets", () => {
     expect(row!.x + row!.width).toBeLessThanOrEqual(cell!.x + cell!.width + 1);
     await page.locator(".panel.play .quick").first().screenshot({ path: "test-results/quality-presets.png" });
   });
-});
-
-test("Stop during a preload of several steps starts no later step", async ({ page }) => {
-  const end = (mode: string) => emit(page, "run-ended", { mode, playerId: "zac", code: 0, elapsedSecs: 5, summary: "done", backup: null, archived: 0, settingsChanges: [], log: "C:\\L\\x.log", notes: [], shaderSummary: null, crash: null, errors: [] });
-  await page.locator("#preload").click();
-  const n = (await calls(page, "tool")).length;
-  expect(n).toBe(1);
-  await page.locator("#runpanel button", { hasText: "Stop" }).first().click();
-  expect(await calls(page, "stop")).toHaveLength(1);
-  await end("translate");
-  await expect(page.locator(".toast")).toContainText("done");
-  await page.waitForTimeout(200);
-  expect((await calls(page, "tool")).length).toBe(n);
 });
 
 test("text typed and not saved survives redraws, on Play and in each Options panel", async ({ page }) => {

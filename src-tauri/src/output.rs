@@ -93,6 +93,10 @@ impl ShaderStats {
             self.newly_translated = n(4);
             self.pipelines = n(5);
             self.skipped = n(6);
+        } else if line.contains("prepared") && line.contains(" 0/0 shaders") {
+            // Nothing was found to prepare: a line of its own shape, and exit code 0.
+            self.done = Some(0);
+            self.total = Some(0);
         } else if let Some(c) = progress.captures(line) {
             self.done = c[1].parse().ok();
             self.total = c[2].parse().ok();

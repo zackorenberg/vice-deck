@@ -112,6 +112,10 @@ into the interface and the back end reads it with `include_str!`, so it ships in
   or since a version. `layertypes::check` is what a file has to pass.
   An option's `to` says where its value goes: a variable (`env`), an argument for the layer
   (`arg`) or the game (`gameArg`), an entry in one shared variable (`startRow`, `append`).
+- **`prepare.rs`:** the Prepare job. Each type file's `prepare` names its steps (tools of
+  `run::tool_start`) for Quick and Full, the settings the shaders are made for, and the variables
+  that don't matter. `judge` decides what a step came to; `facts` and `compare` are the record in
+  `prepared\`. The window only shows the job (the `prepare` event, and `job` in the state).
 - **`starts.rs` + `testdata/starts.txt`:** every start of every type, as recorded. A change to a
   type or to `run::assemble` shows there; `UPDATE_STARTS=1 cargo test starts` accepts it.
 - **`release-scripts/`:** the download scripts shipped in the release's `scripts` folder.

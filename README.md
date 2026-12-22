@@ -20,14 +20,14 @@ Vice Deck runs **VODKA**, **larp**, **MiniXS**, **Darner**, **mandy** and their 
 - **PC checks with fix buttons:** The GPU and driver, page file, NVIDIA shader cache, the GPU the layer runs on, GPU scheduling, controller remappers, overlays, memory, and disk are each checked, with a fix offered where one exists.
 - **Downloads in one place:** Tools → Downloads lists the scripts in the `scripts` folder, and every missing file has a **Run** button beside it. Each run first shows the exact command and states that it will go online. Although the scripts download files, Vice Deck itself contains no network code, which is checked at every build.
 - **Frame rate report after every run:** The average, median, and 1% low FPS are computed from the layer's own frame times, along with whether the run was mostly GPU-bound, CPU-bound, or at the game's frame limit, as read from Windows' GPU counters.
-- **Shader warm-up:** Shaders are preloaded after a driver update, or prepared in full, balanced, or fast mode, with progress, an ETA, and a live FPS readout while playing.
+- **Shader warm-up:** One Prepare button (Quick or Full) gets a layer ready and says when it needs doing again, with progress, an ETA, and a live FPS readout while playing.
 - **Mods:** Mods folders are kept per layer and per player, switched on and off by renaming, with ReShade and VISE supported.
 - **Ready for other languages:** All on-screen text lives in a single file built into the exe (`locales/en.json`). Only English ships at present.
 
 ## What It Does
 
 - **Players:** Each playthrough has its own saves folder, settings profile and per-player overrides, key bindings, mods choice, and launch options.
-- **Play panel:** Everything relevant before a run sits on one panel, namely the layer, profile, console, mods, DLSS 5, launch options, and the Back up, Preload, and Play buttons.
+- **Play panel:** Everything relevant before a run sits on one panel, namely the layer, profile, console, mods, DLSS 5, launch options, and the Back up, Prepare, and Play buttons.
 - **Saves:** The Saves window holds the live slots, every archived save, and the backups, and can restore any of them.
 - **Layers:** Any number of VODKA and larp builds run side by side, found by searching the launcher's folder, each with its own cache, DLSS, Streamline, SDL, and shader folders.
 - **Mods:** See [Mods](docs/USER-GUIDE.md#mods).
@@ -45,7 +45,7 @@ The launcher never goes online, i.e. it has no update check, no telemetry, and n
 1. Download the latest release zip and unpack it anywhere. It is portable, such that everything it writes stays within that folder (see [Running it](docs/USER-GUIDE.md#running-it)).
 2. Run `vice-deck.exe`. Windows 10 and 11 already include the WebView2 runtime it requires.
 3. The **Getting started** panel on Play walks through the remaining steps: choosing the game folder, adding a layer, making a player, and bringing in any saves you already have.
-4. Select the player and press **Play**. After an NVIDIA driver update, press **Preload** once per layer beforehand.
+4. Select the player and press **Play**. After an NVIDIA driver update, press **Prepare** once per layer beforehand.
 
 The [user guide](docs/USER-GUIDE.md) covers every screen.
 

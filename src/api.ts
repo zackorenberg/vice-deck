@@ -23,6 +23,10 @@ export type Install = {
   foundEnv?: Record<string, string>;
 };
 export type GlobalVar = { line: string; on: boolean };
+/** One step of a preparation, and the whole of it as the back end runs it. */
+export type PrepareStep = { id: string; state: "waiting" | "running" | "done" | "warned" | "nothing" | "failed" | "stopped"; note: string };
+export type PrepareJob = { playerId: string; installId: string; installName: string; choice: string; steps: PrepareStep[]; stopping: boolean; ok: boolean | null };
+export type PrepareStatus = { state: "none" | "ready" | "stale" | "partly"; choice: string; date: string; changed: string[]; two: boolean; noDrawn: boolean; notes: string[] };
 export type PreloadMode = { id: string; label: string; about: string; steps: string[]; recommended?: boolean };
 export type FoundVar = { name: string; values: string; default: string; about: string; source: "docs" | "exe" };
 export type FoundFlag = { flag: string; value: string; about: string; verb: string };
@@ -105,7 +109,7 @@ export type AppView = {
   /** Edited data files of an older version, kept but no longer read. */
   setAside?: string[];
   version: string; root: string; exeDir: string; portable: boolean; config: Config; players: PlayerCard[]; profiles: Profile[]; reshadeProfiles: ReshadeProfile[];
-  installs: InstallView[]; kinds: string[]; kindDefs: Record<string, Kind>; running: RunInfo | null; runningLayers: string[]; gameExeFound: boolean;
+  installs: InstallView[]; kinds: string[]; kindDefs: Record<string, Kind>; running: RunInfo | null; job?: PrepareJob | null; runningLayers: string[]; gameExeFound: boolean;
 };
 export type KeyInfo = { key: string; section: string; label: string; description: string; values: string[]; valuesText: string; takesEffect: string; env: string | null; templateValue: string };
 export type Schema = { installId: string; exeSha256: string; source: string; sections: string[]; keys: KeyInfo[] };
@@ -167,6 +171,8 @@ export const api = {
   resolveSetting: (playerId: string, key: string, value: string | null, action: "keep" | "profile" | "discard") => invoke<void>("resolve_setting", { playerId, key, value, action }),
   setLiveLog: (on: boolean) => invoke<void>("set_live_log", { on }),
   play: (playerId?: string, installId?: string) => invoke<RunInfo>("play", { playerId, installId }),
+  prepareStatus: (playerId: string, installId: string) => invoke<PrepareStatus>("prepare_status", { playerId, installId }),
+  prepareStart: (playerId: string, installId: string, choice: string) => invoke<PrepareJob>("prepare_start", { playerId, installId, choice }),
   tool: (tool: string, playerId?: string, installId?: string) => invoke<RunInfo>("tool", { tool, playerId, installId }),
   stop: (force: boolean) => invoke<void>("stop", { force }),
   errorDb: () => invoke<{ entries: ErrorEntry[] }>("error_db"),

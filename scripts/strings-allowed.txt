@@ -2,6 +2,7 @@
 # A line ending in * allows locale keys with that prefix that are built at run time.
 # A line between slashes is a regular expression matched against back-end literals.
 ui.mode.*
+ui.prepare.*
 ui.source.*
 /Start-Process|Set-ItemProperty|^PID eq/
  wins over it

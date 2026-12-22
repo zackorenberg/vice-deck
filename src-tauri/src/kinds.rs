@@ -293,6 +293,7 @@ pub struct Kind {
     /// Variables sent on every start.
     pub fixed: BTreeMap<String, String>,
     pub start_rows: Option<StartRows>,
+    pub prepare: Option<crate::prepare::PrepareInfo>,
     pub settings_list: Option<SettingsList>,
     pub play: Vec<String>,
     pub preload: Option<Preload>,

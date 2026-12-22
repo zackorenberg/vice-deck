@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as pick, save as pickSave } from "@tauri-apps/plugin-dialog";
-import { api, checked, Perf, AppView, Check, CheckInfo, ConsoleProfile, Detected, FileResult, Found, FoundFlag, GlobalVar, GpuSummary, Install, InstallFiles, InstallView, KeyInfo, Kind, LaunchOption, LayerPage, ModFile, PortableRequest, PreloadMode, QualityPreset, Player, PlayerCard, Preset, Profile, Progress, ReshadeProfile, RunEnded, Schema, SyncStatus } from "./api";
+import { api, checked, Perf, AppView, Check, CheckInfo, ConsoleProfile, Detected, FileResult, Found, FoundFlag, GlobalVar, GpuSummary, Install, InstallFiles, InstallView, KeyInfo, Kind, LaunchOption, LayerPage, ModFile, PortableRequest, PreloadMode, PrepareJob, PrepareStatus, QualityPreset, Player, PlayerCard, Preset, Profile, Progress, ReshadeProfile, RunEnded, Schema, SyncStatus } from "./api";
 import { t as tr } from "./i18n";
 
 type View = "players" | "settings" | "installs" | "paths" | "tools" | "trouble" | "running";
@@ -190,7 +190,7 @@ function render() {
     h("h1", {}, tr("ui.app.name")), S.version ? h("div", { class: "muted small", id: "version", style: "margin:-6px 0 8px" }, tr("ui.app.version", { v: S.version })) : null,
     navItem("players", tr("ui.render.play")), navItem("settings", tr("ui.render.settings")), navItem("installs", tr("ui.render.installs")),
     navItem("paths", tr("ui.render.options_paths")), navItem("tools", tr("ui.render.tools")), navItem("trouble", tr("ui.render.troubleshooting")),
-    S.running || lastRun ? h("button", { class: `run ${view === "running" ? "on" : ""}`, onclick: () => { view = "running"; render(); } }, S.running ? tr("ui.render.running", { mode: tr(`ui.mode.${S.running.mode}`) }) : tr("ui.render.last_run")) : null,
+    S.running || lastRun || S.job ? h("button", { class: `run ${view === "running" ? "on" : ""}`, onclick: () => { view = "running"; render(); } }, activeJob() ? tr("ui.prepare.running_short") : S.running ? tr("ui.render.running", { mode: tr(`ui.mode.${S.running.mode}`) }) : tr("ui.render.last_run")) : null,
   );
   const main = h("main", { "data-view": view });
   const views: Record<View, (m: HTMLElement) => void> = { players: viewPlayers, settings: viewSettings, installs: viewInstalls, paths: viewPaths, tools: viewTools, trouble: viewTrouble, running: viewRunning };
@@ -399,6 +399,7 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
   const more = rest.length || extra ? fold("play-launch-options", { class: "more-opts", id: "q-more" },
     tr("ui.playPanel.launch_options", { v0: changed ? tr("ui.playPanel.set_for", { changed: changed, name: p.name }) : "" }),
     h("div", { class: "quick" }, ...groupedOptions(rest, optRow, "play", (kids) => h("div", { class: "quick" }, ...kids))), extra) : null;
+  let prepared: PrepareStatus | null = null;
   const vram = h("p", { class: "small", id: "q-vram" });
   void api.vramLastRun(p.id).then((r) => {
     if (!r) return;
@@ -411,10 +412,9 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
       h("span", { class: "muted small" }, inst ? tr("ui.playPanel.data", { name: inst.name, dataDir: cur.dataDir }) : ""),
       h("span", { class: "spacer" }),
       btn(tr("ui.playPanel.back_up_now"), async () => { const r = await api.backupNow(p.id); await refresh(); return r; }, "b", { disabled: !!S.running }),
-      h("span", { class: "split-btn" },
-        btn(tr("ui.playPanel.preload"), () => inst && runPreload(p, inst, chosenMode(inst)), "b", { disabled: !!S.running || !inst, id: "preload", title: chosenMode(inst)?.label ?? "" }),
-        btn("▾", () => inst && preloadMenu(p, inst), "b", { disabled: !inst || preloadModesOf(inst).length < 2, id: "preload-more", title: tr("ui.preload.more") })),
-      btn(tr("ui.playPanel.play_as", { name: p.name }), () => playFlow(cur), "b primary", { disabled: !!S.running || !inst })),
+      btn(tr("ui.prepare.prepare"), () => inst && prepareDialog(p, inst, prepared), "b", { disabled: !!S.running || !!activeJob() || !inst, id: "prepare-open" }),
+      btn(tr("ui.playPanel.play_as", { name: p.name }), () => playFlow(cur), "b primary", { disabled: !!S.running || !!activeJob() || !inst })),
+    prepareStatusLine(p, inst ?? null, (s) => { prepared = s; }),
     warn.length ? h("div", { class: "warn", style: "margin:10px 0" }, ...warn.map((w) => h("div", {}, `⚠ ${w}`))) : null,
     h("div", { class: "quick" }, ...items),
     more,
@@ -1337,12 +1337,9 @@ function layerTabBody(d: Install, tab: LayerTab, info: typeof layerInfo, kind: K
   }
   // Preload & pipelines.
   const modes = kind?.preloadModes ?? [];
-  const chosen = d.preloadMode || modes.find((m) => m.recommended)?.id || modes[0]?.id || "";
   const pg = info?.page;
   return [intro(tr("ui.layer.preload_about")),
-    modes.length ? h("div", { id: "preload-modes" }, ...modes.map((m) => h("label", { class: "check", style: "display:flex;gap:8px;margin:6px 0" },
-      h("input", { type: "radio", name: "preload-mode", value: m.id, checked: m.id === chosen, onchange: () => (d.preloadMode = m.recommended ? "" : m.id) }),
-      h("span", {}, h("b", {}, m.label), m.recommended ? h("span", { class: "badge" }, tr("ui.preload.recommended")) : null, h("div", { class: "muted small" }, m.about))))) : h("p", { class: "muted" }, tr("ui.layer.no_preload_modes")),
+    modes.length ? h("div", { id: "preload-modes" }, ...modes.map((m) => h("div", { style: "margin:6px 0" }, h("b", {}, m.label), h("div", { class: "muted small" }, m.about)))) : h("p", { class: "muted" }, tr("ui.layer.no_preload_modes")),
     kind?.pipelineLibrary ? h("h4", {}, tr("ui.library.title")) : null,
     kind?.pipelineLibrary ? (!d.id ? h("p", { class: "muted" }, tr("ui.layer.save_first")) : !pg ? loading() : h("div", { id: "layer-library" },
       h("p", {}, pg.libraryMissing ? tr("ui.library.layer_missing", { n: pg.libraryMissing.toLocaleString(), total: pg.libraryPipelines.toLocaleString() }) : tr("ui.library.layer_has_all", { total: pg.libraryPipelines.toLocaleString() })),
@@ -1514,59 +1511,82 @@ function everyLayerPanel(): HTMLElement {
       }, "b primary", { id: "every-layer-save" })));
 }
 
-// ---------- preload choices ----------
-/** Steps still to run after the current one (a preload choice of several steps). */
-let pendingSteps: { steps: string[]; playerId: string; installId: string } | null = null;
-
+// ---------- Prepare ----------
 function preloadModesOf(inst: Install | null): PreloadMode[] {
   return (inst && S.kindDefs?.[inst.kind]?.preloadModes) || [];
 }
-function chosenMode(inst: Install | null): PreloadMode | null {
-  const modes = preloadModesOf(inst);
-  return modes.find((m) => m.id === inst?.preloadMode) ?? modes.find((m) => m.recommended) ?? modes[0] ?? null;
+
+/** The preparation running now, if one is. */
+const activeJob = () => (S?.job && S.job.ok === null ? S.job : null);
+
+/** Starts a preparation; the back end runs its steps, this only shows them. */
+async function startPrepare(p: Player, inst: Install, choice: string) {
+  closeModal();
+  await startRun(async () => { S.job = await api.prepareStart(p.id, inst.id, choice); return S.job; });
 }
 
-/** Runs a preload choice: the layer's settings list first when it has none, then each step. */
-async function runPreload(p: Player, inst: Install, mode: PreloadMode | null) {
-  const steps = [...(mode?.steps ?? ["preload"])];
-  const iv = S.installs.find((x) => x.install.id === inst.id);
-  if (iv && !iv.reference && writesList(S.kindDefs?.[inst.kind])) steps.unshift("reference");
-  const first = steps.shift()!;
-  pendingSteps = steps.length ? { steps, playerId: p.id, installId: inst.id } : null;
-  await startRun(() => api.tool(first, p.id, inst.id));
-  if (first === "reference") toast(tr("ui.preload.reference_first"));
-}
-
-/** The ▾ beside Preload: the layer's choices, each with its sentence. */
-function preloadMenu(p: Player, inst: Install) {
+/** The choices: Quick and Full, what is still to fix on this PC, and the single steps folded shut. */
+function prepareDialog(p: Player, inst: Install, st: PrepareStatus | null) {
+  const go = (choice: string, label: string, cls: string) => btn(label, () => startPrepare(p, inst, choice), cls, { disabled: !!S.running || !!activeJob(), "data-prepare": choice });
+  const row = (choice: string, title: string, about: string, best: boolean) => h("div", { class: "checkline" },
+    h("div", { class: "row" }, h("b", {}, title), best ? h("span", { class: "badge" }, tr("ui.preload.recommended")) : null, h("span", { class: "spacer" }),
+      go(choice, st?.state === "partly" && st.choice === choice ? tr("ui.prepare.continue") : tr("ui.preload.run"), best ? "b primary" : "b")),
+    h("div", { class: "muted small" }, about));
   const modes = preloadModesOf(inst);
-  const cur = chosenMode(inst);
-  modal(h("h2", {}, tr("ui.preload.title", { name: inst.name })),
-    h("p", { class: "muted small" }, tr("ui.preload.about")),
-    ...modes.map((m) => h("div", { class: "checkline", "data-preload-mode": m.id },
-      h("div", { class: "row" }, h("b", {}, m.label), m.recommended ? h("span", { class: "badge" }, tr("ui.preload.recommended")) : null, m.id === cur?.id ? h("span", { class: "badge" }, tr("ui.preload.chosen")) : null,
-        h("span", { class: "spacer" }), btn(tr("ui.preload.run"), () => { closeModal(); return runPreload(p, inst, m); }, "b primary", { disabled: !!S.running })),
-      h("div", { class: "muted small" }, m.about))),
-    h("p", { class: "muted small" }, tr("ui.preload.change_default")),
+  const fixes = h("div", { id: "prepare-fixes" });
+  modal(h("h2", {}, tr("ui.prepare.title", { name: inst.name })),
+    h("p", { class: "muted small" }, tr("ui.prepare.about")),
+    fixes,
+    st?.noDrawn ? h("p", { class: "warn small", id: "prepare-no-drawn" }, tr("ui.prepare.no_drawn")) : null,
+    ...(st?.two === false
+      ? [row("quick", tr("ui.prepare.prepare"), tr("ui.prepare.one_about"), true)]
+      : [row("quick", tr("ui.prepare.quick"), tr("ui.prepare.quick_about"), true), row("full", tr("ui.prepare.full"), tr("ui.prepare.full_about"), false)]),
+    modes.length > 1 ? h("details", { id: "prepare-advanced" }, h("summary", {}, tr("ui.prepare.advanced")),
+      h("p", { class: "muted small" }, tr("ui.prepare.advanced_about")),
+      ...modes.map((m) => h("div", { class: "checkline", "data-preload-mode": m.id },
+        h("div", { class: "row" }, h("b", {}, m.label), h("span", { class: "spacer" }), go(m.id, tr("ui.preload.run"), "b")),
+        h("div", { class: "muted small" }, m.about)))) : null,
     h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.findDialog.close"), closeModal)));
+  // Asked for now, before hours of work, and not in the middle of it.
+  void api.checks(["nvprofile"], inst.id).then((cs) => {
+    const c = cs.find((x) => x.id === "nvprofile" && x.fix && x.status !== "ok");
+    if (!c) return;
+    const line = h("div", { class: "warn small", id: "prepare-nvprofile" }, `⚠ ${c.title}: ${c.detail} `,
+      btn(c.fix!, async () => { const r = await api.fix("nvprofile", inst.id); line.remove(); return r; }, "b small"));
+    fixes.append(line);
+  }).catch(() => undefined);
 }
 
-/** Stop: the layer closes and no later step of the preload starts. */
-function stopRun(force: boolean) {
-  pendingSteps = null;
-  return api.stop(force);
+/** What the last preparation came to, beside the button; asked for after the page is drawn. */
+function prepareStatusLine(p: Player, inst: Install | null, got: (s: PrepareStatus) => void) {
+  const el = h("div", { class: "small", id: "prepare-status" });
+  if (!inst) return el;
+  void api.prepareStatus(p.id, inst.id).then((s) => {
+    got(s);
+    const cls = { none: "muted", ready: "ok", stale: "warn", partly: "warn" }[s.state];
+    el.append(h("span", { class: cls }, s.state === "stale" ? tr("ui.prepare.stale", { why: s.changed.join(", ") })
+      : s.state === "ready" ? tr("ui.prepare.ready", { when: when(s.date) }) : tr(`ui.prepare.${s.state}`)));
+    if (s.state !== "none" && s.notes.length) el.append(h("div", { class: "muted small" }, ...s.notes.map((n) => h("div", {}, n))));
+  }).catch(() => undefined);
+  return el;
 }
 
-/** After a step of a preload choice: the next one, unless it failed. */
-async function nextPreloadStep(e: RunEnded) {
-  const q = pendingSteps;
-  if (!q) return;
-  const ok = e.code === 0 || e.mode === "reference";
-  if (!ok) { pendingSteps = null; toast(tr("ui.preload.stopped"), true); return; }
-  const next = q.steps.shift()!;
-  if (!q.steps.length) pendingSteps = null;
-  await startRun(() => api.tool(next, q.playerId, q.installId));
+const STEP_MARK: Record<string, string> = { waiting: "○", running: "▶", done: "✓", warned: "⚠", nothing: "⚠", failed: "✗", stopped: "■" };
+/** The steps of the running preparation, or of the last one. */
+function jobPanel(j: PrepareJob) {
+  const name = (id: string) => {
+    const known = ["check", "reference", "seed", "translate", "preload"].find((k) => id === k || id.startsWith(`${k}:`));
+    return known ? tr(`ui.prepare.step.${known}`) : id;
+  };
+  return h("div", { class: "panel", id: "job" },
+    h("h3", { style: "margin-top:0" }, j.ok === null ? tr("ui.prepare.running", { name: j.installName }) : j.ok ? tr("ui.prepare.finished", { name: j.installName }) : tr("ui.prepare.not_finished", { name: j.installName })),
+    ...j.steps.map((s) => h("div", { "data-step": s.id, "data-state": s.state, class: s.state === "failed" || s.state === "nothing" ? "bad" : s.state === "waiting" ? "muted" : "" },
+      `${STEP_MARK[s.state]} ${name(s.id)}`, s.note ? h("div", { class: "muted small", style: "white-space:pre-line;margin-left:18px" }, s.note) : null)),
+    j.ok === null && !S.running ? h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.runPanel.stop"), () => stopRun(false), "b", { disabled: j.stopping, id: "job-stop" })) : null);
 }
+
+/** Stop: the layer closes, and the back end starts no later step. */
+const stopRun = (force: boolean) => api.stop(force);
 
 // ---------- Tools: pipeline library, portable copy ----------
 function libraryPanel(): HTMLElement {
@@ -2339,12 +2359,14 @@ function errorPanel(e: { title: string; codes: (number | string)[]; causes: stri
 // ---------- running ----------
 function viewRunning(m: HTMLElement) {
   const r = S.running;
+  if (S.job) m.append(jobPanel(S.job));
+  if (!r && activeJob()) return;
   if (!r && lastRun) {
     m.append(h("h2", {}, tr("ui.running.last_run")), endedPanel(lastRun), h("pre", { class: "log" }, logLines.slice(-400).join("\n")));
     return;
   }
   if (!r) {
-    m.append(h("p", { class: "muted" }, tr("ui.running.nothing_running")));
+    if (!S.job) m.append(h("p", { class: "muted" }, tr("ui.running.nothing_running")));
     return;
   }
   m.append(h("h2", {}, tr("ui.running.title", { mode: tr(`ui.mode.${r.mode}`), name: r.installName })),
@@ -2506,8 +2528,14 @@ void listen<RunEnded>("run-ended", async (ev) => {
     view = "running";
     render();
   }
-  toast(lastRun.summary, (lastRun.code ?? 0) !== 0 && lastRun.mode !== "reference");
-  await run(() => nextPreloadStep(lastRun!));
+  // A preparation's steps are told by its own panel.
+  if (!activeJob()) toast(lastRun.summary, (lastRun.code ?? 0) !== 0 && lastRun.mode !== "reference");
+});
+void listen<PrepareJob>("prepare", async (ev) => {
+  const j = (S.job = ev.payload);
+  if (j.ok !== null) toast(j.ok ? tr("ui.prepare.finished", { name: j.installName }) : tr("ui.prepare.not_finished", { name: j.installName }), !j.ok);
+  // A step of the layer starts or ends: the rest of the page follows.
+  await refresh();
 });
 
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });

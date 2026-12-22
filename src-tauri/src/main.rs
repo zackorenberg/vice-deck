@@ -20,6 +20,7 @@ mod mods;
 mod output;
 mod perf;
 mod portable;
+mod prepare;
 mod pipelines;
 mod presets;
 mod procs;
@@ -53,6 +54,8 @@ pub struct AppState {
     pub kinds: Mutex<kinds::Kinds>,
     pub errors: Mutex<errors::ErrorDb>,
     pub run: Mutex<Option<run::RunInfo>>,
+    /// The preparation running, or how the last one ended.
+    pub job: Mutex<Option<prepare::Job>>,
     /// The running game's live log is on (see `RunInfo::live`).
     pub live_log: std::sync::atomic::AtomicBool,
     /// Held during any save operation (backup, archive, restore, import).
@@ -521,6 +524,7 @@ struct AppView {
     /// Each kind's launch options, preparation modes and mods support.
     kind_defs: BTreeMap<String, kinds::Kind>,
     running: Option<run::RunInfo>,
+    job: Option<prepare::Job>,
     running_layers: Vec<String>,
     game_exe_found: bool,
 }
@@ -634,6 +638,7 @@ fn get_state(st: S) -> R<AppView> {
         kinds: kinds.kinds.keys().cloned().collect(),
         kind_defs: kinds.kinds.clone(),
         running: st.run.lock().unwrap().clone(),
+        job: st.job.lock().unwrap().clone(),
         running_layers: procs::running_layers(&kinds.process_names()),
         config: cfg,
     })
@@ -1653,6 +1658,7 @@ fn play(
     player_id: Option<String>,
     install_id: Option<String>,
 ) -> R<run::RunInfo> {
+    e(no_job(&st))?;
     let (player, install, kind) = e(launch_parts(&st, player_id, install_id))?;
     let cfg = st.cfg.lock().unwrap().clone();
     let console = console_value(&player, &install);
@@ -1675,6 +1681,7 @@ fn play(
             args,
             extra_env,
             idle: cfg.minimize_while_playing,
+            ended: None,
         },
     );
     if r.is_err() {
@@ -1694,6 +1701,7 @@ fn tool(
     player_id: Option<String>,
     install_id: Option<String>,
 ) -> R<run::RunInfo> {
+    e(no_job(&st))?;
     // The settings-list start ("reference") needs a layer only, not a player.
     let parts = match launch_parts(&st, player_id, install_id.clone()) {
         Err(_) if tool == "reference" => {
@@ -1725,8 +1733,43 @@ fn tool(
             args,
             extra_env,
             idle: false,
+            ended: None,
         },
     ))
+}
+
+/// The layer, player and console a preparation is for.
+fn prepare_subject(st: &AppState, player_id: String, install_id: String) -> Result<prepare::Subject> {
+    let (player, inst, kind) = launch_parts(st, Some(player_id), Some(install_id))?;
+    let console = console_value(&player, &inst);
+    Ok(prepare::Subject { inst, kind, player, console })
+}
+
+/// Whether a layer is ready to play, and what changed since it was. Off the main thread: it reads
+/// the exe and asks Windows for the card.
+#[tauri::command]
+async fn prepare_status(st: State<'_, Arc<AppState>>, player_id: String, install_id: String) -> R<prepare::Status> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = e(prepare_subject(&st, player_id, install_id))?;
+        Ok(prepare::status(&st, &s))
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+#[tauri::command]
+fn prepare_start(app: tauri::AppHandle, st: S, player_id: String, install_id: String, choice: String) -> R<prepare::Job> {
+    let s = e(prepare_subject(&st, player_id, install_id))?;
+    e(prepare::start(app, st.inner().clone(), s, choice))
+}
+
+/// Between two steps of a preparation nothing runs, but nothing else may start.
+fn no_job(st: &AppState) -> Result<()> {
+    if st.job.lock().unwrap().as_ref().is_some_and(|j| j.ok.is_none()) {
+        bail!(tr!("prepare.already_running"));
+    }
+    Ok(())
 }
 
 /// The Running tab's Live log switch (and the window being restored or minimized during a
@@ -1743,6 +1786,10 @@ fn set_live_log(app: tauri::AppHandle, st: S, on: bool) -> R<()> {
 
 #[tauri::command]
 fn stop(st: S, force: bool) -> R<()> {
+    // A preparation starts no later step, also when none is running this moment.
+    if let Some(j) = st.job.lock().unwrap().as_mut() {
+        j.stopping = true;
+    }
     let Some(r) = st.run.lock().unwrap().clone() else {
         return Ok(());
     };
@@ -2767,6 +2814,7 @@ fn main() {
         kinds: Mutex::new(kinds),
         errors: Mutex::new(errs),
         run: Mutex::new(None),
+        job: Mutex::new(None),
         live_log: std::sync::atomic::AtomicBool::new(true),
         busy: Mutex::new(()),
     });
@@ -2780,6 +2828,8 @@ fn main() {
         })
         .manage(state)
         .invoke_handler(tauri::generate_handler![
+            prepare_status,
+            prepare_start,
             list_scripts,
             update_inspect,
             update_apply,

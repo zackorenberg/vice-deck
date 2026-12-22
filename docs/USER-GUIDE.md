@@ -157,7 +157,7 @@ choices that matter before a run, each saved for that player as soon as it chang
 - **Launch options**, folded underneath: resolution, DLSS preset and the rest. The fold stays
   open while you change them.
 
-Then **Back up now**, **Preload** and **▶ Play**. The same choices are also in the player's ⋯
+Then **Back up now**, **Prepare** and **▶ Play**. The same choices are also in the player's ⋯
 dialog.
 
 The card's buttons:
@@ -177,7 +177,7 @@ The card's buttons:
   - **Sync**, when a sync folder is set.
   - **Delete:** moves the whole player folder to `_to_delete`. You type the name to confirm.
 
-The panel under the cards has the selected player's profile, **Back up now**, **Preload**
+The panel under the cards has the selected player's profile, **Back up now**, **Prepare**
 and **▶ Play**, plus any warnings, such as no layer or the game exe not being found.
 
 ## Playing
@@ -203,19 +203,33 @@ and **▶ Play**, plus any warnings, such as no layer or the game exe not being 
    The log file is still written in full, and when the game exits the launcher reads it for
    errors and the session's FPS as usual. A warm-up (Tools) always shows its progress.
 
-### Preload choices
+### Prepare
 
-**Preload** runs the layer's chosen preload; the **▾** beside it lists the others, each with one
-sentence. VODKA has **Full setup** (recommended for a new layer: Balanced shader preparation,
-then warm every known pipeline), **Warm pipelines** and **Prepare shaders: Full / Balanced /
-Fast**; Darner has **the pipelines runs used** and **every pipeline**; larp, MiniXS and
-larp-more-better have their own preload. The button's choice is set on the layer's page
-(Preload & pipelines). The choices come from the layer type.
+**Prepare** gets a layer ready before you play, so the game stutters less. The line under the
+player's name says how things stand:
 
-When the layer has no settings list of its own yet, Preload first starts the game for a moment in
+- **Not prepared yet:** nothing on record, or the layer's cache folder was emptied.
+- **Ready:** what was prepared matches what Play will use.
+- **Needs preparing again:** it says what changed: the layer's program, the graphics driver or
+  card, the console, a launch option, the shader replacements, or a setting the shaders are made
+  for (on VODKA: depth of field, vignette, dark edges and heat haze).
+- **Partly prepared:** it was stopped or a step failed. Prepare carries on with the unfinished step.
+
+You can always play, whatever it says. The button offers:
+
+- **Quick** (recommended): the shaders, and the pipelines earlier games used.
+- **Full:** everything the layer knows. Much longer. Layers with one way to prepare show one choice.
+- **Single steps**, folded shut: one part on its own. They don't change the status.
+
+The steps show on the Running page: a check of this PC, the settings list if the layer has none,
+the pipelines your other layers know, then the layer's own work. A step counts as done by what the
+layer said, not only because it closed. **Stop** closes the layer and starts no later step. It
+carries on while you look at other pages. Nothing in the layer's cache is deleted. New
+places and effects can still make some pipelines while you play.
+
+When the layer has no settings list of its own yet, Prepare first starts the game for a moment in
 the layer's own data folder: the layer writes its `settings.ini`, Vice Deck closes the game once
-the file stops changing (three minutes at most) and reads the settings list from it. Then the
-preload runs as usual, with the player's settings. A step that fails stops the rest.
+the file stops changing (three minutes at most) and reads the settings list from it.
 
 ## After the game closes
 
@@ -442,7 +456,7 @@ drops them.
   - **Where it is:** Automatic, or a folder you choose;
   - **How the layer gets it:** *Told where it is* (its variable, such as `LARP_DLSS_PATH`), or
     *Copied into* a folder beside the exe (such as `dlss\` for a layer with DLSS 5 built in)
-    before each Play and Preload. A different file already there is never overwritten: the row
+    before each Play and Prepare. A different file already there is never overwritten: the row
     says so, and **Replace** moves the old one to `_to_delete` first;
   - **Find on this PC** (other layers' folders, NVIDIA's download folder, Downloads, the
     desktop; "the build Vice Deck knows" when its hash matches), **Import a file…**, **Get…**
@@ -466,10 +480,10 @@ drops them.
 - **Settings files:** whether the layer's own `settings.ini` is there (**Make it now** / **Make
   it again**), and the **other ini files** the layer wrote in its data folder (such as
   `7952987A\menu_style.ini`) with a field per key for this layer's value. Settings profiles have
-  the same section. A value set is written into the player's copy before each Play and Preload
+  the same section. A value set is written into the player's copy before each Play and Prepare
   (profile over layer); a file with nothing set is left to the layer.
-- **Preload & pipelines:** the Preload button's choice, and the **pipeline library**: how many of
-  its pipelines this layer doesn't have yet, and **Copy in** (the next Preload builds them).
+- **Prepare & pipelines:** the single steps this layer has, and the **pipeline library**: how many of
+  its pipelines this layer doesn't have yet, and **Copy in** (the next Prepare builds them).
 
 ### MiniXS, Darner and mandy
 

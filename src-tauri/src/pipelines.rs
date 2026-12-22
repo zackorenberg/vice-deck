@@ -31,6 +31,15 @@ pub fn layer_dir(root: &Root, inst: &Install) -> Option<PathBuf> {
     (!inst.cache_dir.trim().is_empty()).then(|| root.resolve(&inst.cache_dir).join("pipelines"))
 }
 
+/// Whether a game has been played with this layer, or one the library learned from: a list of
+/// the pipelines it drew with is there.
+pub fn drawn_known(root: &Root, inst: &Install) -> bool {
+    layer_dir(root, inst)
+        .into_iter()
+        .chain([library_dir(root)])
+        .any(|d| size(&d.join(LISTS[0])) > 0)
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Source {

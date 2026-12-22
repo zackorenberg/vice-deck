@@ -1,5 +1,5 @@
 // A fake back end: the answers the UI tests need, kept in memory.
-import type { AppView, Check, CheckInfo, InstallFiles, Kind, ModsView, Player, Profile, ReshadeProfile, RunInfo } from "../../src/api";
+import type { AppView, Check, CheckInfo, InstallFiles, Kind, ModsView, Player, PrepareStatus, Profile, ReshadeProfile, RunInfo } from "../../src/api";
 
 const option = (key: string, label: string, env: string | null, choices: [string, string, string | null][]) => ({
   key, label, about: `${label} (test)`, env, choices: choices.map(([value, l, e]) => ({ value, label: l, env: e, gameArgs: value === "skip" ? ["-skipToIIS"] : [] })),
@@ -85,10 +85,12 @@ export function fakeState() {
   };
   const run = (mode: string): RunInfo => ({ pid: 4242, mode, installId: "vodka-070", installName: "VODKA 0.7.0", playerId: "zac", started: "", log: "C:\\L\\run.log", command: "vodka.exe run", live: true });
   let beforePlay: Check[] = [];
+  // What Prepare says of the layer; tests change it.
+  const prepared: PrepareStatus = { state: "none", choice: "", date: "", changed: [], two: true, noDrawn: false, notes: [] };
   const dlss5Files = new Set<string>();
 
   return {
-    state, results, files, mods, player,
+    state, prepared, results, files, mods, player,
     setBeforePlay(c: Check[]) { beforePlay = c; },
     handle(cmd: string, a: Record<string, unknown>): unknown {
       switch (cmd) {
@@ -123,6 +125,12 @@ export function fakeState() {
         case "mods_add": case "mods_add_reshade": return [];
         case "mods_remove": return "C:\\L\\_to_delete\\x";
         case "play": state.running = run("play"); return state.running;
+        case "prepare_status": return prepared;
+        case "prepare_start": {
+          const step = (id: string) => ({ id, state: "waiting" as const, note: "" });
+          state.job = { playerId: a.playerId as string, installId: a.installId as string, installName: "VODKA 0.7.0", choice: a.choice as string, steps: ["check", "seed", "translate:balanced", "preload"].map(step), stopping: false, ok: null };
+          return state.job;
+        }
         case "tool": state.running = run(String(a.tool).startsWith("translate") ? "translate" : String(a.tool).split(":")[0]); return state.running;
         case "find_installs": {
           if (a.wider !== undefined) state.config.findInstallsWider = a.wider as boolean;

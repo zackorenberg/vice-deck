@@ -81,6 +81,14 @@
       ]
     }
   ],
+  "prepare": {
+    "quick": [
+      "preload"
+    ],
+    "full": [
+      "preload:all"
+    ]
+  },
   "options": [
     {
       "use": "resolution",
