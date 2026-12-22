@@ -204,6 +204,7 @@ pub fn make(root: &Root, cfg: &Config, req: &Request, tick: &mut dyn FnMut(Progr
     out.machine_host.clear();
     out.save_manager_dir.clear();
     out.libraries_dir.clear();
+    out.imported_layers_dir.clear();
     out.players_root = ".\\players".into();
     let mut taken = vec![];
     for c in &req.layers {

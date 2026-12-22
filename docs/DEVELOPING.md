@@ -133,6 +133,9 @@ into the interface and the back end reads it with `include_str!`, so it ships in
   and on Reload, and which files are new or changed (`layer-types-seen.json`).
   [LAYER-TYPES.md](LAYER-TYPES.md) has every field; a test fails when one is missing there.
 - **`recognise.rs`:** which type an exe is, scored from the types' `detect` blocks.
+- **`zips.rs`:** the one place that unpacks zips (updates, backups, ReShade profiles, layers).
+- **`layerzip.rs` + `src/layerzip.ts`:** Import a zip: what a release zip holds, and unpacking it
+  into a new folder, which `detect.rs` then reads.
 - **`detect.rs`:** finding installs in a folder and filling in their paths, where the types say.
 - **`cmdvars.rs` + `src/cmdvars.ts`:** variables a layer's `.cmd` files set, read as text and offered.
 - **`layerdata.rs`:** a layer's own data folder: its untouched settings.ini (the settings

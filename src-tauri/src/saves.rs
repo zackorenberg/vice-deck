@@ -602,26 +602,8 @@ pub fn restore(saves: &Path, entry: &Entry, to_slot: Option<u32>) -> Result<Stri
 
 /// Restore a whole backup zip into `saves` (which the caller has moved aside first).
 pub fn extract_backup(zip_path: &Path, saves: &Path) -> Result<()> {
-    let f = fs::File::open(zip_path)?;
-    let mut z = zip::ZipArchive::new(f)?;
-    for i in 0..z.len() {
-        let mut e = z.by_index(i)?;
-        let Some(rel) = e.enclosed_name() else {
-            continue;
-        };
-        let rel = rel.strip_prefix("saves").unwrap_or(&rel).to_path_buf();
-        let out = saves.join(rel);
-        if e.is_dir() {
-            fs::create_dir_all(&out)?;
-        } else {
-            if let Some(d) = out.parent() {
-                fs::create_dir_all(d)?;
-            }
-            let mut f = fs::File::create(&out)?;
-            std::io::copy(&mut e, &mut f)?;
-        }
-    }
-    Ok(())
+    let inner = |p: &Path| Some(p.strip_prefix("saves").unwrap_or(p).to_path_buf());
+    crate::zips::unpack(&mut crate::zips::open(zip_path)?, saves, inner, |_, _| ())
 }
 
 /// Copy save-manager library entries in (same folder names and hashes); skips hashes already present.

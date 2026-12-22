@@ -254,6 +254,8 @@ pub struct Config {
     pub checks_before_play: std::collections::BTreeMap<String, bool>,
     /// "Find installs next to the launcher" also looks one folder further up.
     pub find_installs_wider: bool,
+    /// Where layers imported from a zip go; empty = `imported-layers` beside config.json.
+    pub imported_layers_dir: String,
     /// `NAME=value` lines passed to every layer (a layer can opt out of each).
     pub global_env: Vec<GlobalVar>,
     /// The folder of the shared libraries; empty = `libraries` beside config.json.
@@ -282,6 +284,7 @@ impl Default for Config {
             minimize_while_playing: false,
             checks_before_play: Default::default(),
             find_installs_wider: false,
+            imported_layers_dir: String::new(),
             global_env: vec![],
             libraries_dir: String::new(),
         }

@@ -4,6 +4,7 @@ import { api, type AppView, type Check, checked, type CheckInfo, type ConsolePro
 import { afterAddInstall, CLS, detailsDialog, exeFolder, ICON, scriptArgs } from "./details";
 import { fileLine, filesTable, fromWords } from "./files";
 import { t as tr } from "./i18n";
+import { importZip } from "./layerzip";
 import * as libs from "./libraries";
 import { dlss5Dialog, modsDialog } from "./mods";
 import { importIniDialog, newReshadeDialog, pickChoices, pickLabel, pickOf, presetDialog, profileBrings, profileLinks, profilePick, reshadeEditor } from "./profiles";
@@ -761,6 +762,7 @@ function viewInstalls(m: HTMLElement) {
       if (!f) return;
       showFound((await api.findInstalls(f)).filter((d) => !d.known), tr("ui.installs.nothing_new_found_in_pick_the", { f: f }));
     }, "b primary"),
+    btn(tr("ui.layerZip.button"), () => importZip((f) => { showFound(f, ""); }), "b", { id: "import-zip" }),
     btn(tr("ui.installs.find_installs_next_to_the_launcher"), () => findDialog(), "b", { id: "find-installs" }),
     btn(tr("ui.installs.add"), () => { editingInstall = blankInstall(); layerTab = "basics"; layerInfo = null; render(); })));
   for (const f of S.setAside ?? []) m.append(h("div", { class: "warn", "data-set-aside": f }, tr("ui.installs.set_aside", { file: f })));
