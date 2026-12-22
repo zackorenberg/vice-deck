@@ -1488,7 +1488,8 @@ function jobPanel(j: PrepareJob) {
   return h("div", { class: "panel", id: "job" },
     h("h3", { style: "margin-top:0" }, j.ok === null ? tr("ui.prepare.running", { name: j.installName }) : j.ok ? tr("ui.prepare.finished", { name: j.installName }) : tr("ui.prepare.not_finished", { name: j.installName })),
     ...j.steps.map((s) => h("div", { "data-step": s.id, "data-state": s.state, class: s.state === "failed" || s.state === "nothing" ? "bad" : s.state === "waiting" ? "muted" : "" },
-      `${STEP_MARK[s.state]} ${name(s.id)}`, s.note ? h("div", { class: "muted small", style: "white-space:pre-line;margin-left:18px" }, s.note) : null)),
+      `${STEP_MARK[s.state]} ${name(s.id)}`, s.note ? h("div", { class: "muted small", style: "white-space:pre-line;margin-left:18px" }, s.note) : null,
+      s.state === "running" && s.id === "preload" ? h("div", { class: "warn small", style: "margin-left:18px" }, tr("ui.prepare.leave_window")) : null)),
     j.ok === null && !S.running ? h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.runPanel.stop"), () => stopRun(false), "b", { disabled: j.stopping, id: "job-stop" })) : null);
 }
 

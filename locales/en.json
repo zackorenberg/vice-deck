@@ -1004,6 +1004,7 @@
   "ui.prepare.finished": "{name} is ready to play",
   "ui.prepare.full": "Full",
   "ui.prepare.full_about": "Everything the layer knows, also what you have never met. Much longer.",
+  "ui.prepare.leave_window": "The game may open for this. Leave its window alone: it closes by itself, about a minute after the last pipeline.",
   "ui.prepare.no_drawn": "No game has been played yet, so Quick doesn't know which pipelines you use and builds fewer. Full builds them all; or play once, then run Quick.",
   "ui.prepare.none": "Not prepared yet. You can play now; preparing first means less stutter.",
   "ui.prepare.not_finished": "Preparing {name} didn't finish",
