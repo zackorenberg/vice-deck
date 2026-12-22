@@ -429,10 +429,11 @@ pub fn all_shared(kind: &Kind) -> BTreeMap<String, String> {
 
 /// Sharing `id` would put a file in a layer that has none there and has a cache made without it.
 /// With Direct3D 12 the layer then runs on another version and makes its pipelines again, so it
-/// is only done when that library itself is picked.
+/// is only done when that library itself is picked. A layer that can't start without the library
+/// (`required`) can't have made its cache without it: it gets it.
 pub fn adds_to_a_used_layer(root: &Root, kind: &Kind, inst: &Install, id: &str) -> bool {
     let libs = catalog();
-    let Some(l) = kind.libraries.get(id) else { return false };
+    let Some(l) = kind.libraries.get(id).filter(|l| !l.required) else { return false };
     let (Some(lib), Some(to)) = (wanted(&libs, id, l), l.place.as_deref().and_then(|p| place_dir(p, &exe_dir(root, inst)))) else { return false };
     !is_shared(inst, id) && !to.join(lib.first_file()).exists() && !crate::prepare::cache_is_empty(root, inst)
 }
@@ -1468,6 +1469,19 @@ pub(crate) mod tests {
         assert!(p.place(0).is_empty() && !p.sdk("used").exists());
         share(&p.root, &mut p.cfg, &p.kinds, &["used".into()], &["d3d12".into()], true).unwrap();
         assert!(p.sdk("used").is_file());
+    }
+
+    /// VODKA 0.8.1 ends with 0x887E0003 when the file is missing: its cache can't come from such a start.
+    #[test]
+    fn a_layer_that_cannot_start_without_direct3d_always_gets_it() {
+        let mut p = pc(&[("moved", "vodka")]);
+        let cache = p.t.path().join("cache");
+        write(&cache.join("pipelines").join("x.bin"), "x");
+        p.cfg.installs[0].cache_dir = cache.display().to_string();
+        assert!(!p.sdk("moved").exists());
+        assert!(layer_view(&p.root, &p.cfg, &p.kinds, &p.cfg.installs[0]).iter().any(|l| l.id == "d3d12" && !l.adds));
+        p.share(true);
+        assert!(p.sdk("moved").is_file());
     }
 
     #[test]

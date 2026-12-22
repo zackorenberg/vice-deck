@@ -27,6 +27,9 @@
     "how": "short-start"
   },
   "libraries": {
+    "d3d12": {
+      "required": false
+    },
     "framewarp": {
       "version": "310.7"
     },
