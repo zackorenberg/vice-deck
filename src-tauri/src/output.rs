@@ -73,6 +73,8 @@ pub struct ShaderStats {
     pub retired: u64,
     /// Lines saying the mode asked for isn't known to this layer.
     pub unsupported_mode: bool,
+    /// NVIDIA refused Frame Warp (feature 15): it stays off for the rest of the run.
+    pub frame_warp_refused: bool,
 }
 
 impl ShaderStats {
@@ -85,6 +87,8 @@ impl ShaderStats {
         let progress = PROGRESS.get_or_init(|| Regex::new(r"PROGRESS\s+(\d+)/(\d+)").unwrap());
         if line.contains("is retired; the translation is used") {
             self.retired += 1;
+        } else if line.contains("CreateFeature(15) failed") {
+            self.frame_warp_refused = true;
         } else if let Some(c) = prepared.captures(line) {
             let n = |i: usize| c[i].parse::<u64>().ok();
             self.done = n(1).zip(n(6)).map(|(a, b)| a + b);
@@ -150,6 +154,9 @@ impl ShaderStats {
         }
         if self.unsupported_mode {
             v.push(tr!("output.this_layer_does_not_know_the").to_string());
+        }
+        if self.frame_warp_refused {
+            v.push(tr!("output.frame_warp_refused").to_string());
         }
         v
     }
@@ -238,6 +245,8 @@ mod tests {
         s.ingest("INFO larp_gpu::shader_replace: shader replacement 1d7b.vertex.dxil is retired; the translation is used file=x");
         s.ingest("error: unexpected argument '--prepare-mode' found");
         assert_eq!(s.notes().len(), 2);
+        s.ingest("WARN larp_gpu::framewarp: frame warp (Reflex 2): CreateFeature(15) failed result=0xbad0000b width=2112 height=1272");
+        assert_eq!(s.notes().len(), 3);
         assert!(ShaderStats::default().summary(false).is_none());
     }
 
