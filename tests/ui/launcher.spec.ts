@@ -6,6 +6,12 @@ type Call = { cmd: string; args: Record<string, unknown> };
 const calls = (page: Page, cmd: string) => page.evaluate((c) => ((window as unknown as { __calls: Call[] }).__calls).filter((x) => x.cmd === c), cmd);
 const emit = (page: Page, event: string, payload: unknown) =>
   page.evaluate(([e, p]) => (window as unknown as { __emit: (e: string, p: unknown) => Promise<void> }).__emit(e as string, p), [event, payload] as const);
+/** Answers the launcher's own "type a name" box. */
+const typeName = async (page: Page, name: string) => {
+  await page.locator("#ask-text input").fill(name);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#ask-text")).toHaveCount(0);
+};
 const nav = (page: Page, label: string) => page.locator("nav button", { hasText: label }).click();
 
 test.beforeEach(async ({ page }) => {
@@ -482,8 +488,8 @@ test("the folded launch options stay open while choosing, and the while-playing 
 test("a profile from a preset carries DLSS 5, and the Play panel says so", async ({ page }) => {
   await nav(page, "Settings");
   await page.locator("#from-preset").click();
-  page.once("dialog", (d) => d.accept("Max detail"));
   await page.locator('[data-preset="dlss5"]').getByRole("button", { name: "Make this profile" }).click();
+  await typeName(page, "Max detail");
   await expect(page.locator("#profile-links")).toBeVisible();
   await expect(page.locator("#pl-reshade")).toHaveValue("install");
   // Pick it for the player: the DLSS 5 select now names the profile as where "on" comes from.
@@ -521,8 +527,8 @@ test("ReShade profiles: made, linked to a settings profile, shaders added, folde
   await page.locator("#rs-open").click();
   expect((await calls(page, "open_path")).at(-1)!.args.path).toBe("C:\\L\\reshade-profiles\\dlss-5");
   // A settings profile points at it, and the Play panel shows it.
-  page.once("dialog", (d) => d.accept("High"));
   await page.locator(".split .list").getByRole("button", { name: "+ New profile" }).click();
+  await typeName(page, "High");
   await page.locator("#pl-reshade").selectOption("dlss-5");
   expect(JSON.stringify((await calls(page, "save_profile")).at(-1)!.args)).toContain('"reshade":"dlss-5"');
   await nav(page, "Play");
@@ -540,14 +546,14 @@ test("ReShade profiles: made, linked to a settings profile, shaders added, folde
   expect((await calls(page, "reshade_set_addon")).at(-1)!.args).toEqual({ id: "dlss-5", name: "renodx-dlss5.addon64", on: false });
   // Nothing shared: no shared-folder buttons. Duplicating opens the copy.
   await expect(page.getByRole("button", { name: /shared/i })).toHaveCount(0);
-  page.once("dialog", (d) => d.accept("DLSS 5 night"));
   await page.locator("#rs-duplicate").click();
+  await typeName(page, "DLSS 5 night");
   expect((await calls(page, "reshade_duplicate")).at(-1)!.args).toEqual({ id: "dlss-5", name: "DLSS 5 night" });
   await expect(page.locator("h3").filter({ hasText: "ReShade profile: DLSS 5 night" })).toBeVisible();
   // A settings profile duplicates with its values, options and ReShade link.
   await page.locator(".split .list").getByRole("button", { name: "High" }).click();
-  page.once("dialog", (d) => d.accept("High 2"));
   await page.locator("#profile-duplicate").click();
+  await typeName(page, "High 2");
   const dup = (await calls(page, "save_profile")).at(-1)!.args as { profile: { id: string; name: string; reshade?: string } };
   expect([dup.profile.id, dup.profile.name, dup.profile.reshade]).toEqual(["high-2", "High 2", "dlss-5"]);
   // The profile's launch options fold stays open when an option in it changes.
