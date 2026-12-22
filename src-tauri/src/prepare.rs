@@ -513,6 +513,10 @@ pub fn start(app: tauri::AppHandle, st: Arc<AppState>, s: Subject, choice: Strin
     let shown = job.clone();
     std::thread::spawn(move || {
         let _awake = crate::procs::KeepAwake::hold();
+        // The first start puts shared files in the layer's folder. They have to be there before the
+        // facts are read, or the layer would count as changed as soon as it is ready.
+        let cfg = st.cfg.lock().unwrap().clone();
+        crate::libraries::place(&st.root, &cfg, &s.kind, &s.inst);
         let now = facts(&st, &s);
         let mut steps = job.steps;
         if keeps && !cache_is_empty(&st.root, &s.inst) {
