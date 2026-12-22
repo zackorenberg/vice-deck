@@ -762,6 +762,14 @@ test.describe("Prepare", () => {
     await expect(page.locator("#prepare-no-drawn")).toContainText("Full builds them all");
   });
 
+  test("a build with no preparation of its own says so and offers none", async ({ page }) => {
+    await setStatus(page, { state: "none", nothing: true });
+    await expect(page.locator("#prepare-status")).not.toContainText("Not prepared yet");
+    await page.locator("#prepare-open").click();
+    await expect(page.locator("#prepare-nothing")).toBeVisible();
+    await expect(page.locator("[data-prepare]")).toHaveCount(0);
+  });
+
   test("Quick, Full and single steps each start one job; the NVIDIA fix is offered first", async ({ page }) => {
     await page.locator("#prepare-open").click();
     await expect(page.locator("#prepare-nvprofile")).toContainText("512 MB default");
@@ -867,6 +875,26 @@ test.describe("Quality presets", () => {
     const cell = await presets.locator("xpath=..").boundingBox();
     expect(row!.x + row!.width).toBeLessThanOrEqual(cell!.x + cell!.width + 1);
     await page.locator(".panel.play .quick").first().screenshot({ path: "test-results/quality-presets.png" });
+  });
+
+  test("a preset can set launch options and the console too, and undoing it puts them back", async ({ page }) => {
+    await page.evaluate(() => {
+      const s = (window as unknown as { __fake: { state: { kindDefs: Record<string, { qualityPresets: unknown[] }> } } }).__fake.state;
+      s.kindDefs.vodka.qualityPresets.push({ id: "picture", label: "Picture", about: "All of it.", settings: { draw_scale: "100%" }, settingsNvidia: {}, settingsOther: {}, options: { dlss_preset: "J" }, console: "series-s" });
+    });
+    await page.evaluate(() => (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke("update_player", { player: { options: { skip_intro: "skip", dlss_preset: "K" }, console: "", overrides: {} } }));
+    await nav(page, "Settings");
+    await nav(page, "Play");
+    const button = page.locator("[data-quality='player.zac'] [data-preset='picture']");
+    const last = async () => (await calls(page, "update_player")).at(-1)!.args.player as { overrides: Record<string, string>; options: Record<string, string>; console: string };
+    await button.click();
+    let p = await last();
+    expect([p.overrides, p.options, p.console]).toEqual([{ draw_scale: "100%" }, { skip_intro: "skip", dlss_preset: "J" }, "series-s"]);
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await button.click();
+    p = await last();
+    expect([p.overrides, p.options, p.console]).toEqual([{}, { skip_intro: "skip", dlss_preset: "K" }, ""]);
+    await expect(button).toHaveAttribute("aria-pressed", "false");
   });
 });
 

@@ -222,7 +222,7 @@ darner / every option of every type, version 0.1.0: run G:\Game\game.exe --execu
     DARNER_SWAP_BUFFERS=2
     DARNER_THIN_BOOST=highest
     DARNER_THIN_REWRITE_BOOST=1
-    DARNER_ULTRAWIDE=auto
+    DARNER_ULTRAWIDE=1
     DARNER_UPLOAD_SPARES_TWO=1
     DARNER_VSYNC=1
     DARNER_VSYNC_HOLD=1
@@ -267,7 +267,7 @@ darner / every option of every type, version 0.7.6: run G:\Game\game.exe --execu
     DARNER_SWAP_BUFFERS=2
     DARNER_THIN_BOOST=highest
     DARNER_THIN_REWRITE_BOOST=1
-    DARNER_ULTRAWIDE=auto
+    DARNER_ULTRAWIDE=1
     DARNER_UPLOAD_SPARES_TWO=1
     DARNER_VSYNC=1
     DARNER_VSYNC_HOLD=1
@@ -312,7 +312,7 @@ darner / every option of every type, version 0.8.1: run G:\Game\game.exe --execu
     DARNER_SWAP_BUFFERS=2
     DARNER_THIN_BOOST=highest
     DARNER_THIN_REWRITE_BOOST=1
-    DARNER_ULTRAWIDE=auto
+    DARNER_ULTRAWIDE=1
     DARNER_UPLOAD_SPARES_TWO=1
     DARNER_VSYNC=1
     DARNER_VSYNC_HOLD=1
@@ -357,7 +357,7 @@ darner / every option on the layer, preload: preload G:\Game\game.exe
     DARNER_SWAP_BUFFERS=2
     DARNER_THIN_BOOST=highest
     DARNER_THIN_REWRITE_BOOST=1
-    DARNER_ULTRAWIDE=auto
+    DARNER_ULTRAWIDE=1
     DARNER_UPLOAD_SPARES_TWO=1
     DARNER_VSYNC=1
     DARNER_VSYNC_HOLD=1
@@ -708,7 +708,7 @@ larp / every option of every type, version 0.1.0: run G:\Game\game.exe --execute
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1
@@ -753,7 +753,7 @@ larp / every option of every type, version 0.7.6: run G:\Game\game.exe --execute
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1
@@ -798,7 +798,7 @@ larp / every option of every type, version 0.8.1: run G:\Game\game.exe --execute
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1
@@ -845,7 +845,7 @@ larp / every option on the layer, preload: run G:\Game\game.exe --execute
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1
@@ -1259,7 +1259,7 @@ larp-more-better / every option of every type, version 0.1.0: run G:\Game\game.e
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1
@@ -1305,7 +1305,7 @@ larp-more-better / every option of every type, version 0.7.6: run G:\Game\game.e
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1
@@ -1351,7 +1351,7 @@ larp-more-better / every option of every type, version 0.8.1: run G:\Game\game.e
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1
@@ -1399,7 +1399,7 @@ larp-more-better / every option on the layer, preload: run G:\Game\game.exe --ex
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1
@@ -1699,7 +1699,7 @@ mandy / every option of every type, version 0.1.0: run G:\Game\game.exe --execut
     LEONIDA_SWAP_BUFFERS=2
     LEONIDA_THIN_BOOST=highest
     LEONIDA_THIN_REWRITE_BOOST=1
-    LEONIDA_ULTRAWIDE=auto
+    LEONIDA_ULTRAWIDE=1
     LEONIDA_UPLOAD_SPARES_TWO=1
     LEONIDA_VSYNC=1
     LEONIDA_VSYNC_HOLD=1
@@ -1744,7 +1744,7 @@ mandy / every option of every type, version 0.7.6: run G:\Game\game.exe --execut
     LEONIDA_SWAP_BUFFERS=2
     LEONIDA_THIN_BOOST=highest
     LEONIDA_THIN_REWRITE_BOOST=1
-    LEONIDA_ULTRAWIDE=auto
+    LEONIDA_ULTRAWIDE=1
     LEONIDA_UPLOAD_SPARES_TWO=1
     LEONIDA_VSYNC=1
     LEONIDA_VSYNC_HOLD=1
@@ -1789,7 +1789,7 @@ mandy / every option of every type, version 0.8.1: run G:\Game\game.exe --execut
     LEONIDA_SWAP_BUFFERS=2
     LEONIDA_THIN_BOOST=highest
     LEONIDA_THIN_REWRITE_BOOST=1
-    LEONIDA_ULTRAWIDE=auto
+    LEONIDA_ULTRAWIDE=1
     LEONIDA_UPLOAD_SPARES_TWO=1
     LEONIDA_VSYNC=1
     LEONIDA_VSYNC_HOLD=1
@@ -1834,7 +1834,7 @@ mandy / every option on the layer, preload: first-start G:\Game\game.exe
     LEONIDA_SWAP_BUFFERS=2
     LEONIDA_THIN_BOOST=highest
     LEONIDA_THIN_REWRITE_BOOST=1
-    LEONIDA_ULTRAWIDE=auto
+    LEONIDA_ULTRAWIDE=1
     LEONIDA_UPLOAD_SPARES_TWO=1
     LEONIDA_VSYNC=1
     LEONIDA_VSYNC_HOLD=1
@@ -2182,7 +2182,7 @@ minixs / every option of every type, version 0.1.0: run G:\Game\game.exe --execu
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1
@@ -2227,7 +2227,7 @@ minixs / every option of every type, version 0.7.6: run G:\Game\game.exe --execu
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1
@@ -2272,7 +2272,7 @@ minixs / every option of every type, version 0.8.1: run G:\Game\game.exe --execu
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1
@@ -2319,7 +2319,7 @@ minixs / every option on the layer, preload: run G:\Game\game.exe --execute
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1
@@ -6803,7 +6803,7 @@ victory / every option of every type, version 0.1.0: run G:\Game\game.exe --exec
     VICTORY_THIN_BOOST=highest
     VICTORY_THIN_REWRITE_BOOST=1
     VICTORY_UAV_FOLD=1
-    VICTORY_ULTRAWIDE=auto
+    VICTORY_ULTRAWIDE=1
     VICTORY_UPLOAD_AHEAD=1
     VICTORY_UPLOAD_SPARES_TWO=1
     VICTORY_VSYNC=1
@@ -6916,7 +6916,7 @@ victory / every option of every type, version 0.7.6: run G:\Game\game.exe --exec
     VICTORY_THIN_BOOST=highest
     VICTORY_THIN_REWRITE_BOOST=1
     VICTORY_UAV_FOLD=1
-    VICTORY_ULTRAWIDE=auto
+    VICTORY_ULTRAWIDE=1
     VICTORY_UPLOAD_AHEAD=1
     VICTORY_UPLOAD_SPARES_TWO=1
     VICTORY_VSYNC=1
@@ -7029,7 +7029,7 @@ victory / every option of every type, version 0.8.1: run G:\Game\game.exe --exec
     VICTORY_THIN_BOOST=highest
     VICTORY_THIN_REWRITE_BOOST=1
     VICTORY_UAV_FOLD=1
-    VICTORY_ULTRAWIDE=auto
+    VICTORY_ULTRAWIDE=1
     VICTORY_UPLOAD_AHEAD=1
     VICTORY_UPLOAD_SPARES_TWO=1
     VICTORY_VSYNC=1
@@ -7142,7 +7142,7 @@ victory / every option on the layer, preload: preload
     VICTORY_THIN_BOOST=highest
     VICTORY_THIN_REWRITE_BOOST=1
     VICTORY_UAV_FOLD=1
-    VICTORY_ULTRAWIDE=auto
+    VICTORY_ULTRAWIDE=1
     VICTORY_UPLOAD_AHEAD=1
     VICTORY_UPLOAD_SPARES_TWO=1
     VICTORY_VSYNC=1
@@ -7949,15 +7949,6 @@ victory-suspect / option resolution=zzz: run G:\Game\game.exe --execute
     SUSPECT_NV_VRAM_GUARD=auto
     SUSPECT_PRELOAD_THREADS=max
     SUSPECT_RESOLUTION=zzz
-victory-suspect / option ultrawide=auto: run G:\Game\game.exe --execute
-    SUSPECT_CACHE_DIR=C:\cache
-    SUSPECT_DATA_DIR=P:\data
-    SUSPECT_GAME_DIR=G:\Game
-    SUSPECT_MNK_BINDINGS=P:\data\bindings.ini
-    SUSPECT_MODS_DIR={root}\bare\mods
-    SUSPECT_NV_VRAM_GUARD=auto
-    SUSPECT_PRELOAD_THREADS=max
-    VICTORY_ULTRAWIDE=auto
 victory-suspect / option ultrawide=on: run G:\Game\game.exe --execute
     SUSPECT_CACHE_DIR=C:\cache
     SUSPECT_DATA_DIR=P:\data
@@ -7976,6 +7967,15 @@ victory-suspect / option ultrawide=off: run G:\Game\game.exe --execute
     SUSPECT_NV_VRAM_GUARD=auto
     SUSPECT_PRELOAD_THREADS=max
     VICTORY_ULTRAWIDE=off
+victory-suspect / option ultrawide=auto: run G:\Game\game.exe --execute
+    SUSPECT_CACHE_DIR=C:\cache
+    SUSPECT_DATA_DIR=P:\data
+    SUSPECT_GAME_DIR=G:\Game
+    SUSPECT_MNK_BINDINGS=P:\data\bindings.ini
+    SUSPECT_MODS_DIR={root}\bare\mods
+    SUSPECT_NV_VRAM_GUARD=auto
+    SUSPECT_PRELOAD_THREADS=max
+    VICTORY_ULTRAWIDE=auto
 victory-suspect / option ultrawide=zzz: run G:\Game\game.exe --execute
     SUSPECT_CACHE_DIR=C:\cache
     SUSPECT_DATA_DIR=P:\data
@@ -10643,7 +10643,7 @@ victory-suspect / every option of every type, version 0.1.0: run G:\Game\game.ex
     VICTORY_F10_START=upscaler=off;upscaler_mode=native;frame_generation=off;dlss_preset=M;ray_tracing=off;frame_rate=20;vsync=on;reflex=off;display_mode=borderless;hdr=auto;exposure=-1.0;gamma=9;texture_detail=full;anisotropy=2x;lod_scale=0.5;draw_scale=40%;crowd_density=25%;traffic_density=25%;rt_directional_shadows=low;rt_local_shadows=low;ray_reconstruction=on;neural_rendering=on;neural_rendering_scale=100%;upscaler_sharpening=off;fps_mode=off;motion_blur=on;depth_of_field=on;vignette=on;aim_vignette=on;dark_edges=on;heat_haze=on;weather_fix=on;rain_fix=on;first_person=on;first_person_fov=80;language=en;panel_scale=75%;monitor_corner=top left;discord_presence=on;ds_triggers=auto;ds_haptics=auto;ds_lightbar=blue;ds_strength_left=strong;ds_strength_right=strong
     VICTORY_RESOLUTION_SOURCE=picked
     VICTORY_SKIP_INTRO=1
-    VICTORY_ULTRAWIDE=auto
+    VICTORY_ULTRAWIDE=on
 victory-suspect / every option of every type, version 0.7.6: run G:\Game\game.exe --execute -- -skipToIIS
     SUSPECT_ASYNC_COMPUTE=0
     SUSPECT_BVH_BUILDER=1
@@ -10684,7 +10684,7 @@ victory-suspect / every option of every type, version 0.7.6: run G:\Game\game.ex
     VICTORY_F10_START=upscaler=off;upscaler_mode=native;frame_generation=off;dlss_preset=M;ray_tracing=off;frame_rate=20;vsync=on;reflex=off;display_mode=borderless;hdr=auto;exposure=-1.0;gamma=9;texture_detail=full;anisotropy=2x;lod_scale=0.5;draw_scale=40%;crowd_density=25%;traffic_density=25%;rt_directional_shadows=low;rt_local_shadows=low;ray_reconstruction=on;neural_rendering=on;neural_rendering_scale=100%;upscaler_sharpening=off;fps_mode=off;motion_blur=on;depth_of_field=on;vignette=on;aim_vignette=on;dark_edges=on;heat_haze=on;weather_fix=on;rain_fix=on;first_person=on;first_person_fov=80;language=en;panel_scale=75%;monitor_corner=top left;discord_presence=on;ds_triggers=auto;ds_haptics=auto;ds_lightbar=blue;ds_strength_left=strong;ds_strength_right=strong
     VICTORY_RESOLUTION_SOURCE=picked
     VICTORY_SKIP_INTRO=1
-    VICTORY_ULTRAWIDE=auto
+    VICTORY_ULTRAWIDE=on
 victory-suspect / every option of every type, version 0.8.1: run G:\Game\game.exe --execute -- -skipToIIS
     SUSPECT_ASYNC_COMPUTE=0
     SUSPECT_BVH_BUILDER=1
@@ -10725,7 +10725,7 @@ victory-suspect / every option of every type, version 0.8.1: run G:\Game\game.ex
     VICTORY_F10_START=upscaler=off;upscaler_mode=native;frame_generation=off;dlss_preset=M;ray_tracing=off;frame_rate=20;vsync=on;reflex=off;display_mode=borderless;hdr=auto;exposure=-1.0;gamma=9;texture_detail=full;anisotropy=2x;lod_scale=0.5;draw_scale=40%;crowd_density=25%;traffic_density=25%;rt_directional_shadows=low;rt_local_shadows=low;ray_reconstruction=on;neural_rendering=on;neural_rendering_scale=100%;upscaler_sharpening=off;fps_mode=off;motion_blur=on;depth_of_field=on;vignette=on;aim_vignette=on;dark_edges=on;heat_haze=on;weather_fix=on;rain_fix=on;first_person=on;first_person_fov=80;language=en;panel_scale=75%;monitor_corner=top left;discord_presence=on;ds_triggers=auto;ds_haptics=auto;ds_lightbar=blue;ds_strength_left=strong;ds_strength_right=strong
     VICTORY_RESOLUTION_SOURCE=picked
     VICTORY_SKIP_INTRO=1
-    VICTORY_ULTRAWIDE=auto
+    VICTORY_ULTRAWIDE=on
 victory-suspect / every option on the layer, preload: prepare
     SUSPECT_ASYNC_COMPUTE=0
     SUSPECT_BVH_BUILDER=1
@@ -10773,7 +10773,7 @@ victory-suspect / every option on the layer, preload: prepare
     VICTORY_F10_START=upscaler=off;upscaler_mode=native;frame_generation=off;dlss_preset=M;ray_tracing=off;frame_rate=20;vsync=on;reflex=off;display_mode=borderless;hdr=auto;exposure=-1.0;gamma=9;texture_detail=full;anisotropy=2x;lod_scale=0.5;draw_scale=40%;crowd_density=25%;traffic_density=25%;rt_directional_shadows=low;rt_local_shadows=low;ray_reconstruction=on;neural_rendering=on;neural_rendering_scale=100%;upscaler_sharpening=off;fps_mode=off;motion_blur=on;depth_of_field=on;vignette=on;aim_vignette=on;dark_edges=on;heat_haze=on;weather_fix=on;rain_fix=on;first_person=on;first_person_fov=80;language=en;panel_scale=75%;monitor_corner=top left;discord_presence=on;ds_triggers=auto;ds_haptics=auto;ds_lightbar=blue;ds_strength_left=strong;ds_strength_right=strong
     VICTORY_RESOLUTION_SOURCE=picked
     VICTORY_SKIP_INTRO=1
-    VICTORY_ULTRAWIDE=auto
+    VICTORY_ULTRAWIDE=on
 victory-suspect / every option on the layer, translate:full: refused: This kind cannot translate shaders on its own
 victory-suspect / every option on the layer, reference: run G:\Game\game.exe --execute
     SUSPECT_CACHE_DIR=C:\cache
@@ -11705,7 +11705,7 @@ vodka / every option of every type, version 0.1.0: run G:\Game\game.exe --execut
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1
@@ -11752,7 +11752,7 @@ vodka / every option of every type, version 0.7.6: run G:\Game\game.exe --execut
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1
@@ -11800,7 +11800,7 @@ vodka / every option of every type, version 0.8.1: run G:\Game\game.exe --execut
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1
@@ -11848,7 +11848,7 @@ vodka / every option on the layer, preload: run G:\Game\game.exe --execute -- -s
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1
@@ -11896,7 +11896,7 @@ vodka / every option on the layer, translate:full: prepare-shaders G:\Game --pip
     LARP_SWAP_BUFFERS=2
     LARP_THIN_BOOST=highest
     LARP_THIN_REWRITE_BOOST=1
-    LARP_ULTRAWIDE=auto
+    LARP_ULTRAWIDE=1
     LARP_UPLOAD_SPARES_TWO=1
     LARP_VSYNC=1
     LARP_VSYNC_HOLD=1

@@ -491,7 +491,7 @@ drops them.
 - **Prepare & pipelines:** the single steps this layer has, and the **pipeline library**: how many of
   its pipelines this layer doesn't have yet, and **Copy in** (the next Prepare builds them).
 
-### MiniXS, Darner and mandy
+### MiniXS, Darner, mandy, Victory Suspect and Victory
 
 Each kind names its own settings with its own prefix, and Vice Deck uses that prefix for
 everything it sets (game, cache and data folders, DLSS, Streamline, SDL, FSR, mods off, the
@@ -503,6 +503,8 @@ launch options):
 | MiniXS | `MiniXS.exe` | `LARP_` | `%LOCALAPPDATA%\victory\data` | `LARP_PRELOAD`, like larp |
 | Darner | `darner.exe` | `DARNER_` | `%LOCALAPPDATA%\darner\data` | `darner.exe preload <game>` |
 | mandy | `leonida.exe` | `LEONIDA_` | `%LOCALAPPDATA%\leonida\data` | `leonida.exe first-start <game>` (the required shader step) |
+| Victory Suspect | `victory-suspect.exe` (`bogdy.exe` in its own builds) | `SUSPECT_` (`BOGDY_` before 1.1.0), some `VICTORY_` | `%LOCALAPPDATA%\VIctorySuspect\data` | `victory-suspect.exe prepare` |
+| Victory | `victory.exe`, or one named after its build | `VICTORY_` | `%LOCALAPPDATA%\victory\data` | `preload`, in the builds that have it |
 
 - All of them start the game with `run <game> --execute`, take the console the same way and keep
   saves in `<data folder>\7952987A\saves`, so players, the archive, backups and sync work the
@@ -511,16 +513,23 @@ launch options):
   the five sizes 3840x2160, 2560x1440, 1920x1080, 1664x936 and 1280x720), DLSS preset,
   MFG-Unlocker, the performance overlay (not mandy), tearing and GPU crash diagnostics. DLSS 5 is
   for VODKA and larp only.
+- **Victory Suspect** keeps most of its settings in its F10 menu. Vice Deck passes the ones set in
+  the launch options for that start only. Its picture presets set the resolution, the console and
+  the matching settings together. **Quick** prepares the pipelines the game has drawn with,
+  **Full** all of them. It prepares everything again when a setting that counts has changed.
+- **Victory** starts with the values its own start script (`Play-VIctory.cmd`) uses; a value in that
+  script or in **Extra environment** wins. Its F1 menu's settings are kept in each player's own
+  folder. A build without a `preload` command has nothing to prepare, and Prepare says so.
 - mandy's own launcher (`mandy-launcher.exe`) keeps its own settings and updates itself: Vice
   Deck runs `leonida.exe` directly and leaves the launcher alone.
 - An install's **Extra environment** lines are passed as written, so any of the layer's own
   settings can be set there with its own prefix.
 
 **Detect from a folder…** searches the folder you pick, four levels down, for `larp.exe`,
-`vodka.exe`, `MiniXS.exe`, `darner.exe` and `leonida.exe` (inside an older mandy checkout too,
-where it is built in `d3d12\target`), and fills in every field it can for each one. **Find
+`vodka.exe`, `MiniXS.exe`, `victory-suspect.exe`, `victory.exe`, `darner.exe` and `leonida.exe`
+(inside an older mandy checkout too, where it is built in `d3d12\target`), and fills in every field it can for each one. **Find
 installs next to the launcher** looks in folders whose names start with larp, vodka, minixs,
-darner, mandy or leonida. Both also know the exes and folder names of types you added:
+darner, mandy, leonida or victory. Both also know the exes and folder names of types you added:
 
 | Layout | Recognised by | Where the fields come from |
 | --- | --- | --- |

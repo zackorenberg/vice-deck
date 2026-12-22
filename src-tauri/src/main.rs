@@ -611,7 +611,13 @@ fn get_state(st: S) -> R<AppView> {
                     })
                     .map(|o| o.name.clone())
                     .collect(),
-                has_schema: settings::schema_path(&st.root, &i.id).exists(),
+                has_schema: {
+                    // A list that comes with the layer needs no first start.
+                    if let Some(k) = kinds.kinds.get(&i.kind) {
+                        layerdata::take_list(&st.root, i, k);
+                    }
+                    settings::schema_path(&st.root, &i.id).exists()
+                },
                 dlss5: {
                     let d = dlss5::status(&st.root.resolve(&i.exe));
                     if d.ready {
