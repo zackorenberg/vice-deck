@@ -72,5 +72,17 @@
     "mfg_unlocker",
     "tearing",
     "gpu_crash_diagnostics"
-  ]
+  ],
+  "libraries": {
+    "dlss": {
+      "alsoEnv": [
+        "{prefix}_DLSS_DIR"
+      ]
+    },
+    "fsr": {
+      "alsoEnv": [
+        "{prefix}_FIDELITYFX_DIR"
+      ]
+    }
+  }
 }

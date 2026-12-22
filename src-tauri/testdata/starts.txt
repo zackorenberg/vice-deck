@@ -473,7 +473,7 @@ larp / option mfg_unlocker=on: run G:\Game\game.exe --execute
     LARP_CACHE_DIR=C:\cache
     LARP_DATA_DIR=P:\data
     LARP_GAME_DIR=G:\Game
-    LARP_MFG_UNLOCKER={root}\bare\mfg\MFGUnlocker.dll
+    LARP_MFG_UNLOCKER=1
 larp / option mfg_unlocker=off: run G:\Game\game.exe --execute
     LARP_CACHE_DIR=C:\cache
     LARP_DATA_DIR=P:\data
@@ -495,21 +495,6 @@ larp / option dlss5=zzz: run G:\Game\game.exe --execute
     LARP_CACHE_DIR=C:\cache
     LARP_DATA_DIR=P:\data
     LARP_GAME_DIR=G:\Game
-larp / option rt=hardware: run G:\Game\game.exe --execute
-    LARP_CACHE_DIR=C:\cache
-    LARP_DATA_DIR=P:\data
-    LARP_GAME_DIR=G:\Game
-    LARP_RT=hardware
-larp / option rt=off: run G:\Game\game.exe --execute
-    LARP_CACHE_DIR=C:\cache
-    LARP_DATA_DIR=P:\data
-    LARP_GAME_DIR=G:\Game
-    LARP_RT=off
-larp / option rt=zzz: run G:\Game\game.exe --execute
-    LARP_CACHE_DIR=C:\cache
-    LARP_DATA_DIR=P:\data
-    LARP_GAME_DIR=G:\Game
-    LARP_RT=zzz
 larp / option perf_overlay=on: run G:\Game\game.exe --execute
     LARP_CACHE_DIR=C:\cache
     LARP_DATA_DIR=P:\data
@@ -559,7 +544,7 @@ larp / every option of every type, version 0.1.0: run G:\Game\game.exe --execute
     LARP_DATA_DIR=P:\data
     LARP_DLSS_PRESET=M
     LARP_GAME_DIR=G:\Game
-    LARP_MFG_UNLOCKER={root}\bare\mfg\MFGUnlocker.dll
+    LARP_MFG_UNLOCKER=1
     LARP_PERF_OVERLAY=1
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
@@ -573,7 +558,7 @@ larp / every option of every type, version 0.7.6: run G:\Game\game.exe --execute
     LARP_DATA_DIR=P:\data
     LARP_DLSS_PRESET=M
     LARP_GAME_DIR=G:\Game
-    LARP_MFG_UNLOCKER={root}\bare\mfg\MFGUnlocker.dll
+    LARP_MFG_UNLOCKER=1
     LARP_PERF_OVERLAY=1
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
@@ -587,7 +572,7 @@ larp / every option of every type, version 0.8.1: run G:\Game\game.exe --execute
     LARP_DATA_DIR=P:\data
     LARP_DLSS_PRESET=M
     LARP_GAME_DIR=G:\Game
-    LARP_MFG_UNLOCKER={root}\bare\mfg\MFGUnlocker.dll
+    LARP_MFG_UNLOCKER=1
     LARP_PERF_OVERLAY=1
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
@@ -601,7 +586,7 @@ larp / every option on the layer, preload: run G:\Game\game.exe --execute
     LARP_DATA_DIR=P:\data
     LARP_DLSS_PRESET=M
     LARP_GAME_DIR=G:\Game
-    LARP_MFG_UNLOCKER={root}\bare\mfg\MFGUnlocker.dll
+    LARP_MFG_UNLOCKER=1
     LARP_PERF_OVERLAY=1
     LARP_PRELOAD=1
     LARP_PRELOAD_THREADS=max
@@ -880,7 +865,7 @@ larp-more-better / option mfg_unlocker=on: run G:\Game\game.exe --execute
     LARP_CACHE_DIR=C:\cache
     LARP_DATA_DIR=P:\data
     LARP_GAME_DIR=G:\Game
-    LARP_MFG_UNLOCKER={root}\bare\mfg\MFGUnlocker.dll
+    LARP_MFG_UNLOCKER=1
 larp-more-better / option mfg_unlocker=off: run G:\Game\game.exe --execute
     LARP_BINDINGS_INI=P:\data\bindings.ini
     LARP_CACHE_DIR=C:\cache
@@ -907,24 +892,6 @@ larp-more-better / option dlss5=zzz: run G:\Game\game.exe --execute
     LARP_CACHE_DIR=C:\cache
     LARP_DATA_DIR=P:\data
     LARP_GAME_DIR=G:\Game
-larp-more-better / option rt=hardware: run G:\Game\game.exe --execute
-    LARP_BINDINGS_INI=P:\data\bindings.ini
-    LARP_CACHE_DIR=C:\cache
-    LARP_DATA_DIR=P:\data
-    LARP_GAME_DIR=G:\Game
-    LARP_RT=hardware
-larp-more-better / option rt=off: run G:\Game\game.exe --execute
-    LARP_BINDINGS_INI=P:\data\bindings.ini
-    LARP_CACHE_DIR=C:\cache
-    LARP_DATA_DIR=P:\data
-    LARP_GAME_DIR=G:\Game
-    LARP_RT=off
-larp-more-better / option rt=zzz: run G:\Game\game.exe --execute
-    LARP_BINDINGS_INI=P:\data\bindings.ini
-    LARP_CACHE_DIR=C:\cache
-    LARP_DATA_DIR=P:\data
-    LARP_GAME_DIR=G:\Game
-    LARP_RT=zzz
 larp-more-better / option perf_overlay=on: run G:\Game\game.exe --execute
     LARP_BINDINGS_INI=P:\data\bindings.ini
     LARP_CACHE_DIR=C:\cache
@@ -984,7 +951,7 @@ larp-more-better / every option of every type, version 0.1.0: run G:\Game\game.e
     LARP_DATA_DIR=P:\data
     LARP_DLSS_PRESET=M
     LARP_GAME_DIR=G:\Game
-    LARP_MFG_UNLOCKER={root}\bare\mfg\MFGUnlocker.dll
+    LARP_MFG_UNLOCKER=1
     LARP_PERF_OVERLAY=1
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
@@ -999,7 +966,7 @@ larp-more-better / every option of every type, version 0.7.6: run G:\Game\game.e
     LARP_DATA_DIR=P:\data
     LARP_DLSS_PRESET=M
     LARP_GAME_DIR=G:\Game
-    LARP_MFG_UNLOCKER={root}\bare\mfg\MFGUnlocker.dll
+    LARP_MFG_UNLOCKER=1
     LARP_PERF_OVERLAY=1
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
@@ -1014,7 +981,7 @@ larp-more-better / every option of every type, version 0.8.1: run G:\Game\game.e
     LARP_DATA_DIR=P:\data
     LARP_DLSS_PRESET=M
     LARP_GAME_DIR=G:\Game
-    LARP_MFG_UNLOCKER={root}\bare\mfg\MFGUnlocker.dll
+    LARP_MFG_UNLOCKER=1
     LARP_PERF_OVERLAY=1
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
@@ -1029,7 +996,7 @@ larp-more-better / every option on the layer, preload: run G:\Game\game.exe --ex
     LARP_DATA_DIR=P:\data
     LARP_DLSS_PRESET=M
     LARP_GAME_DIR=G:\Game
-    LARP_MFG_UNLOCKER={root}\bare\mfg\MFGUnlocker.dll
+    LARP_MFG_UNLOCKER=1
     LARP_PERF_OVERLAY=1
     LARP_PRELOAD=1
     LARP_PRELOAD_THREADS=max
@@ -1062,6 +1029,7 @@ larp-more-better / FSR and XeSS beside the exe: run G:\Game\game.exe --execute
     LARP_DATA_DIR=P:\data
     LARP_FSR_PATH={root}\full\fsr
     LARP_GAME_DIR=G:\Game
+    LARP_XESS_PATH={root}\full\xess
 larp-more-better / everything set, play: run G:\Game\game.exe --execute --layer-arg -- -game-arg
     LARP_BINDINGS_INI=P:\data\bindings.ini
     LARP_CACHE_DIR=C:\cache
@@ -1077,6 +1045,7 @@ larp-more-better / everything set, play: run G:\Game\game.exe --execute --layer-
     LARP_SDL_PATH=C:\sdl
     LARP_SHADER_REPLACE=C:\replace
     LARP_STREAMLINE_DIR=C:\streamline
+    LARP_XESS_PATH=C:\chosen\XeSS
     OTHER=1
 larp-more-better / everything set, preload: run G:\Game\game.exe --execute --layer-arg -- -game-arg
     LARP_BINDINGS_INI=P:\data\bindings.ini
@@ -1095,6 +1064,7 @@ larp-more-better / everything set, preload: run G:\Game\game.exe --execute --lay
     LARP_SDL_PATH=C:\sdl
     LARP_SHADER_REPLACE=C:\replace
     LARP_STREAMLINE_DIR=C:\streamline
+    LARP_XESS_PATH=C:\chosen\XeSS
     OTHER=1
 larp-more-better / everything set, translate:full: refused: This kind cannot translate shaders on its own
 larp-more-better / everything set, reference: run G:\Game\game.exe --execute --layer-arg -- -game-arg
@@ -1112,6 +1082,7 @@ larp-more-better / everything set, reference: run G:\Game\game.exe --execute --l
     LARP_SDL_PATH=C:\sdl
     LARP_SHADER_REPLACE=C:\replace
     LARP_STREAMLINE_DIR=C:\streamline
+    LARP_XESS_PATH=C:\chosen\XeSS
     OTHER=1
 larp-more-better / everything set, config: config
     LARP_BINDINGS_INI=P:\data\bindings.ini
@@ -1128,6 +1099,7 @@ larp-more-better / everything set, config: config
     LARP_SDL_PATH=C:\sdl
     LARP_SHADER_REPLACE=C:\replace
     LARP_STREAMLINE_DIR=C:\streamline
+    LARP_XESS_PATH=C:\chosen\XeSS
     OTHER=1
 mandy / tool play: run G:\Game\game.exe --execute
     LEONIDA_CACHE_DIR=C:\cache
@@ -1362,13 +1334,16 @@ mandy / mods player: run G:\Game\game.exe --execute
 mandy / FSR and XeSS beside the exe: run G:\Game\game.exe --execute
     LEONIDA_CACHE_DIR=C:\cache
     LEONIDA_DATA_DIR=P:\data
+    LEONIDA_FIDELITYFX_DIR={root}\full\fsr
     LEONIDA_FSR_PATH={root}\full\fsr
     LEONIDA_GAME_DIR=G:\Game
     LEONIDA_XESS_PATH={root}\full\xess
 mandy / everything set, play: run G:\Game\game.exe --execute --layer-arg -- -game-arg
     LEONIDA_CACHE_DIR=C:\cache
     LEONIDA_DATA_DIR=P:\data
+    LEONIDA_DLSS_DIR=C:\dlss
     LEONIDA_DLSS_PATH=C:\dlss5
+    LEONIDA_FIDELITYFX_DIR=C:\chosen\FSR
     LEONIDA_FOUND=1
     LEONIDA_FSR_PATH=C:\chosen\FSR
     LEONIDA_GAME_DIR=G:\Game
@@ -1384,7 +1359,9 @@ mandy / everything set, play: run G:\Game\game.exe --execute --layer-arg -- -gam
 mandy / everything set, preload: first-start G:\Game\game.exe
     LEONIDA_CACHE_DIR=C:\cache
     LEONIDA_DATA_DIR=P:\data
+    LEONIDA_DLSS_DIR=C:\dlss
     LEONIDA_DLSS_PATH=C:\dlss5
+    LEONIDA_FIDELITYFX_DIR=C:\chosen\FSR
     LEONIDA_FOUND=1
     LEONIDA_FSR_PATH=C:\chosen\FSR
     LEONIDA_GAME_DIR=G:\Game
@@ -1401,7 +1378,9 @@ mandy / everything set, translate:full: refused: This kind cannot translate shad
 mandy / everything set, reference: run G:\Game\game.exe --execute --layer-arg -- -game-arg
     LEONIDA_CACHE_DIR=C:\cache
     LEONIDA_DATA_DIR=P:\data
+    LEONIDA_DLSS_DIR=C:\dlss
     LEONIDA_DLSS_PATH=C:\dlss
+    LEONIDA_FIDELITYFX_DIR=C:\chosen\FSR
     LEONIDA_FOUND=1
     LEONIDA_FSR_PATH=C:\chosen\FSR
     LEONIDA_GAME_DIR=G:\Game
@@ -1417,7 +1396,9 @@ mandy / everything set, reference: run G:\Game\game.exe --execute --layer-arg --
 mandy / everything set, config: config
     LEONIDA_CACHE_DIR=C:\cache
     LEONIDA_DATA_DIR=P:\data
+    LEONIDA_DLSS_DIR=C:\dlss
     LEONIDA_DLSS_PATH=C:\dlss
+    LEONIDA_FIDELITYFX_DIR=C:\chosen\FSR
     LEONIDA_FOUND=1
     LEONIDA_FSR_PATH=C:\chosen\FSR
     LEONIDA_GAME_DIR=G:\Game
@@ -2621,9 +2602,21 @@ vodka / every option on the layer, preload: run G:\Game\game.exe --execute -- -s
     LARP_VSYNC=1
 vodka / every option on the layer, translate:full: prepare-shaders G:\Game --pipelines
     LARP_CACHE_DIR=C:\cache
+    LARP_D3D12_DRED=1
     LARP_DATA_DIR=P:\data
+    LARP_DLSS_PRESET=M
+    LARP_DS_SDL=1
+    LARP_DUALSENSE=auto
     LARP_GAME_DIR=G:\Game
+    LARP_MFG_UNLOCKER={root}\bare\mfg\MFGUnlocker.dll
     LARP_MNK_BINDINGS=P:\data\bindings.ini
+    LARP_PERF_OVERLAY=1
+    LARP_REFLEX_CPU_SLEEP=auto
+    LARP_RESOLUTION=3840x2160
+    LARP_RT=hardware
+    LARP_SWAP_BUFFERS=2
+    LARP_ULTRAWIDE=1
+    LARP_VSYNC=1
 vodka / every option on the layer, reference: run G:\Game\game.exe --execute
     LARP_CACHE_DIR=C:\cache
     LARP_DATA_DIR=P:\data
@@ -2693,7 +2686,7 @@ vodka / everything set, translate:full: prepare-shaders G:\Game --pipelines
     LARP_LATEWARP_PATH=C:\chosen\FrameWarp
     LARP_LINES=own
     LARP_MNK_BINDINGS=P:\data\bindings.ini
-    LARP_RESOLUTION=line
+    LARP_RESOLUTION=2560x1440
     LARP_SDL_PATH=C:\sdl
     LARP_SHADER_REPLACE=C:\replace
     LARP_STREAMLINE_DIR=C:\streamline

@@ -395,6 +395,7 @@ pub struct Plan {
 
 pub fn plan(
     exe: &Path,
+    dlss_env: &str,
     mods: Option<&ModsSupport>,
     player_mods: &str,
     player_mods_dir: &Path,
@@ -419,7 +420,7 @@ pub fn plan(
     )?;
     let mut env = vec![
         (
-            "LARP_DLSS_PATH".to_string(),
+            dlss_env.to_string(),
             folder(exe).display().to_string(),
         ),
         // ReShade refuses to start (DllMain fails, Windows error 1114) when it is loaded under its
@@ -631,12 +632,12 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let exe = layer(t.path());
         let pm = t.path().join("player-mods");
-        let err = plan(&exe, Some(&vodka_mods()), "", &pm)
+        let err = plan(&exe, "LARP_DLSS_PATH", Some(&vodka_mods()), "", &pm)
             .unwrap_err()
             .to_string();
         assert!(err.contains("Get-DLSS5.cmd"), "{err}");
         add_files(&exe, &downloads(t.path()), &t.path().join("bin")).unwrap();
-        let p = plan(&exe, Some(&vodka_mods()), "", &pm).unwrap();
+        let p = plan(&exe, "LARP_DLSS_PATH", Some(&vodka_mods()), "", &pm).unwrap();
         assert_eq!(p.copy_to, None);
         assert_eq!(
             p.env,
@@ -655,7 +656,7 @@ mod tests {
         );
         // The player's own mods folder already takes LARP_MODS_DIR: ReShade is copied there.
         assert_eq!(
-            plan(&exe, Some(&vodka_mods()), "player", &pm)
+            plan(&exe, "LARP_DLSS_PATH", Some(&vodka_mods()), "player", &pm)
                 .unwrap()
                 .copy_to,
             Some(pm.clone())
@@ -667,11 +668,11 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            plan(&exe, Some(&larp), "", &pm).unwrap().copy_to,
+            plan(&exe, "LARP_DLSS_PATH", Some(&larp), "", &pm).unwrap().copy_to,
             Some(crate::mods::install_dir(&exe))
         );
-        assert!(plan(&exe, Some(&vodka_mods()), "off", &pm).is_err());
-        assert!(plan(&exe, None, "", &pm).is_err());
+        assert!(plan(&exe, "LARP_DLSS_PATH", Some(&vodka_mods()), "off", &pm).is_err());
+        assert!(plan(&exe, "LARP_DLSS_PATH", None, "", &pm).is_err());
     }
 
     #[test]

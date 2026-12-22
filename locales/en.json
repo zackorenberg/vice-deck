@@ -856,6 +856,7 @@
   "ui.playPanel.data": "{name} · data {dataDir}",
   "ui.playPanel.default": "Default ({v0})",
   "ui.playPanel.dlss_5": "DLSS 5 {v0}{v1}",
+  "ui.playPanel.dlss_5_not_for_layer": "{name} doesn't have DLSS 5, so it starts without it.",
   "ui.playPanel.dlss_5_reshade": "DLSS 5 / ReShade",
   "ui.playPanel.edit": "Edit…",
   "ui.playPanel.extra_about": "NAME=value lines and command-line arguments passed every time this layer starts, for every player on it (the same as on the layer's page). The layer's own lines win over the ones set for every layer.",

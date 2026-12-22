@@ -354,6 +354,9 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
       ready ? (on ? tr("ui.playPanel.off_by_default_this_player_s") : "") : h("span", { class: on ? "bad" : "muted small" },
         tr("ui.playPanel.dlss_5", { v0: iv?.dlss5 === "incomplete" ? tr("ui.playPanel.files_incomplete") : tr("ui.playPanel.not_set_up"), v1: on ? tr("ui.playPanel.play_will_refuse_until_it_is") : "" }))));
   }
+  if (!dlss && inst && (pickOf(p.options.reshade, p.options.dlss5) || profilePick(prof) || "off") !== "off") {
+    items.push(quick(tr("ui.playPanel.dlss_5_reshade"), h("span", { class: "muted small", id: "q-no-dlss5" }, tr("ui.playPanel.dlss_5_not_for_layer", { name: inst.name }))));
+  }
   items.push(quick(tr("ui.playPanel.larp_s_own_save_folder"), h("label", { class: "check", id: "q-larp" },
     h("input", { type: "checkbox", checked: !!p.syncLarpFolder, onchange: (e: Event) => run(() => save({ syncLarpFolder: (e.target as HTMLInputElement).checked })) }),
     h("span", {}, tr("ui.playPanel.keep_in_step_with_this_player"))), h("span", { title: LARP_FOLDER_ABOUT }, tr("ui.playPanel.after_each_session_the_old_copy"))));

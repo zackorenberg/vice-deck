@@ -241,6 +241,8 @@ impl From<PathVarText> for PathVar {
 pub struct Library {
     pub version: String,
     pub env: Option<String>,
+    /// Names other versions of the layer have for the same folder: sent as well.
+    pub also_env: Vec<String>,
     pub place: Option<String>,
     /// What the variable holds: `folder` (the default) or `file`.
     pub value: String,
@@ -333,6 +335,20 @@ pub fn has_since(since: &str, have: Option<Ver>) -> bool {
     }
 }
 
+/// What the launch options of a start come to.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Resolved {
+    /// Variables to set, or to take away (None).
+    pub env: Vec<(String, Option<String>)>,
+    /// Entries added to a comma list, after what the variable holds already.
+    pub append: Vec<(String, String)>,
+    /// `key=value` entries for the start-rows variable.
+    pub rows: Vec<String>,
+    /// Arguments for the layer, and for the game.
+    pub args: Vec<String>,
+    pub game_args: Vec<String>,
+}
+
 impl Kind {
     /// The main prefix of the layer's variables.
     pub fn prefix(&self) -> &str {
@@ -354,6 +370,7 @@ impl Kind {
         let mut v: Vec<&str> = vec![];
         v.extend(self.paths.values().map(|p| p.env.as_str()));
         v.extend(self.libraries.values().filter_map(|l| l.env.as_deref()));
+        v.extend(self.libraries.values().flat_map(|l| &l.also_env).map(String::as_str));
         v.extend(self.fixed.keys().map(String::as_str));
         v.extend(self.start_rows.iter().map(|r| r.env.as_str()));
         v.extend(self.mods.iter().flat_map(|m| [&m.dir_env, &m.off_env]).flatten().map(String::as_str));
@@ -411,23 +428,15 @@ impl Kind {
             .map(|c| c.value.clone())
     }
 
-    pub fn resolve_options(
-        &self,
-        install: &BTreeMap<String, String>,
-        player: &BTreeMap<String, String>,
-    ) -> (Vec<(String, Option<String>)>, Vec<String>) {
-        self.resolve_options_for(install, player, None)
-    }
-
-    /// As `resolve_options`, leaving out the options a layer of `version` doesn't read yet.
+    /// The launch options in effect, each put where its layer takes it. The player's choice wins
+    /// over the install's; options a layer of `version` doesn't read yet are left out.
     pub fn resolve_options_for(
         &self,
         install: &BTreeMap<String, String>,
         player: &BTreeMap<String, String>,
         version: Option<Ver>,
-    ) -> (Vec<(String, Option<String>)>, Vec<String>) {
-        let mut env = vec![];
-        let mut args = vec![];
+    ) -> Resolved {
+        let mut out = Resolved::default();
         for o in &self.launch_options {
             if !has_since(&o.since, version) {
                 continue;
@@ -437,26 +446,40 @@ impl Kind {
                 .filter(|v| !v.is_empty())
                 .or_else(|| install.get(&o.key).filter(|v| !v.is_empty()));
             let Some(v) = pick else { continue };
-            match o.choices.iter().find(|c| &c.value == v) {
+            let value = match o.choices.iter().find(|c| &c.value == v) {
                 Some(c) => {
-                    if let Some(var) = &o.env {
-                        env.push((var.clone(), c.env.clone()));
-                    }
                     for (k, v) in &c.envs {
-                        env.push((k.clone(), Some(v.clone())));
+                        out.env.push((k.clone(), Some(v.clone())));
                     }
-                    args.extend(c.game_args.iter().cloned());
+                    out.game_args.extend(c.game_args.iter().cloned());
+                    c.env.clone()
                 }
                 // A value the kind doesn't list is passed as it is: the layer decides.
-                None if v != "default" => {
-                    if let Some(var) = &o.env {
-                        env.push((var.clone(), Some(v.clone())));
+                None if v != "default" => Some(v.clone()),
+                None => continue,
+            };
+            let as_args = |value: Option<String>| {
+                let flag = Some(o.flag.clone()).filter(|f| !f.is_empty());
+                // A flag goes with its value, or not at all.
+                value.into_iter().flat_map(move |v| flag.clone().into_iter().chain([v]))
+            };
+            match o.to.as_str() {
+                "arg" => out.args.extend(as_args(value)),
+                "gameArg" => out.game_args.extend(as_args(value)),
+                "startRow" => out.rows.extend(value.map(|v| format!("{}={v}", o.key))),
+                "append" => {
+                    if let (Some(var), Some(v)) = (&o.env, value) {
+                        out.append.push((var.clone(), v));
                     }
                 }
-                None => {}
+                _ => {
+                    if let Some(var) = &o.env {
+                        out.env.push((var.clone(), value));
+                    }
+                }
             }
         }
-        (env, args)
+        out
     }
 }
 
@@ -490,7 +513,7 @@ impl Kind {
             }
             let found = all.kinds.values().find_map(|k| {
                 let o = k.launch_options.iter().find(|o| &o.key == key)?;
-                let var = o.env.as_ref()?;
+                let var = o.env.as_ref().filter(|_| matches!(o.to.as_str(), "" | "env"))?;
                 let suffix = var.strip_prefix(&format!("{}_", k.prefix()))?.to_string();
                 let value = match o.choices.iter().find(|c| &c.value == v) {
                     Some(c) => c.env.clone(),

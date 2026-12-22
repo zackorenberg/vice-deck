@@ -1625,7 +1625,8 @@ fn launch_parts(
             inst.console = c;
         }
     }
-    let Some(kind) = st.kinds.lock().unwrap().kinds.get(&inst.kind).cloned() else {
+    let version = caps::version_of(&st.root.resolve(&inst.exe), &inst.name);
+    let Some(kind) = st.kinds.lock().unwrap().for_version(&inst.kind, version) else {
         bail!(tr!("main.unknown_kind", kind = inst.kind))
     };
     Ok((player, inst, kind))

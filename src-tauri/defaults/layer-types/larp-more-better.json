@@ -28,9 +28,6 @@
       "file": "bindings.ini"
     }
   },
-  "libraries": {
-    "xess": null
-  },
   "preload": {
     "mode": "env-exit",
     "env": {
@@ -186,17 +183,9 @@
     "dlss_preset",
     {
       "use": "mfg_unlocker",
-      "about": "DLSS Multi Frame Generation on RTX 20/30/40 cards: loads mfg\\MFGUnlocker.dll beside the layer (get it with Get-MFG-Unlocker.cmd).",
-      "choices": [
-        {
-          "value": "on",
-          "label": "On",
-          "env": "{exeDir}\\mfg\\MFGUnlocker.dll"
-        }
-      ]
+      "about": "DLSS Multi Frame Generation on RTX 20/30/40 cards: the layer loads the MFG-Unlocker from mfg\\ beside it (get it with Get-MFG-Unlocker.cmd)."
     },
     "dlss5",
-    "rt",
     "perf_overlay",
     "tearing",
     "gpu_crash_diagnostics"

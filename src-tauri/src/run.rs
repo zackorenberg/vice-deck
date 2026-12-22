@@ -116,7 +116,11 @@ fn build_env(
         }
     };
     let path = |role: &str| kind.path_env(role).unwrap_or_default().to_string();
-    let library = |id: &str| kind.library_env(id).unwrap_or_default().to_string();
+    // Every name the layer has for a library's folder.
+    let library = |id: &str| -> Vec<String> {
+        let also = kind.libraries.get(id).map(|l| l.also_env.clone()).unwrap_or_default();
+        kind.library_env(id).map(String::from).into_iter().chain(also).collect()
+    };
     let mut set = |k: String, v: String| {
         if !k.is_empty() {
             set(&k, v)
@@ -143,34 +147,51 @@ fn build_env(
         }
     };
     set(path("shaderReplace"), opt(&inst.shader_replace));
-    set(library("dlss"), opt(&inst.dlss_path));
-    set(library("streamline"), opt(&inst.streamline_dir));
-    set(library("sdl3"), opt(&inst.sdl_path));
+    for (id, folder) in [
+        ("dlss", &inst.dlss_path),
+        ("streamline", &inst.streamline_dir),
+        ("sdl3", &inst.sdl_path),
+    ] {
+        for v in library(id) {
+            set(v, opt(folder));
+        }
+    }
     // FSR and XeSS from the folders Get-FSR.cmd / Get-XeSS.cmd fill beside the exe.
     let exe_dir = root.resolve(&inst.exe).parent().map(Path::to_path_buf);
     for (name, folder, file) in [
         ("fsr", "fsr", "amd_fidelityfx_loader_dx12.dll"),
         ("xess", "xess", "libxess.dll"),
     ] {
-        let v = library(name);
         if let Some(d) = exe_dir
             .as_ref()
             .map(|d| d.join(folder))
             .filter(|d| d.join(file).is_file())
         {
-            set(v, d.display().to_string());
+            for v in library(name) {
+                set(v, d.display().to_string());
+            }
         }
     }
     // Folders chosen on the layer's Files tab for runtimes the layer is told about by a
     // variable (FSR, XeSS, Frame Warp).
     for (id, name) in [("FSR", "fsr"), ("XeSS", "xess"), ("FrameWarp", "framewarp")] {
-        let v = library(name);
         if inst.file_copy.get(id).is_some_and(|c| !c.trim().is_empty()) {
             continue;
         }
         if let Some(d) = inst.file_dirs.get(id).filter(|d| !d.trim().is_empty()) {
-            set(v, root.resolve(d).display().to_string());
+            for v in library(name) {
+                set(v, root.resolve(d).display().to_string());
+            }
         }
+    }
+    // The layer's mods folder, for a type that has to be told on every start.
+    if let Some(m) = kind.mods.as_ref().filter(|m| m.always) {
+        let dir = crate::mods::install_dir(&root.resolve(&inst.exe));
+        set(m.dir_env.clone().unwrap_or_default(), dir.display().to_string());
+    }
+    // What the type sends on every start.
+    for (k, v) in &kind.fixed {
+        set(k.clone(), fill(v, cfg, root, inst, data_dir));
     }
     // The lines for every layer, then the layer's own (which win).
     for (k, v) in cfg.global_env_for(inst, kind.prefix()) {
@@ -187,6 +208,25 @@ fn build_env(
         }
     }
     env
+}
+
+/// A type's own value with its folders filled in.
+fn fill(v: &str, cfg: &Config, root: &Root, inst: &Install, data_dir: &Path) -> String {
+    let exe = root.resolve(&inst.exe);
+    let game = root.resolve(&cfg.game_dir);
+    let mut out = v.to_string();
+    for (name, dir) in [
+        ("{exeDir}", exe.parent().unwrap_or(Path::new(".")).to_path_buf()),
+        ("{gameExe}", game.join(&cfg.game_exe_name)),
+        ("{gameDir}", game),
+        ("{cacheDir}", root.resolve(&inst.cache_dir)),
+        ("{dataDir}", data_dir.to_path_buf()),
+    ] {
+        if out.contains(name) {
+            out = out.replace(name, &dir.display().to_string());
+        }
+    }
+    out
 }
 
 pub fn expand(template: &[String], cfg: &Config, root: &Root, console: &str) -> Vec<String> {
@@ -319,32 +359,31 @@ pub struct Launch {
     pub idle: bool,
 }
 
-/// The launch options and mods of a Play or Preload: environment changes (None removes the
-/// variable) and arguments for the game.
+/// The launch options and mods of a start.
 pub fn option_env(
     kind: &Kind,
     inst: &Install,
     player: &Player,
     player_mods: &Path,
     version: Option<crate::kinds::Ver>,
-) -> (Vec<(String, Option<String>)>, Vec<String>) {
-    let (mut env, args) = kind.resolve_options_for(&inst.options, &player.options, version);
+) -> crate::kinds::Resolved {
+    let mut out = kind.resolve_options_for(&inst.options, &player.options, version);
     if let Some(m) = &kind.mods {
         match player.mods.as_str() {
             "off" => {
                 if let Some(v) = &m.off_env {
-                    env.push((v.clone(), Some("1".into())));
+                    out.env.push((v.clone(), Some("1".into())));
                 }
             }
             "player" => {
                 if let Some(v) = &m.dir_env {
-                    env.push((v.clone(), Some(player_mods.display().to_string())));
+                    out.env.push((v.clone(), Some(player_mods.display().to_string())));
                 }
             }
             _ => {}
         }
     }
-    (env, args)
+    out
 }
 
 /// The option key that names a ReShade profile for DLSS 5 runs (a settings profile's, or the
@@ -387,8 +426,13 @@ fn dlss5_for_run(
     player: &Player,
     player_mods: &Path,
 ) -> Result<Vec<(String, String)>> {
-    let _ = kind;
-    let on = dlss5_pick(inst, player).is_some();
+    let picked = dlss5_pick(inst, player).is_some();
+    // Only for a type that offers it: the others have no DLSS folder variable of their own
+    // that is known to work with it.
+    let on = picked && kind.launch_options.iter().any(|o| o.key == "dlss5");
+    if picked && !on {
+        crate::log(root, &format!("DLSS 5 is chosen, but {} doesn't have it: started without", kind.label));
+    }
     let folders = vec![crate::mods::install_dir(exe), player_mods.to_path_buf()];
     let bin = root.root.join("_to_delete");
     if !on {
@@ -413,7 +457,7 @@ fn dlss5_for_run(
         ),
         _ => {}
     }
-    let mut plan = crate::dlss5::plan(exe, kind.mods.as_ref(), &player.mods, player_mods)?;
+    let mut plan = crate::dlss5::plan(exe, kind.library_env("dlss").unwrap_or("LARP_DLSS_PATH"), kind.mods.as_ref(), &player.mods, player_mods)?;
     crate::dlss5::sync_copies(exe, plan.copy_to.as_deref(), &folders, &bin)?;
     if let Some(id) = reshade_profile(inst, player) {
         // ReShade still loads from where it was put; its settings, presets, shaders and
@@ -533,37 +577,56 @@ pub fn assemble(
     p: &Parts,
 ) -> (Vec<String>, Vec<(String, String)>) {
     let mut env = build_env(parent, p.cfg, p.root, p.inst, p.kind, p.data_dir);
-    let mut put = |k: String, v: Option<String>| {
+    fn put(env: &mut Vec<(String, String)>, k: String, v: Option<String>) {
         env.retain(|(ek, _)| !ek.eq_ignore_ascii_case(&k));
         if let Some(v) = v {
             env.push((k, v));
         }
-    };
+    }
+    // Adds to what a variable holds already (a line of the player's own).
+    fn join(env: &mut Vec<(String, String)>, k: &str, by: &str, v: String) {
+        let was = env.iter().find(|(ek, _)| ek.eq_ignore_ascii_case(k)).map(|(_, v)| v.clone());
+        put(env, k.to_string(), Some(was.map_or(v.clone(), |w| format!("{w}{by}{v}"))));
+    }
     let mut args = p.args.to_vec();
-    if matches!(p.mode, Mode::Play | Mode::Preload) {
-        let (mut opt_env, game_args) =
-            option_env(p.kind, p.inst, p.player, p.player_mods, p.version);
+    let mut layer_args = vec![];
+    // Preparing shaders gets the same options as playing: some change the shaders.
+    if matches!(p.mode, Mode::Play | Mode::Preload | Mode::Translate) {
+        let options = option_env(p.kind, p.inst, p.player, p.player_mods, p.version);
+        let mut opt_env = options.env;
         // Launch options always go as launch variables, never into settings.ini; an option
         // this kind doesn't list is still passed under its own prefix (another kind's name).
         opt_env.extend(p.kind.foreign_options(p.kinds, &p.inst.options, &p.player.options));
         let exe = p.root.resolve(&p.inst.exe);
         let exe_dir = exe.parent().unwrap_or(Path::new(".")).display().to_string();
         for (k, v) in opt_env {
-            put(k, v.map(|v| v.replace("{exeDir}", &exe_dir)));
+            put(&mut env, k, v.map(|v| v.replace("{exeDir}", &exe_dir)));
         }
-        for (k, v) in p.dlss5_env {
-            put(k.clone(), Some(v.clone()));
+        for (k, v) in options.append {
+            join(&mut env, &k, ",", v);
         }
-        args = with_game_args(args, &game_args);
+        if let Some(r) = p.kind.start_rows.as_ref().filter(|_| !options.rows.is_empty()) {
+            let rows: Vec<String> = options.rows.iter().map(|x| format!("{}{x}", r.force)).collect();
+            join(&mut env, &r.env, &r.join, rows.join(&r.join));
+        }
+        // The translator is a command of its own: no DLSS 5, and no arguments for the game.
+        if p.mode != Mode::Translate {
+            for (k, v) in p.dlss5_env {
+                put(&mut env, k.clone(), Some(v.clone()));
+            }
+            args = with_game_args(args, &options.game_args);
+        }
+        layer_args = options.args;
     }
     // The layer's own extra arguments, for the runs that start the game.
     let starts_game = matches!(p.mode, Mode::Play | Mode::Reference)
         || (p.mode == Mode::Preload && p.kind.preload.as_ref().is_none_or(|x| x.mode != "command"));
     if starts_game {
-        args = with_layer_args(args, &p.inst.args, &p.inst.game_args);
+        layer_args.extend(p.inst.args.iter().cloned());
+        args = with_layer_args(args, &layer_args, &p.inst.game_args);
     }
     for (k, v) in p.extra_env {
-        put(k.clone(), Some(v.clone()));
+        put(&mut env, k.clone(), Some(v.clone()));
     }
     (args, env)
 }
@@ -696,7 +759,9 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
     } else {
         pp.data()
     };
-    if l.mode == Mode::Play || l.mode == Mode::Preload {
+    // Before anything that reads them: the translator goes by settings.ini too.
+    let prepares = matches!(l.mode, Mode::Play | Mode::Preload | Mode::Translate);
+    if prepares {
         crate::settings::write_before_launch(
             &root,
             &cfg,
@@ -720,11 +785,13 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
     let exe = root.resolve(&l.install.exe);
     let mut dlss5_env = vec![];
     let mut version = None;
-    if l.mode == Mode::Play || l.mode == Mode::Preload {
+    if prepares {
         if l.player.mods == "player" {
             fs::create_dir_all(pp.mods())?;
         }
-        dlss5_env = dlss5_for_run(&root, &exe, &l.kind, &l.install, &l.player, &pp.mods())?;
+        if l.mode != Mode::Translate {
+            dlss5_env = dlss5_for_run(&root, &exe, &l.kind, &l.install, &l.player, &pp.mods())?;
+        }
         if l.player.sync_larp_folder && l.mode == Mode::Play {
             match crate::larpdir::pull_here(&pp) {
                 Ok(0) => {}
@@ -1887,7 +1954,7 @@ mod tests {
         p.options.insert("pipeline_banner".into(), "show".into());
         p.options.insert("resolution".into(), String::new());
         p.mods = "player".into();
-        let (env, game) = option_env(vodka, &inst, &p, Path::new("C:\\P\\mods"), None);
+        let crate::kinds::Resolved { env, game_args: game, .. } = option_env(vodka, &inst, &p, Path::new("C:\\P\\mods"), None);
         let get = |k: &str| env.iter().find(|(ek, _)| ek == k).map(|(_, v)| v.clone());
         assert_eq!(
             get("LARP_RESOLUTION"),
@@ -1909,7 +1976,7 @@ mod tests {
         // A value the kind doesn't list is still passed as it is.
         let mut odd = p.clone();
         odd.options.insert("resolution".into(), "2048x1152".into());
-        let (env, _) = option_env(vodka, &inst, &odd, Path::new("x"), None);
+        let crate::kinds::Resolved { env, .. } = option_env(vodka, &inst, &odd, Path::new("x"), None);
         assert!(env.contains(&("LARP_RESOLUTION".into(), Some("2048x1152".into()))));
         // An option the kind doesn't list at all goes under its own prefix (VODKA's RT on Darner).
         let all = shipped();
@@ -1925,12 +1992,12 @@ mod tests {
         );
         assert_eq!(game, vec!["-skipToIIS"]);
         p.mods = "off".into();
-        let (env, _) = option_env(vodka, &inst, &p, Path::new("x"), None);
+        let crate::kinds::Resolved { env, .. } = option_env(vodka, &inst, &p, Path::new("x"), None);
         assert!(env.contains(&("LARP_NO_MODS".into(), Some("1".into()))));
         // larp has no player mods folder and no intro option.
         let larp = &kinds.kinds["larp"];
         p.mods = "player".into();
-        let (env, game) = option_env(
+        let crate::kinds::Resolved { env, game_args: game, .. } = option_env(
             larp,
             &Install {
                 kind: "larp".into(),
@@ -2082,6 +2149,12 @@ mod tests {
                 .is_empty()
         );
         inst.options.insert("dlss5".into(), "on".into());
+        // A type that doesn't offer it starts without it, even when a profile asks.
+        assert!(
+            dlss5_for_run(&root, &exe, &kinds.kinds["darner"], &inst, &p, &pm)
+                .unwrap()
+                .is_empty()
+        );
         assert!(
             dlss5_for_run(&root, &exe, &kind, &inst, &p, &pm).is_err(),
             "not set up"
@@ -2150,7 +2223,7 @@ mod tests {
         p.insert("sl_reflex_limit".to_string(), "16667".to_string());
         p.insert("fix_cube_arrays".to_string(), "off".to_string());
         // PlayStation input native passes both of its variables.
-        let (env, _) = vodka.resolve_options_for(&none, &p, Some((0, 8, 0)));
+        let crate::kinds::Resolved { env, .. } = vodka.resolve_options_for(&none, &p, Some((0, 8, 0)));
         let get = |env: &[(String, Option<String>)], k: &str| {
             env.iter().find(|(ek, _)| ek == k).map(|(_, v)| v.clone())
         };
@@ -2162,10 +2235,10 @@ mod tests {
         // Not chosen: nothing passed.
         assert_eq!(get(&env, "LARP_PINGPONG_EXCHANGE"), None);
         // A 0.7.6 layer doesn't get the 0.8.0 options; an unknown version does.
-        let (env, _) = vodka.resolve_options_for(&none, &p, Some((0, 7, 6)));
+        let crate::kinds::Resolved { env, .. } = vodka.resolve_options_for(&none, &p, Some((0, 7, 6)));
         assert_eq!(get(&env, "LARP_SDL"), None);
         assert_eq!(get(&env, "LARP_DUALSENSE"), Some(Some("native".into())));
-        let (env, _) = vodka.resolve_options_for(&none, &p, None);
+        let crate::kinds::Resolved { env, .. } = vodka.resolve_options_for(&none, &p, None);
         assert_eq!(get(&env, "LARP_SDL"), Some(Some("0".into())));
         // The warm-manifest and translator hints.
         let o = |k: &str| vodka.launch_options.iter().find(|o| o.key == k).unwrap();

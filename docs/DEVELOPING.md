@@ -110,6 +110,8 @@ into the interface and the back end reads it with `include_str!`, so it ships in
   `value` by that name (`"remove": true` drops one), other lists whole, `null` drops a field.
   `{prefix}` becomes the first of `prefixes`. `versions` holds what differs for a layer before
   or since a version. `layertypes::check` is what a file has to pass.
+  An option's `to` says where its value goes: a variable (`env`), an argument for the layer
+  (`arg`) or the game (`gameArg`), an entry in one shared variable (`startRow`, `append`).
 - **`starts.rs` + `testdata/starts.txt`:** every start of every type, as recorded. A change to a
   type or to `run::assemble` shows there; `UPDATE_STARTS=1 cargo test starts` accepts it.
 - **`release-scripts/`:** the download scripts shipped in the release's `scripts` folder.

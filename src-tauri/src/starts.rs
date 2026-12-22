@@ -191,6 +191,59 @@ fn starts() -> String {
     out
 }
 
+/// Every place an option can go, for a type from a file, and the order they win in.
+#[test]
+fn an_added_type_sends_each_option_where_its_file_says() {
+    let kinds = crate::layertypes::build(&[("x.json".into(), r#"{
+        "format": 1, "id": "x", "label": "X", "extends": "larp-family", "prefixes": ["XXX"],
+        "detect": { "exeNames": ["x.exe"] },
+        "paths": { "mods": { "env": "XXX_MODS_DIR", "always": true } },
+        "libraries": { "dlss": { "alsoEnv": ["XXX_DLSS_DIR"] } },
+        "fixed": { "XXX_THREADS": "max", "XXX_HOME": "{exeDir}\\home" },
+        "startRows": { "env": "XXX_ROWS", "join": ";", "force": "!" },
+        "options": [
+          { "key": "threads", "env": "XXX_THREADS", "label": "T", "choices": ["4"] },
+          { "key": "depth", "to": "arg", "flag": "--depth", "label": "D", "choices": ["2"] },
+          { "key": "skip", "to": "gameArg", "label": "S", "choices": ["-skip"] },
+          { "key": "vignette", "to": "startRow", "label": "V", "choices": ["off"] },
+          { "key": "grain", "to": "startRow", "label": "G", "choices": ["on"] },
+          { "key": "fixes", "to": "append", "env": "XXX_FIXES", "label": "F", "choices": ["b"] }
+        ] }"#.into())]);
+    assert_eq!(kinds.problems, []);
+    let t = tempfile::tempdir().unwrap();
+    let root = Root { exe_dir: t.path().into(), root: t.path().into(), portable: true };
+    let mut c = Case {
+        kinds: &kinds,
+        root: &root,
+        kind: &kinds.kinds["x"],
+        cfg: Config { game_dir: "G:\\Game".into(), game_exe_name: "game.exe".into(), ..Default::default() },
+        inst: Install {
+            kind: "x".into(),
+            exe: "x\\x.exe".into(),
+            dlss_path: "C:\\dlss".into(),
+            extra_env: vec!["XXX_FIXES=a".into()],
+            ..Default::default()
+        },
+        player: Player::default(),
+        console: "",
+        tool: "play",
+        takes_console: false,
+        version: None,
+        dlss5_env: vec![],
+    };
+    let bare = c.line("bare");
+    assert!(bare.contains("XXX_THREADS=max\n") && bare.contains("XXX_HOME={root}\\x\\home\n"), "{bare}");
+    assert!(bare.contains("XXX_MODS_DIR={root}\\x\\mods\n") && !bare.contains("XXX_ROWS"), "{bare}");
+    assert!(bare.contains("XXX_DLSS_PATH=C:\\dlss\n") && bare.contains("XXX_DLSS_DIR=C:\\dlss\n"), "{bare}");
+    for (k, v) in [("threads", "4"), ("depth", "2"), ("skip", "-skip"), ("vignette", "off"), ("grain", "on"), ("fixes", "b")] {
+        c.player.options.insert(k.into(), v.into());
+    }
+    let set = c.line("set");
+    assert!(set.lines().next().unwrap().ends_with("--depth 2 -- -skip"), "{set}");
+    assert!(set.contains("XXX_THREADS=4\n") && set.contains("XXX_FIXES=a,b\n"), "{set}");
+    assert!(set.contains("XXX_ROWS=!vignette=off;!grain=on\n"), "{set}");
+}
+
 #[test]
 fn every_type_starts_as_recorded() {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/starts.txt");
