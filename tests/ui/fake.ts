@@ -135,11 +135,18 @@ export function fakeState() {
           return state.job;
         }
         case "tool": state.running = run(String(a.tool).startsWith("translate") ? "translate" : String(a.tool).split(":")[0]); return state.running;
+        case "reload_layer_types": return null;
+        case "seen_layer_types": state.typeFiles = (state.typeFiles ?? []).map((f) => ({ ...f, state: f.state === "broken" ? "broken" : "ok" })); return null;
         case "find_installs": {
           if (a.wider !== undefined) state.config.findInstallsWider = a.wider as boolean;
           const wider = state.config.findInstallsWider;
           const found = (exe: string, name: string, known: boolean) => ({ install: { ...state.config.installs[0], id: "", name, exe }, found: [], check: [], gameDir: null, layout: "release", known });
           const list = [found("D:\\vodka\\vodka.exe", "VODKA 0.7.0", true), found("C:\\L\\larp-1.3\\larp.exe", "larp 1.3", false)];
+          Object.assign(list[1], {
+            vars: [{ name: "LARP_RT", value: "hardware", file: "larp-env.cmd", on: true }, { name: "LARP_RT", value: "off", file: "play.cmd", on: false }, { name: "LARP_ANISO_16", value: "1", file: "play.cmd", on: false }],
+            unread: [{ file: "play.cmd", line: 7, text: "set /p LARP_RESOLUTION=<size.txt" }],
+          });
+          list[1].install.extraEnv = ["LARP_RT=hardware"];
           if (wider) list.push(found("C:\\vodka-old\\vodka.exe", "VODKA old", false));
           const folders = wider ? 3 : 2;
           // Progress arrives as events while the search runs.

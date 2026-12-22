@@ -152,6 +152,7 @@ pub struct ConsoleProfile {
     /// Variables passed at Play (`{monitorResolution}` = the main monitor's size).
     pub env: BTreeMap<String, String>,
     /// Below this much video memory the choice is shown with a warning.
+    #[serde(rename = "minVramGiB")]
     pub min_vram_gib: f64,
     pub about: String,
     /// A file in the layer's folder (or a folder above it) whose `key = value` lines replace
@@ -206,6 +207,11 @@ pub struct Detect {
     pub source_commit: String,
     /// Files beside it that no other type has.
     pub markers: Vec<String>,
+    /// Where the exe is inside the layer's own folder (`bin`, `target/*`), so the folder above is
+    /// the layer. `*` is any one name.
+    pub exe_folders: Vec<String>,
+    /// Scripts of the layer's that hold its settings, besides `<type>-env.cmd`.
+    pub settings_scripts: Vec<String>,
 }
 
 /// A folder or file a layer is told about by a variable: `"NAME"`, or an object.
@@ -216,6 +222,9 @@ pub struct PathVar {
     /// The file inside the folder that the variable names, for a role that is a file.
     pub file: Option<String>,
     pub always: bool,
+    /// Where it is when a layer is added, best first (`{layerDir}/cache`). A `.txt` is a file that
+    /// holds the folder's path.
+    pub look: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -229,6 +238,8 @@ enum PathVarText {
         file: Option<String>,
         #[serde(default)]
         always: bool,
+        #[serde(default)]
+        look: Vec<String>,
     },
 }
 
@@ -236,7 +247,7 @@ impl From<PathVarText> for PathVar {
     fn from(t: PathVarText) -> PathVar {
         match t {
             PathVarText::Name(env) => PathVar { env, ..Default::default() },
-            PathVarText::Full { env, file, always } => PathVar { env, file, always },
+            PathVarText::Full { env, file, always, look } => PathVar { env, file, always, look },
         }
     }
 }
@@ -259,6 +270,9 @@ pub struct Library {
     pub with: Vec<String>,
     /// The layer writes in the folder, so each one gets a folder of its own.
     pub per_layer: bool,
+    /// Folders it is in when a layer is added, best first, and the file that has to be there.
+    pub look: Vec<String>,
+    pub look_for: String,
 }
 
 /// Values that go together in one variable, `key=value` each (Suspect's F10 start rows).
@@ -329,6 +343,9 @@ pub struct Kind {
     /// The cache keeps the title's pipeline lists in `pipelines\` (larp family): they go into
     /// the pipeline library and can be copied into another layer's cache.
     pub pipeline_library: bool,
+    /// `source-build`: a build from source has to be told where its replacement shaders are
+    /// (a release brings them beside its exe). Empty: it needs none, or finds them itself.
+    pub shader_replace: String,
 }
 
 /// A layer version, `0.8.0` → (0, 8, 0).
@@ -368,6 +385,11 @@ impl Kind {
     /// The main prefix of the layer's variables.
     pub fn prefix(&self) -> &str {
         self.prefixes.first().map_or("LARP", |p| p.as_str())
+    }
+
+    /// Whether a layer of this type can't do without a shader-replace folder.
+    pub fn needs_shader_replace(&self, source_build: bool) -> bool {
+        source_build && self.shader_replace == "source-build"
     }
 
     /// The variable for one of Vice Deck's own folders, when the layer has one.
@@ -572,6 +594,8 @@ pub struct Kinds {
     pub joined: BTreeMap<String, serde_json::Value>,
     /// Types that come from an added file, or are changed by one → the file.
     pub added: BTreeMap<String, String>,
+    /// The added files that are used, with the type each one is about.
+    pub files: Vec<crate::layertypes::UsedFile>,
     pub problems: Vec<crate::layertypes::Problem>,
 }
 

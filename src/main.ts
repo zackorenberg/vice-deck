@@ -4,6 +4,8 @@ import { open as pick, save as pickSave } from "@tauri-apps/plugin-dialog";
 import { api, checked, Perf, AppView, Check, CheckInfo, ConsoleProfile, Detected, FileResult, Found, FoundFlag, GlobalVar, GpuSummary, Install, InstallFiles, InstallView, KeyInfo, Kind, LaunchOption, LayerPage, ModFile, PortableRequest, PreloadMode, PrepareJob, PrepareStatus, QualityPreset, Player, PlayerCard, Preset, Profile, Progress, ReshadeProfile, RunEnded, Schema, SyncStatus } from "./api";
 import { t as tr } from "./i18n";
 import * as libs from "./libraries";
+import { typeFilesPanel } from "./typefiles";
+import { cmdVars } from "./cmdvars";
 
 type View = "players" | "settings" | "installs" | "paths" | "tools" | "trouble" | "running";
 let view: View = "players";
@@ -1122,6 +1124,7 @@ async function renderEditor(el: HTMLElement) {
 }
 
 // ---------- installs ----------
+const kindLabel = (k: string) => S.kindDefs?.[k]?.label || k;
 const blankInstall = (): Install => ({ id: "", name: "", kind: S.kinds.includes("vodka") ? "vodka" : S.kinds[0] ?? "", exe: "", cacheDir: "", shaderReplace: "", dlssPath: "", streamlineDir: "", sdlPath: "", dlss5Dir: "", console: "", extraEnv: [], options: {} });
 
 function viewInstalls(m: HTMLElement) {
@@ -1138,7 +1141,7 @@ function viewInstalls(m: HTMLElement) {
   for (const v of S.installs) {
     const i = v.install;
     t.append(h("tr", {}, h("td", {}, i.name, i.id === S.config.defaultInstall ? h("span", { class: "badge" }, tr("ui.badge.default")) : null),
-      h("td", {}, i.kind), h("td", { class: "small" }, i.cacheDir, v.sharesCacheWith.length ? h("div", { class: "muted" }, tr("ui.installs.shared_with", { sharesCacheWith: v.sharesCacheWith.join(", ") })) : null),
+      h("td", {}, kindLabel(i.kind)), h("td", { class: "small" }, i.cacheDir, v.sharesCacheWith.length ? h("div", { class: "muted" }, tr("ui.installs.shared_with", { sharesCacheWith: v.sharesCacheWith.join(", ") })) : null),
       h("td", { class: "small" }, v.problems.length ? h("span", { class: "bad" }, v.problems.join(" ")) : h("span", { class: layerStatus(v) === tr("ui.layer.ready") ? "ok" : "warn" }, layerStatus(v)), ...(v.warnings ?? []).map((w) => h("div", { class: "warn" }, `⚠ ${w}`)), v.hasSchema ? (v.reference ? h("div", { class: "muted" }, tr("ui.layer.list_from_own_file")) : null) : h("div", { class: "muted" }, tr("ui.installs.no_settings_schema_yet"))),
       h("td", {}, h("div", { class: "row" },
         btn(tr("ui.installs.edit"), () => { editingInstall = structuredClone(i); layerTab = "basics"; layerInfo = null; render(); setTimeout(() => document.getElementById("layer-page")?.scrollIntoView({ block: "start" })); }),
@@ -1148,7 +1151,11 @@ function viewInstalls(m: HTMLElement) {
         btn(tr("ui.installs.remove"), async () => { if (await ask(tr("ui.installs.remove_from_the_list_its_files", { name: i.name }))) { await api.removeInstall(i.id); await refresh(); } }, "b danger")))));
   }
   if (!S.installs.length) t.append(h("tr", {}, h("td", { colspan: "5", class: "muted" }, tr("ui.installs.no_installs_yet_use_detect_from"))));
-  m.append(t);
+  m.append(t, typeFilesPanel({ h, btn }, S.typeFiles ?? [], {
+    reload: async () => { await api.reloadLayerTypes(); await refresh(); return tr("ui.typeFiles.reloaded"); },
+    seen: async () => { await api.seenLayerTypes(); await refresh(); },
+    openFolder: () => api.open(`${S.root}\\layer-types`),
+  }));
   if (editingInstall) m.append(installForm(editingInstall));
 }
 
@@ -1177,7 +1184,7 @@ async function findDialog(wider = S.config.findInstallsWider ?? false) {
   if (!document.body.contains(list)) return;
   const use = (f: Detected) => { editingInstall = f.install; detectedNotes = f; closeModal(); view = "installs"; render(); };
   list.replaceChildren(...(found.length ? found.map((f) => h("div", { class: "row", "data-found": f.install.name },
-    h("span", {}, h("b", {}, f.install.name), ` · ${f.install.kind} · ${f.layout}`, f.known ? h("span", { class: "badge" }, tr("ui.findDialog.already_added")) : null, h("div", { class: "muted small" }, f.install.exe)),
+    h("span", {}, h("b", {}, f.install.name), ` · ${foundType(f)} · ${f.layout}`, f.known ? h("span", { class: "badge" }, tr("ui.findDialog.already_added")) : null, h("div", { class: "muted small" }, f.install.exe)),
     h("span", { class: "spacer" }), f.known ? null : btn(tr("ui.findDialog.use"), () => use(f), "b primary")))
     : [h("p", { class: "muted" }, wider ? tr("ui.findDialog.no_installs_found") : tr("ui.findDialog.no_installs_found_tick_the_box"))]));
   status.textContent = tr("ui.findDialog.install_found_not_added_yet", { length: found.length, length2: found.filter((f) => !f.known).length });
@@ -1186,13 +1193,14 @@ let findProgress: ((done: number, total: number, folder: string) => void) | null
 void listen<{ done: number; total: number; folder: string }>("find-progress", (ev) => findProgress?.(ev.payload.done, ev.payload.total, ev.payload.folder));
 
 let detectedNotes: Detected | null = null;
+const foundType = (f: Detected) => (f.install.kind ? kindLabel(f.install.kind) : tr("ui.typeFiles.not_recognised"));
 function showFound(found: Detected[], none: string) {
   if (!found.length) return none;
   const use = (f: Detected) => { editingInstall = f.install; detectedNotes = f; closeModal(); render(); };
   if (found.length === 1) { use(found[0]); return tr("ui.showFound.filled_in_from_the_folder_check"); }
   modal(h("h2", {}, tr("ui.showFound.found")), h("p", { class: "muted" }, tr("ui.showFound.pick_one_to_fill_in_the")),
     ...found.map((f) => h("div", { class: "row" },
-      h("span", {}, h("b", {}, f.install.name), ` · ${f.install.kind} · ${f.layout}`, h("div", { class: "muted small" }, f.install.exe)),
+      h("span", {}, h("b", {}, f.install.name), ` · ${foundType(f)} · ${f.layout}`, h("div", { class: "muted small" }, f.install.exe)),
       h("span", { class: "spacer" }), btn(tr("ui.showFound.use"), () => use(f)))));
 }
 
@@ -1276,7 +1284,7 @@ function layerTabBody(d: Install, tab: LayerTab, info: typeof layerInfo, kind: K
   if (tab === "basics") {
     const path = (k: "exe" | "cacheDir" | "dataDir" | "ownLog", file = false) => pathInput(d[k] ?? "", (v) => (d[k] = v), file, file ? (k === "exe" ? ["exe"] : ["log", "txt"]) : undefined);
     const name = h("input", { value: d.name, oninput: (e: Event) => (d.name = (e.target as HTMLInputElement).value) });
-    const kindSel = h("select", { onchange: (e: Event) => { d.kind = (e.target as HTMLSelectElement).value; render(); } }, ...S.kinds.map((k) => h("option", { value: k, selected: k === d.kind }, k)));
+    const kindSel = h("select", { onchange: (e: Event) => { d.kind = (e.target as HTMLSelectElement).value; render(); } }, ...(S.kinds.includes(d.kind) ? [] : [h("option", { value: d.kind, selected: true }, d.kind || tr("ui.typeFiles.choose"))]), ...S.kinds.map((k) => h("option", { value: k, selected: k === d.kind }, kindLabel(k))));
     const consoleSel = h("select", { onchange: (e: Event) => (d.console = (e.target as HTMLSelectElement).value) },
       ...[["", tr("ui.installForm.layer_default")], ["series-x", tr("ui.installForm.series_x")], ["series-s", tr("ui.installForm.series_s")]].map(([v, l]) => h("option", { value: v, selected: v === d.console }, l)));
     const data = path("dataDir");
@@ -1295,7 +1303,8 @@ function layerTabBody(d: Install, tab: LayerTab, info: typeof layerInfo, kind: K
         ...detectedNotes.found.map((x) => h("div", { class: "muted small" }, `✓ ${x}`)),
         ...detectedNotes.check.map((x) => h("div", { class: "warn small" }, `⚠ ${x}`)),
         detectedNotes.gameDir && !S.gameExeFound ? h("div", { class: "row small" }, tr("ui.installForm.game_folder_from_the_script", { gameDir: detectedNotes.gameDir }),
-          btn(tr("ui.installForm.use_it"), async () => { await api.savePaths({ gameDir: detectedNotes!.gameDir!, gameExeName: S.config.gameExeName, playersRoot: S.config.playersRoot, backupKeep: S.config.backupKeep, saveManagerDir: S.config.saveManagerDir, theme: S.config.theme }); await refresh(); return tr("ui.installForm.game_folder_set"); })) : null) : null];
+          btn(tr("ui.installForm.use_it"), async () => { await api.savePaths({ gameDir: detectedNotes!.gameDir!, gameExeName: S.config.gameExeName, playersRoot: S.config.playersRoot, backupKeep: S.config.backupKeep, saveManagerDir: S.config.saveManagerDir, theme: S.config.theme }); await refresh(); return tr("ui.installForm.game_folder_set"); })) : null,
+        cmdVars({ h, btn }, detectedNotes)) : null];
   }
   if (tab === "files") {
     const path = (k: "shaderReplace" | "dlssPath" | "streamlineDir" | "sdlPath" | "dlss5Dir") => pathInput(d[k] ?? "", (v) => (d[k] = v));

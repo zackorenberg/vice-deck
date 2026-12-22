@@ -5,7 +5,8 @@
   "extends": "larp-family",
   "detect": {
     "exeNames": [
-      "darner.exe"
+      "darner.exe",
+      "darner-3d-rtx-pareto-residency.exe"
     ],
     "folderNames": [
       "darner"
@@ -13,7 +14,8 @@
     "prefixInExe": "DARNER"
   },
   "processNames": [
-    "darner"
+    "darner",
+    "darner-3d-rtx-pareto-residency"
   ],
   "prefixes": [
     "DARNER"

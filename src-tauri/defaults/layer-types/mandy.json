@@ -11,7 +11,15 @@
       "mandy",
       "leonida"
     ],
-    "prefixInExe": "LEONIDA"
+    "prefixInExe": "LEONIDA",
+    "exeFolders": [
+      "d3d12/target/*",
+      "d3d12/target/*/*",
+      "target/*",
+      "target/*/*",
+      "bin",
+      "dist"
+    ]
   },
   "processNames": [
     "leonida"

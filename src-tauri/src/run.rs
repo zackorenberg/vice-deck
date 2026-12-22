@@ -382,9 +382,9 @@ pub fn validate_install(root: &Root, kinds: &Kinds, inst: &Install) -> Vec<Strin
         }
     }
     // A source build of VODKA must point at its shader-replace folder.
-    if inst.kind == "vodka"
-        && inst.shader_replace.trim().is_empty()
-        && exe.display().to_string().contains("\\target\\")
+    let in_target = exe.display().to_string().contains("\\target\\");
+    if inst.shader_replace.trim().is_empty()
+        && kinds.kinds.get(&inst.kind).is_some_and(|k| k.needs_shader_replace(in_target))
     {
         v.push(tr!("run.a_vodka_source_build_exe_under").to_string());
     }
@@ -2193,7 +2193,7 @@ mod tests {
             portable: true,
         };
         let mut kinds = Kinds::default();
-        kinds.kinds.insert("vodka".into(), Kind::default());
+        kinds.kinds.insert("vodka".into(), shipped().kinds["vodka"].clone());
         let mut inst = Install {
             name: "v".into(),
             kind: "vodka".into(),

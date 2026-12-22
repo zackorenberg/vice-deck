@@ -45,7 +45,10 @@ export type Sample = { t: number; fps: number; ms: number; draws: number | null;
 export type Band = { drawsFrom: number; drawsTo: number; avgFps: number; count: number };
 export type PerfDetails = { perf: Perf | null; samples: Sample[]; bands: Band[]; fpsPer1000Draws: number | null; correlation: number | null; worst: Sample[]; avgPreparingMs: number | null; mostBeingMade: number | null };
 export type Session = { log: string; time: string; details: PerfDetails };
-export type Detected = { install: Install; found: string[]; check: string[]; gameDir: string | null; layout: string; known: boolean };
+export type Detected = { install: Install; found: string[]; check: string[]; gameDir: string | null; layout: string; known: boolean; maybe?: string[];
+  vars?: { name: string; value: string; file: string; on: boolean }[]; unread?: { file: string; line: number; text: string }[] };
+/** A file in layer-types\\: state is new, changed, ok or broken. */
+export type TypeFile = { file: string; id: string; label: string; changesBuiltIn: boolean; state: string; notes: string[]; commands: { what: string; line: string; admin: boolean }[] };
 export type Config = {
   installs: Install[]; defaultInstall: string; gameDir: string; gameExeName: string; playersRoot: string;
   backupKeep: number; currentPlayer: string; defaultProfile: string; saveManagerDir: string; theme: string;
@@ -110,6 +113,7 @@ export type RunInfo = { pid: number; mode: string; installId: string; installNam
 export type AppView = {
   /** Edited data files of an older version, kept but no longer read. */
   setAside?: string[];
+  typeFiles?: TypeFile[];
   version: string; root: string; exeDir: string; portable: boolean; config: Config; players: PlayerCard[]; profiles: Profile[]; reshadeProfiles: ReshadeProfile[];
   installs: InstallView[]; kinds: string[]; kindDefs: Record<string, Kind>; running: RunInfo | null; job?: PrepareJob | null; runningLayers: string[]; gameExeFound: boolean;
 };
@@ -141,6 +145,8 @@ export const api = {
   saveInstall: (install: Install, makeDefault: boolean) => invoke<Install>("save_install", { install, makeDefault }),
   removeInstall: (id: string) => invoke<void>("remove_install", { id }),
   setDefaultInstall: (id: string) => invoke<void>("set_default_install", { id }),
+  reloadLayerTypes: () => invoke<void>("reload_layer_types"),
+  seenLayerTypes: () => invoke<void>("seen_layer_types"),
   findInstalls: (folder?: string, wider?: boolean) => invoke<Detected[]>("find_installs", { folder, wider }),
   createPlayer: (name: string) => invoke<Player>("create_player", { name }),
   updatePlayer: (player: Player) => invoke<string>("update_player", { player }),
