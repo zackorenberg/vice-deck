@@ -112,6 +112,7 @@ have it.
 | `required` | The layer doesn't start without it. |
 | `when` | Only while a launch option is on: `key=value`. |
 | `with` | Other libraries the layer looks for in the same folder. |
+| `beside` | The library whose folder these files have to be in as well: they are linked there before each start. For Frame Warp, where the layer's Streamline makes NVIDIA's code look only in the DLSS folder. |
 | `perLayer` | `true`: the layer writes in the folder, so each layer gets its own. |
 
 ### Starting

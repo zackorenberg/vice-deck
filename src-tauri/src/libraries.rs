@@ -548,6 +548,63 @@ pub fn place(root: &Root, cfg: &Config, kind: &Kind, inst: &Install) -> Vec<Stri
     })
 }
 
+/// Windows can load it: a program file starts with "MZ". (A download that broke off can leave a
+/// file of the right size with nothing in it.)
+fn is_program(p: &Path) -> bool {
+    use std::io::Read;
+    let mut b = [0u8; 2];
+    fs::File::open(p).and_then(|mut f| f.read_exact(&mut b)).is_ok() && &b == b"MZ"
+}
+
+/// Before a start, for a library that has to be `beside` another one: links its files into that
+/// one's folder, going by the variables the layer is about to get.
+///
+/// VODKA finds Frame Warp's file wherever `LARP_LATEWARP_PATH` says, but NVIDIA's NGX has been set
+/// up by Streamline by then, with only Streamline's folder and `LARP_DLSS_PATH`, and refuses Frame
+/// Warp (0xBAD0000B) when the file is in neither.
+pub fn place_beside(root: &Root, kind: &Kind, inst: &Install, env: &[(String, String)]) -> Vec<String> {
+    let exe_dir = exe_dir(root, inst);
+    let told = |id: &str| {
+        let var = kind.library_env(id)?;
+        let v = env.iter().find(|(k, _)| k.eq_ignore_ascii_case(var))?.1.trim();
+        (!v.is_empty()).then(|| PathBuf::from(v))
+    };
+    let mut notes = vec![];
+    for (id, l) in kind.libraries.iter().filter(|(_, l)| !l.beside.is_empty()) {
+        let streamline = told("streamline").unwrap_or_else(|| exe_dir.join("streamline"));
+        let Some(to) = told(&l.beside).or(Some(streamline)).filter(|d| d.is_dir()) else { continue };
+        let libs = catalog();
+        let Some(lib) = libs.iter().find(|x| x.id == *id) else { continue };
+        // Where the layer itself looks, in its order.
+        let from: Vec<PathBuf> = told(id).into_iter().chain([to.clone(), exe_dir.clone(), exe_dir.join("dlss"), exe_dir.join("streamline")]).collect();
+        for (_, name, _) in lib.files() {
+            let target = to.join(name);
+            if is_program(&target) && !with_placed(root, |p| p.files.contains_key(&key(&target))) {
+                continue;
+            }
+            let Some(src) = from.iter().map(|d| d.join(name)).find(|p| *p != target && is_program(p)) else {
+                if target.exists() && !is_program(&target) {
+                    notes.push(tr!("libraries.not_a_program", path = target.display()));
+                }
+                continue;
+            };
+            let r = if is_link(&to) {
+                Ok(Put::Blocked)
+            } else {
+                sha256_file(&src).and_then(|sha| with_placed(root, |p| put(p, id, &src, &sha, &target)))
+            };
+            match r {
+                Ok(Put::Blocked) if is_program(&target) => {}
+                Ok(Put::Blocked) if target.exists() => notes.push(tr!("libraries.not_a_program", path = target.display())),
+                Ok(Put::Blocked) => notes.push(tr!("libraries.place_blocked", path = target.display(), label = lib.label())),
+                Ok(_) => {}
+                Err(x) => notes.push(format!("{}: {x:#}", target.display())),
+            }
+        }
+    }
+    notes
+}
+
 /// A layer that stops sharing `id` keeps the files it has as real files of its own.
 fn unplace(root: &Root, kind: &Kind, inst: &Install, id: &str) -> Result<()> {
     let Some(d) = kind.libraries.get(id).and_then(|l| l.place.as_deref()).and_then(|p| place_dir(p, &exe_dir(root, inst))) else {
@@ -1732,5 +1789,59 @@ pub(crate) mod tests {
         assert!(!dest.join("libraries").join("dlss").join("310.9.16").join("nvngx_dlss.dll").exists());
         assert_eq!(fs::read_to_string(&wrong).unwrap(), "something else", "nothing here changes");
         assert_eq!(sha256_file(&left.join(&fsr.version).join(name)).unwrap(), good);
+    }
+
+    /// Zac's VODKA run of 2026-12-22: DLSS 5 on, Frame Warp's file only in the shared folder.
+    #[test]
+    fn frame_warp_is_linked_into_the_folder_nvidia_looks_in() {
+        let mut p = pc(&[("one", "vodka"), ("lmb", "larp-more-better")]);
+        p.share(true);
+        let src = p.base().join("framewarp").join("310.7").join("nvngx_latewarp.dll");
+        write(&src, "MZ frame warp");
+        let dlss5 = p.t.path().join("one").join("dlss5");
+        write(&dlss5.join("nvngx_dlss.dll"), "MZ dlss");
+        let run = |p: &Pc, n: usize, dlss: &Path| {
+            let i = &p.cfg.installs[n];
+            let env = vec![
+                ("LARP_LATEWARP_PATH".to_string(), src.parent().unwrap().display().to_string()),
+                ("LARP_DLSS_PATH".to_string(), dlss.display().to_string()),
+            ];
+            place_beside(&p.root, &p.kinds.kinds[&i.kind], i, &env)
+        };
+        let there = dlss5.join("nvngx_latewarp.dll");
+        assert!(run(&p, 0, &dlss5).is_empty());
+        assert!(there.is_file() && file_id(&there) == file_id(&src));
+        assert!(run(&p, 0, &dlss5).is_empty(), "a second start changes nothing");
+        // The shared file was replaced: the link follows.
+        fs::remove_file(&src).unwrap();
+        write(&src, "MZ a newer frame warp");
+        assert!(run(&p, 0, &dlss5).is_empty());
+        assert_eq!(fs::read_to_string(&there).unwrap(), "MZ a newer frame warp");
+        // Somebody's own file stays; an empty one is said.
+        let own = p.t.path().join("own");
+        write(&own.join("nvngx_latewarp.dll"), "MZ their own");
+        assert!(run(&p, 0, &own).is_empty());
+        assert_eq!(fs::read_to_string(own.join("nvngx_latewarp.dll")).unwrap(), "MZ their own");
+        let empty = p.t.path().join("empty");
+        write(&empty.join("nvngx_latewarp.dll"), "\0\0\0\0");
+        assert_eq!(run(&p, 0, &empty).len(), 1);
+        assert_eq!(fs::read_to_string(empty.join("nvngx_latewarp.dll")).unwrap(), "\0\0\0\0");
+        assert_eq!(p.kinds.kinds["tequila"].libraries["framewarp"].beside, "dlss", "Tequila is built on VODKA");
+        // larp-more-better tells Streamline about the folder itself.
+        let lmb = p.t.path().join("lmb-dlss");
+        write(&lmb.join("nvngx_dlss.dll"), "MZ dlss");
+        assert!(run(&p, 1, &lmb).is_empty() && !lmb.join("nvngx_latewarp.dll").exists());
+    }
+
+    /// Without the shared folder: the copy Get-FrameWarp.cmd puts in `dlss\\` beside the exe.
+    #[test]
+    fn frame_warp_beside_the_exe_reaches_dlss5_too() {
+        let p = pc(&[("one", "vodka")]);
+        let at = p.t.path().join("one");
+        write(&at.join("dlss").join("nvngx_latewarp.dll"), "MZ frame warp");
+        write(&at.join("dlss5").join("nvngx_dlss.dll"), "MZ dlss");
+        let env = vec![("LARP_DLSS_PATH".to_string(), at.join("dlss5").display().to_string())];
+        assert!(place_beside(&p.root, &p.kinds.kinds["vodka"], &p.cfg.installs[0], &env).is_empty());
+        assert_eq!(fs::read_to_string(at.join("dlss5").join("nvngx_latewarp.dll")).unwrap(), "MZ frame warp");
     }
 }

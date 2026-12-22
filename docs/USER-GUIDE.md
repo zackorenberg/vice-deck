@@ -490,6 +490,8 @@ drops them.
     desktop; "the build Vice Deck knows" when its hash matches), **Import a file…**, **Get…**
     (the download script). Frame Warp's `nvngx_latewarp.dll` has its own row and
     `Get-FrameWarp.cmd`; turn Frame Warp on per profile with the `frame_warp` setting.
+    On VODKA and Victory Suspect it is also linked into the DLSS folder of the run (`dlss5\` with
+    DLSS 5 on) before each start, because NVIDIA's code looks for it only there.
   - **Use the shared one** / **Use the layer's own**: whether this file comes from the
     [shared libraries](#shared-libraries). The line at the top does it for every library.
   - The older folder fields (shader replace, DLSS, Streamline, SDL, DLSS 5) are folded at the

@@ -627,6 +627,7 @@ impl Scan {
         if l.contains("prepared")
             || l.contains("PROGRESS")
             || l.contains("retired")
+            || l.contains("CreateFeature(15)")
             || l.contains("argument")
             || l.contains("invalid value")
         {
@@ -952,6 +953,11 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
         args: &l.args,
         extra_env: &l.extra_env,
     });
+    if matches!(l.mode, Mode::Play | Mode::Preload) {
+        for n in crate::libraries::place_beside(&root, &l.kind, &l.install, &env) {
+            crate::log(&root, &format!("shared libraries: {n}"));
+        }
+    }
     let log_dir = if l.mode == Mode::Play {
         pp.logs()
     } else {

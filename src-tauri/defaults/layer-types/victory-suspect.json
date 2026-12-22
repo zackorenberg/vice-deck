@@ -85,7 +85,8 @@
       "version": null
     },
     "framewarp": {
-      "version": "310.7"
+      "version": "310.7",
+      "beside": "dlss"
     },
     "mfg": {
       "version": "1.7.3",

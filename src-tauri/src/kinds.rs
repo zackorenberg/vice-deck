@@ -286,6 +286,9 @@ pub struct Library {
     pub with: Vec<String>,
     /// The layer writes in the folder, so each one gets a folder of its own.
     pub per_layer: bool,
+    /// The library whose folder this one's files have to be in too: the layer is told where they
+    /// are, but NVIDIA's code only looks in that other folder.
+    pub beside: String,
     /// Folders it is in when a layer is added, best first, and the file that has to be there.
     pub look: Vec<String>,
     pub look_for: String,
