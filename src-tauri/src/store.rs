@@ -207,6 +207,12 @@ pub struct Install {
     pub own_log: String,
     /// Values for variables found in the layer (docs, help, exe): name → value.
     pub found_env: std::collections::BTreeMap<String, String>,
+    /// Library (`dlss`, `fsr`...) → `shared`: taken from the libraries folder (`libraries.rs`).
+    /// One that isn't here comes from the layer's own folders, as before.
+    pub libraries: std::collections::BTreeMap<String, String>,
+    /// What those are for this start: library → its folder or file. Never saved.
+    #[serde(skip)]
+    pub shared: std::collections::BTreeMap<String, PathBuf>,
 }
 
 /// One line of the settings passed to every layer.
@@ -250,6 +256,8 @@ pub struct Config {
     pub find_installs_wider: bool,
     /// `NAME=value` lines passed to every layer (a layer can opt out of each).
     pub global_env: Vec<GlobalVar>,
+    /// The folder of the shared libraries; empty = `libraries` beside config.json.
+    pub libraries_dir: String,
 }
 
 impl Default for Config {
@@ -275,6 +283,7 @@ impl Default for Config {
             checks_before_play: Default::default(),
             find_installs_wider: false,
             global_env: vec![],
+            libraries_dir: String::new(),
         }
     }
 }

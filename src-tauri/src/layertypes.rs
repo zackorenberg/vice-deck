@@ -235,6 +235,11 @@ fn check(id: &str, k: &Kind) -> Result<()> {
     for p in patterns {
         regex::Regex::new(p).with_context(|| tr!("layertypes.bad_pattern", pattern = p))?;
     }
+    for p in k.libraries.values().filter_map(|l| l.place.as_deref()) {
+        if crate::libraries::place_dir(p, std::path::Path::new("x")).is_none() {
+            bail!(tr!("layertypes.place_outside", place = p));
+        }
+    }
     for a in k.commands() {
         let mut rest = a.as_str();
         while let Some(i) = rest.find('{') {

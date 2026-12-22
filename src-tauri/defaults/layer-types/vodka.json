@@ -49,6 +49,26 @@
   "settingsList": {
     "how": "short-start"
   },
+  "libraries": {
+    "framewarp": {
+      "version": "310.7"
+    },
+    "mfg": {
+      "version": "1.7.3",
+      "env": "{prefix}_MFG_UNLOCKER",
+      "value": "file",
+      "when": "mfg_unlocker=on"
+    },
+    "dlss-nr-compat": {
+      "version": "openNR",
+      "place": "{exeDir}\\dlss-nr-compat"
+    },
+    "dlss-int8": {
+      "version": "0.4.3-bugfix2",
+      "env": "{prefix}_DLSS_INT8_DIR",
+      "perLayer": true
+    }
+  },
   "mods": {
     "dirEnv": "{prefix}_MODS_DIR"
   },

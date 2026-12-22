@@ -5,6 +5,8 @@
     {
       "id": "D3D12",
       "label": "Microsoft Direct3D 12 Agility SDK 1.620.2",
+      "library": "d3d12",
+      "version": "1.620.2",
       "folder": "D3D12",
       "required": true,
       "kinds": [
@@ -37,6 +39,8 @@
     {
       "id": "DLSS",
       "label": "NVIDIA DLSS 310.9.16",
+      "library": "dlss",
+      "version": "310.9.16",
       "folder": "dlss",
       "installField": "dlssPath",
       "required": false,
@@ -65,6 +69,9 @@
     {
       "id": "DLSSRR",
       "label": "NVIDIA DLSS Ray Reconstruction 310.9.16",
+      "library": "dlss",
+      "version": "310.9.16",
+      "extra": true,
       "folder": "dlss",
       "installField": "dlssPath",
       "required": false,
@@ -88,6 +95,9 @@
     {
       "id": "FrameWarp",
       "label": "NVIDIA Reflex 2 Frame Warp 310.7",
+      "library": "framewarp",
+      "version": "310.7",
+      "optional": true,
       "folder": "dlss",
       "required": false,
       "kinds": [
@@ -109,6 +119,8 @@
     {
       "id": "Streamline",
       "label": "NVIDIA Streamline 2.14.16",
+      "library": "streamline",
+      "version": "2.14.16",
       "folder": "streamline",
       "installField": "streamlineDir",
       "required": false,
@@ -182,6 +194,9 @@
     {
       "id": "MFG",
       "label": "Universal MFG-Unlocker 1.7.3 (dashdogy/MFG-Unlocker)",
+      "library": "mfg",
+      "version": "1.7.3",
+      "optional": true,
       "folder": "mfg",
       "required": false,
       "kinds": [
@@ -204,6 +219,8 @@
     {
       "id": "FSR",
       "label": "AMD FidelityFX SDK 2.4.0",
+      "library": "fsr",
+      "version": "2.4.0",
       "folder": "fsr",
       "required": false,
       "kinds": [
@@ -244,6 +261,8 @@
     {
       "id": "XeSS",
       "label": "Intel XeSS SDK 3.0.2",
+      "library": "xess",
+      "version": "3.0.2",
       "folder": "xess",
       "required": false,
       "kinds": [
@@ -284,6 +303,8 @@
     {
       "id": "SDL3",
       "label": "SDL3 3.4.20",
+      "library": "sdl3",
+      "version": "3.4.20",
       "folder": "",
       "installField": "sdlPath",
       "required": false,
@@ -432,6 +453,140 @@
       ],
       "check": [
         "ReShade64.dll"
+      ]
+    },
+    {
+      "id": "D3D12v614",
+      "label": "Microsoft Direct3D 12 Agility SDK 1.614.1",
+      "library": "d3d12",
+      "version": "1.614.1",
+      "libraryOnly": true,
+      "folder": "D3D12",
+      "required": true,
+      "kinds": [],
+      "purpose": "The version Darner is made for. The layer creates no device without it on Windows 10.",
+      "signer": "Microsoft Corporation",
+      "archive": "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/1.614.1/microsoft.direct3d.d3d12.1.614.1.nupkg",
+      "archiveSha256": "9880AA91602DD51DD6CF7911A2BCA7A2323513B15338573CDE014B3356EEAFF2",
+      "files": [
+        {
+          "name": "D3D12Core.dll",
+          "sha256": "8A23D826B25B4329522FF451CB52B7F2B34D7F2913CFEB878371CE8BD765FE2D",
+          "source": "build/native/bin/x64/D3D12Core.dll"
+        }
+      ],
+      "check": [
+        "D3D12Core.dll"
+      ]
+    },
+    {
+      "id": "DLSSNR",
+      "label": "DLSS 5 model 310.9.16, NVIDIA's signed build (RTX 50), for layers with DLSS 5 built in",
+      "library": "dlss",
+      "version": "310.9.16",
+      "extra": true,
+      "libraryOnly": true,
+      "folder": "dlss",
+      "installField": "dlssPath",
+      "required": false,
+      "kinds": [],
+      "purpose": "Optional: the model that layers with their own DLSS 5 look for in the DLSS folder.",
+      "signer": "NVIDIA Corporation",
+      "archive": "https://github.com/RankFTW/rhi-repo/releases/download/dlssnr-310.9.16-nvidia/nvngx_dlssnr_310.9.16-nvidia.zip",
+      "archiveSha256": "5277355F0578D36F2A25413D8C7FF4C6F9966CEA5BAD714305F23B20173E09F6",
+      "files": [
+        {
+          "name": "nvngx_dlssnr.dll",
+          "sha256": "2BC19BC09A7B89DD44F73E2AC0108FCC586E2154BDD0830F242F4F040E28789F",
+          "size": 266424944
+        }
+      ],
+      "check": [
+        "nvngx_dlssnr.dll"
+      ]
+    },
+    {
+      "id": "DLSSNRCompat",
+      "label": "DLSS 5 model for RTX 20/30/40 (openNR, unsigned)",
+      "library": "dlss-nr-compat",
+      "version": "openNR",
+      "optional": true,
+      "libraryOnly": true,
+      "folder": "dlss-nr-compat",
+      "required": false,
+      "kinds": [],
+      "purpose": "Optional: DLSS 5 on RTX 20/30/40 cards in layers that have it built in. It is kept apart from DLSS, because beside it this unsigned file would turn DLSS 5 off.",
+      "files": [
+        {
+          "name": "nvngx_dlssnr.dll",
+          "sha256": "CDFA6C1EC784867182164C7836F324F087B5C9F374D0C9FE46F54999FEABF3ED"
+        }
+      ],
+      "check": [
+        "nvngx_dlssnr.dll"
+      ]
+    },
+    {
+      "id": "DLSSINT8",
+      "label": "DLSS INT8 Accelerator 0.4.3-bugfix2",
+      "library": "dlss-int8",
+      "version": "0.4.3-bugfix2",
+      "optional": true,
+      "libraryOnly": true,
+      "folder": "dlss-int8",
+      "required": false,
+      "kinds": [],
+      "purpose": "Optional: speeds up DLSS on RTX 20 and 30 cards. Used when the layer's own INT8 option is on.",
+      "archive": "https://github.com/sdli1995/dlssg_for_sm86/releases/download/0.4.3-bugfix2/dlssg-release-0.4.3-bugfix2-x64.zip",
+      "archiveSha256": "032735C063D372D52961CA4583D449FA2F800BE74D5D6373DA3EE9B574BC0860",
+      "files": [
+        {
+          "name": "dlssg_sm86.dll",
+          "sha256": "898190FE1521027CD6B3A2A881A2558A993BE7DBF9C94EC90C6128E36F634A56",
+          "source": "version.dll"
+        },
+        {
+          "name": "dlssg_sm86/backend/sm86_backend.dll",
+          "sha256": "2E73FF16DB16CF75BD9AECFDBE918520C112DB4595572602BAB0BE311E472FDB"
+        },
+        {
+          "name": "dlssg_sm86/kernels/fg_kernels.dll",
+          "sha256": "1B98A185873EDEFBFAC0FBC2874B1DA85289B84C963D340F87C7CC5E7EAFF7B3"
+        },
+        {
+          "name": "dlssg_sm86/runtime/nvngx_dlssg.dll",
+          "sha256": "CADEE1AA6DB3907BABDC3285DA2AEBC4553D92B89C38BA3EAE8ABD8BBA1BEA72"
+        },
+        {
+          "name": "dlssg_sm86/sr/nvngx_dlss.dll",
+          "sha256": "858CCFF96360C3098DB9264CD6F13D04A027E09B6CE7AD5BBC297570E824B4F2"
+        },
+        {
+          "name": "dlssg_sm86/sr/sr_kernels.dll",
+          "sha256": "DA77FB2EE39137145545511B68A179C85942B32615DDC615DCC4807A9C48801C"
+        },
+        {
+          "name": "dlssg_sm86/rr/nvngx_dlssd.dll",
+          "sha256": "8BE37E0DA7A04852A84E45315F7D231CA59A3C3C71F6B4EA9680E883966B3CBF"
+        },
+        {
+          "name": "dlssg_sm86/rr/rr_kernels.dll",
+          "sha256": "66450C1E516C8341323ADB95EB4B872B8165EE6BEC0EDC0C7919368C94D4CC7A"
+        },
+        {
+          "name": "THIRD_PARTY_NOTICES.txt",
+          "sha256": "4963071AAD4988B4B2323A35EB36AE0FBB23FABA3D50BE03CF0D85313F5206B9"
+        }
+      ],
+      "check": [
+        "dlssg_sm86.dll",
+        "dlssg_sm86/backend/sm86_backend.dll",
+        "dlssg_sm86/kernels/fg_kernels.dll",
+        "dlssg_sm86/runtime/nvngx_dlssg.dll",
+        "dlssg_sm86/sr/nvngx_dlss.dll",
+        "dlssg_sm86/sr/sr_kernels.dll",
+        "dlssg_sm86/rr/nvngx_dlssd.dll",
+        "dlssg_sm86/rr/rr_kernels.dll"
       ]
     }
   ],

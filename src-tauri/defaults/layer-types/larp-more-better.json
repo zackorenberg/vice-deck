@@ -22,6 +22,17 @@
   "settingsList": {
     "how": "short-start"
   },
+  "libraries": {
+    "framewarp": {
+      "version": "310.7"
+    },
+    "mfg": {
+      "version": "1.7.3",
+      "env": "{prefix}_MFG_UNLOCKER_DLL",
+      "value": "file",
+      "when": "mfg_unlocker=on"
+    }
+  },
   "paths": {
     "bindings": {
       "env": "{prefix}_BINDINGS_INI",

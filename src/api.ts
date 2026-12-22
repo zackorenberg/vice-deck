@@ -21,6 +21,8 @@ export type Install = {
   ownLog?: string;
   /** Variables found in the layer → this layer's value. */
   foundEnv?: Record<string, string>;
+  /** Library → "shared": taken from the libraries folder (src/libraries.ts). */
+  libraries?: Record<string, string>;
 };
 export type GlobalVar = { line: string; on: boolean };
 /** One step of a preparation, and the whole of it as the back end runs it. */
@@ -36,7 +38,7 @@ export type LayerPage = { dataDir: string; reference: string | null; otherInis: 
 export type LibrarySource = { layer: string; time: string; added: number };
 export type Library = { folder: string; pipelines: number; bytes: number; sources: LibrarySource[] };
 export type LayerSize = { id: string; name: string; layerBytes: number; smallBytes: number; cacheBytes: number };
-export type PortablePlan = { layers: LayerSize[]; libraryBytes: number; profilesBytes: number; playersBytes: number };
+export type PortablePlan = { layers: LayerSize[]; libraryBytes: number; profilesBytes: number; playersBytes: number; sharedBytes?: number };
 export type PortableRequest = { dest: string; layers: { id: string; cache: "small" | "whole" | "none" }[]; library: boolean; profiles: boolean; players: boolean };
 export type FoundFile = { path: string; bytes: number; known: boolean; layer: string };
 export type Sample = { t: number; fps: number; ms: number; draws: number | null; preparing: number | null; beingMade: number | null };
@@ -72,7 +74,7 @@ export type VramLastRun = { peakUsedMb: number; medianUsedMb: number; medianBudg
 export type Status = "ok" | "warn" | "bad" | "info";
 export type Check = { id: string; title: string; status: Status; detail: string; fix: string | null; admin: boolean; reboot: boolean };
 export type CheckInfo = { id: string; title: string; about: string; admin: boolean };
-export type FileResult = { component: string; label: string; purpose: string; folder: string; required: boolean; status: Status; detail: string; missing: string[]; different: string[]; script: string; chosen?: boolean; copyTo?: string; copyBlocked?: string[] };
+export type FileResult = { component: string; label: string; purpose: string; folder: string; required: boolean; status: Status; detail: string; missing: string[]; different: string[]; script: string; chosen?: boolean; copyTo?: string; copyBlocked?: string[]; library?: string; sharedFrom?: string };
 export type InstallFiles = { installName: string; files: FileResult[]; game: Check; shaders: Check | null; scriptsDir: string; dlss5Dir?: string | null };
 export type ModFile = { name: string; enabled: boolean; bytes: number; kind: string; loadedByLayer: boolean };
 export type ModsView = { supported: boolean; playerFolders: boolean; installName: string; installDir: string; installFiles: ModFile[]; playerDir: string; playerFiles: ModFile[]; mode: string; alsoLoaded: string[]; notes: string[]; vise: string };

@@ -29,6 +29,8 @@ pub struct Plan {
     pub library_bytes: u64,
     pub profiles_bytes: u64,
     pub players_bytes: u64,
+    /// Shared libraries the layers use: copied with the layers that use them.
+    pub shared_bytes: u64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -47,6 +49,9 @@ pub struct Request {
     pub library: bool,
     pub profiles: bool,
     pub players: bool,
+    /// The shared libraries of the chosen layers (`libraries::for_copy`): folder, place.
+    #[serde(skip)]
+    pub shared: Vec<(PathBuf, PathBuf)>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -96,7 +101,7 @@ fn small_files(cache: &Path) -> Vec<PathBuf> {
     v
 }
 
-pub fn plan(root: &Root, cfg: &Config) -> Plan {
+pub fn plan(root: &Root, cfg: &Config, shared: &[(PathBuf, PathBuf)]) -> Plan {
     let layers = cfg
         .installs
         .iter()
@@ -121,6 +126,7 @@ pub fn plan(root: &Root, cfg: &Config) -> Plan {
         profiles_bytes: size_of(&root.root.join("profiles"), &[])
             + size_of(&crate::reshade::root_dir(&root.root), &[]),
         players_bytes: size_of(&cfg.players_root(root), &[]),
+        shared_bytes: shared.iter().map(|(p, _)| size_of(p, &[])).sum(),
     }
 }
 
@@ -197,6 +203,7 @@ pub fn make(root: &Root, cfg: &Config, req: &Request, tick: &mut dyn FnMut(Progr
     out.machine_name.clear();
     out.machine_host.clear();
     out.save_manager_dir.clear();
+    out.libraries_dir.clear();
     out.players_root = ".\\players".into();
     let mut taken = vec![];
     for c in &req.layers {
@@ -262,6 +269,9 @@ pub fn make(root: &Root, cfg: &Config, req: &Request, tick: &mut dyn FnMut(Progr
     } else {
         out.current_player.clear();
     }
+    for (from, place) in &req.shared {
+        jobs.push(Job { from: from.clone(), to: dest.join("libraries").join(place), skip: vec![] });
+    }
     let exe = std::env::current_exe()?;
     jobs.push(Job { from: exe, to: dest.join("vice-deck.exe"), skip: vec![] });
     let total: u64 = jobs.iter().map(|j| size_of(&j.from, &j.skip)).sum();
@@ -311,7 +321,7 @@ mod tests {
             profiles: true,
             ..Default::default()
         };
-        let p = plan(&root, &cfg);
+        let p = plan(&root, &cfg, &[]);
         assert_eq!(p.layers[0].small_bytes, 3);
         make(&root, &cfg, &req, &mut |_| {}).unwrap();
         assert!(dest.join("layers/vodka-0-8-0/vodka.exe").is_file() || dest.join("layers").read_dir().unwrap().count() == 1);

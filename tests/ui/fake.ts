@@ -1,5 +1,6 @@
 // A fake back end: the answers the UI tests need, kept in memory.
 import type { AppView, Check, CheckInfo, InstallFiles, Kind, ModsView, Player, PrepareStatus, Profile, ReshadeProfile, RunInfo } from "../../src/api";
+import { fakeLibraries } from "./fake-libraries";
 
 const option = (key: string, label: string, env: string | null, choices: [string, string, string | null][]) => ({
   key, label, about: `${label} (test)`, env, choices: choices.map(([value, l, e]) => ({ value, label: l, env: e, gameArgs: value === "skip" ? ["-skipToIIS"] : [] })),
@@ -88,11 +89,13 @@ export function fakeState() {
   // What Prepare says of the layer; tests change it.
   const prepared: PrepareStatus = { state: "none", choice: "", date: "", changed: [], two: true, noDrawn: false, notes: [] };
   const dlss5Files = new Set<string>();
+  const libraries = fakeLibraries(files);
 
   return {
-    state, prepared, results, files, mods, player,
+    state, prepared, results, files, mods, player, libraries,
     setBeforePlay(c: Check[]) { beforePlay = c; },
     handle(cmd: string, a: Record<string, unknown>): unknown {
+      if (cmd.startsWith("libraries_")) return libraries.handle(cmd, a);
       switch (cmd) {
         case "get_state": return structuredClone(state);
         case "gpu_summary": return { name: "NVIDIA GeForce RTX 5070 Ti", vendor: "nvidia", vramGib: 16 };

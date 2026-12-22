@@ -18,14 +18,15 @@ The full manual. For an overview, see the [README](../README.md).
 10. [Options and paths](#options-and-paths)
 11. [Tools](#tools)
 12. [PC checks](#pc-checks)
-13. [Layer files and download scripts](#layer-files-and-download-scripts)
-14. [Launch options](#launch-options)
-15. [Mods](#mods)
-16. [DLSS 5](#dlss-5)
-17. [Troubleshooting](#troubleshooting)
-18. [Sync between PCs](#sync-between-pcs)
-19. [Testing sync on a second PC](#testing-sync-on-a-second-pc)
-20. [Safety rules the launcher follows](#safety-rules-the-launcher-follows)
+13. [Shared libraries](#shared-libraries)
+14. [Layer files and download scripts](#layer-files-and-download-scripts)
+15. [Launch options](#launch-options)
+16. [Mods](#mods)
+17. [DLSS 5](#dlss-5)
+18. [Troubleshooting](#troubleshooting)
+19. [Sync between PCs](#sync-between-pcs)
+20. [Testing sync on a second PC](#testing-sync-on-a-second-pc)
+21. [Safety rules the launcher follows](#safety-rules-the-launcher-follows)
 
 ---
 
@@ -87,6 +88,8 @@ Inside the launcher's data folder (the exe's folder in portable mode):
 | `schemas\<layer>.json` | Each layer's settings descriptions, read from its own `settings.ini` comments |
 | `schemas\options-<sha>.json` | What "Look for options" found in a layer's exe (kept per exe build) |
 | `layers\<layer>\data\` | The layer's own data folder: the untouched `settings.ini` it wrote (its settings list's source) and its other ini files. Never saves. |
+| `libraries\<library>\<version>\` | The shared libraries (DLSS, Streamline...), unless another folder is chosen. `library.json` beside them says what was checked. |
+| `placed-files.json` | Which files Vice Deck put in a layer's folder from the shared libraries |
 | `pipeline-library\` | Every pipeline any layer found (`drawn-pipelines.txt` and the others), and `sources.json` |
 | `players\<id>\` | One folder per player (below) |
 | `logs\launcher.log`, `logs\sync.log` | The launcher's own log, and the sync log |
@@ -462,6 +465,8 @@ drops them.
     desktop; "the build Vice Deck knows" when its hash matches), **Import a file…**, **Get…**
     (the download script). Frame Warp's `nvngx_latewarp.dll` has its own row and
     `Get-FrameWarp.cmd`; turn Frame Warp on per profile with the `frame_warp` setting.
+  - **Use the shared one** / **Use the layer's own**: whether this file comes from the
+    [shared libraries](#shared-libraries). The line at the top does it for every library.
   - The older folder fields (shader replace, DLSS, Streamline, SDL, DLSS 5) are folded at the
     bottom.
 - **Launch options:** the named options as before, then:
@@ -601,6 +606,7 @@ These run for the selected player with its layer:
 - **Downloads:** every `.cmd` script in the launcher's `scripts` folder, read each time the
   page opens, with what each one says it does and a **Run** button. See
   [Running a download script](#running-a-download-script).
+- **Shared libraries:** see [Shared libraries](#shared-libraries).
 - **NVIDIA shader cache:** see below.
 - **Pipeline library:** how many pipelines it holds and which layers added them. It fills by
   itself after every game and preload on VODKA, larp, larp-more-better and MiniXS (the lists in
@@ -658,6 +664,33 @@ run them once. Their fix buttons ask Windows for administrator rights (the UAC p
 itself never runs as administrator. If the prompt is declined or the change fails, the result
 says which, and `logs\launcher.log` keeps a line for every fix tried.
 
+## Shared libraries
+
+DLSS, Streamline, FSR, XeSS, SDL3, the Agility SDK and the other files most layers need can be
+kept once, in one folder, instead of in every layer's folder. **Tools → Shared libraries** lists
+each one with its version, state, size and the layers that use it.
+
+- **The folder** is `libraries\` in the launcher's data folder: beside `vice-deck.exe` in portable
+  mode, else in `%APPDATA%\playthrough-launcher`. **Change…** (there or under Options & paths)
+  picks another, and can copy what is there; the old folder stays as it is.
+- **A layer you already had keeps its own files** until you press **Use shared libraries**, for
+  that layer or for every layer. **Use its own files** goes back. A new layer uses the shared ones
+  from the start. The layer's own files are never deleted, so this frees no space by itself.
+- **Get the missing ones…** runs a download script, after the same question as every other one.
+  **Look on this PC…** copies files other layers or Downloads already have. **Add files…** takes
+  files you pick. Only files whose SHA-256 Vice Deck knows are taken.
+- **Check every file** reads each one again. A wrong or missing file is never used: the layer then
+  takes its own, as before. **Repair** moves the wrong file to `_to_delete` and brings back a good
+  one. **Remove unused…** moves libraries no layer uses to `_to_delete`.
+- Most layers are told where the folder is. A file that has to be beside the layer's exe (the
+  Agility SDK) is put there at the next start: as a link that takes no space when both are on one
+  drive, else as a copy. A different file already there is left alone until you press **Replace**.
+- Layers that need different versions each get theirs: versions are kept side by side.
+- What you set yourself still wins: a launch option, a line in the layer's extra environment or
+  under every layer.
+- ReShade and RenoDX aren't shared: they stay in the DLSS 5 folder and the ReShade profiles.
+- A portable copy takes along the libraries its layers use.
+
 ## Layer files and download scripts
 
 Tools → **Check layer files** (and the dialog after adding a layer, or **Check** on the
@@ -693,6 +726,8 @@ in its source or dependencies.
 | `Get-Recommended.cmd` | Agility SDK, DLSS, Streamline, SDL3 | (each below) |
 | `Get-All.cmd` | everything below | |
 | `Get-D3D12.cmd` | Microsoft Direct3D 12 Agility SDK 1.620.2 (required) | `D3D12\` |
+| `Get-D3D12-1.614.1.cmd` | the Agility SDK version Darner needs (required there) | `D3D12\` |
+| `Get-Library.cmd` | the libraries Vice Deck asks for (it fills in which and where) | the shared libraries' folder |
 | `Get-DLSS.cmd` | NVIDIA DLSS 310.9.16 and Ray Reconstruction | `dlss\` |
 | `Get-Streamline.cmd` | NVIDIA Streamline 2.14.16 (Frame Generation, Reflex) | `streamline\` |
 | `Get-MFG-Unlocker.cmd` | Universal MFG-Unlocker 1.7.3 | `mfg\` |

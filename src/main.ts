@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as pick, save as pickSave } from "@tauri-apps/plugin-dialog";
 import { api, checked, Perf, AppView, Check, CheckInfo, ConsoleProfile, Detected, FileResult, Found, FoundFlag, GlobalVar, GpuSummary, Install, InstallFiles, InstallView, KeyInfo, Kind, LaunchOption, LayerPage, ModFile, PortableRequest, PreloadMode, PrepareJob, PrepareStatus, QualityPreset, Player, PlayerCard, Preset, Profile, Progress, ReshadeProfile, RunEnded, Schema, SyncStatus } from "./api";
 import { t as tr } from "./i18n";
+import * as libs from "./libraries";
 
 type View = "players" | "settings" | "installs" | "paths" | "tools" | "trouble" | "running";
 let view: View = "players";
@@ -1198,7 +1199,7 @@ function showFound(found: Detected[], none: string) {
 type LayerTab = "basics" | "files" | "launch" | "inis" | "preload";
 let layerTab: LayerTab = "basics";
 /** What the open layer page loaded for its layer (its data folder, ini files, options found). */
-let layerInfo: { id: string; page: LayerPage | null; files: InstallFiles | null } | null = null;
+let layerInfo: { id: string; page: LayerPage | null; files: InstallFiles | null; libraries?: libs.LayerLibrary[] } | null = null;
 let foundSearch = "";
 
 const kb = (b: number) => (b >= 1 << 30 ? `${(b / (1 << 30)).toFixed(1)} GB` : b >= 1 << 20 ? `${(b / (1 << 20)).toFixed(0)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
@@ -1209,9 +1210,9 @@ const lineName = (l: string) => l.split("=")[0].trim();
 /** Loads what the layer page shows beside the layer's own fields, then draws the page again. */
 async function loadLayerInfo(id: string) {
   layerInfo = { id, page: null, files: null };
-  const [page, files] = await Promise.all([api.layerPage(id).catch(() => null), api.installFiles(id).catch(() => null)]);
+  const [page, files, libraries] = await Promise.all([api.layerPage(id).catch(() => null), api.installFiles(id).catch(() => null), libs.ofLayer(id).catch(() => [])]);
   if (layerInfo?.id !== id) return;
-  layerInfo = { id, page, files };
+  layerInfo = { id, page, files, libraries };
   if (editingInstall?.id === id) render();
 }
 
@@ -1302,7 +1303,8 @@ function layerTabBody(d: Install, tab: LayerTab, info: typeof layerInfo, kind: K
     (dlss5Path[0] as HTMLInputElement).placeholder = tr("ui.installForm.dlss5_default");
     (dlss5Path[0] as HTMLInputElement).id = "install-dlss5-dir";
     const rows = !d.id ? [h("p", { class: "muted" }, tr("ui.layer.save_first"))] : !info?.files ? [loading()] : info.files.files.map((r) => fileRow(d, r));
-    return [intro(tr("ui.layer.files_about")), ...rows,
+    const shared = d.id && info?.files ? info.libraries ?? [] : [];
+    return [intro(tr("ui.layer.files_about")), libs.layerBar(d.id, shared), ...rows, ...libs.otherRows(d.id, shared, info?.files?.files ?? []),
       fold("layer-folders", { id: "layer-folders" }, tr("ui.layer.folders"),
         field(tr("ui.installForm.shader_replace"), ...path("shaderReplace")), field(tr("ui.installForm.dlss_folder"), ...path("dlssPath")), field(tr("ui.installForm.streamline_folder"), ...path("streamlineDir")), field(tr("ui.installForm.sdl_folder"), ...path("sdlPath")),
         field(tr("ui.installForm.dlss5_folder"), ...dlss5Path))];
@@ -1369,6 +1371,8 @@ function fileRow(d: Install, r: FileResult): HTMLElement {
     ...[...new Set([folderName, "dlss", "."])].map((sub) => h("option", { value: sub, selected: copy === sub }, sub === "." ? tr("ui.files.how_copy_exe") : tr("ui.files.how_copy", { sub }))));
   const exeDir = exeFolder(d);
   const args = scriptArgs(r.script, exeDir);
+  const lib = layerInfo?.libraries?.find((l) => l.components.includes(r.component));
+  if (lib && r.sharedFrom) return libs.sharedRow(d.id, lib, r);
   return h("div", { class: "checkline", "data-component": r.component },
     h("div", { class: "row" }, h("span", { class: CLS[r.status] }, ICON[r.status]), h("b", {}, r.label), r.required ? h("span", { class: "badge" }, tr("ui.badge.required")) : null,
       h("span", { class: "small" }, r.detail), h("span", { class: "spacer" }),
@@ -1382,7 +1386,7 @@ function fileRow(d: Install, r: FileResult): HTMLElement {
       }, "b small"),
       r.status === "ok" ? null : btn(tr("ui.files.get"), () => runScript(r.script, args, () => loadLayerInfo(d.id)), "b small", { title: r.script })),
     h("div", { class: "muted small" }, r.purpose, " · ", r.folder),
-    h("div", { class: "row small" }, h("span", {}, tr("ui.files.where")), whereSel, h("span", {}, tr("ui.files.how")), howSel),
+    h("div", { class: "row small" }, h("span", {}, tr("ui.files.where")), whereSel, h("span", {}, tr("ui.files.how")), howSel, lib ? libs.shareButton(d.id, lib) : null),
     r.copyBlocked?.length ? h("div", { class: "row warn small" }, tr("ui.files.copy_blocked", { files: r.copyBlocked.join(", "), to: r.copyTo ?? "" }), h("span", { class: "spacer" }),
       btn(tr("ui.files.replace"), async () => { const n = await api.replaceFileCopies(d.id, r.component); await loadLayerInfo(d.id); return tr("ui.files.replaced", { n }); }, "b small danger")) : null,
     r.component === "FrameWarp" ? h("div", { class: "muted small" }, tr("ui.files.framewarp_note")) : null);
@@ -1656,6 +1660,7 @@ async function portableDialog() {
     h("div", { class: "row" }, dest, btn(tr("ui.portable.choose"), async () => { const f = await pickFolder(); if (f) { req.dest = f; dest.value = f; } })),
     h("h3", {}, tr("ui.portable.step_what")), ...layerRows,
     h("p", { class: "muted small" }, tr("ui.portable.cache_about")),
+    plan.sharedBytes ? h("p", { class: "muted small", id: "portable-shared" }, tr("ui.portable.shared", { size: kb(plan.sharedBytes) })) : null,
     tick(tr("ui.portable.library"), req.library, (v) => (req.library = v), kb(plan.libraryBytes), "portable-library"),
     tick(tr("ui.portable.profiles"), req.profiles, (v) => (req.profiles = v), kb(plan.profilesBytes), "portable-profiles"),
     tick(tr("ui.portable.players"), req.players, (v) => (req.players = v), tr("ui.portable.players_note", { size: kb(plan.playersBytes) }), "portable-players"),
@@ -1751,12 +1756,12 @@ function scriptArgs(script: string, exeDir: string, dlss5Dir?: string | null, gp
 function fileRows(f: InstallFiles, exeDir: string, again?: () => unknown): HTMLElement {
   const t = h("table", { class: "files" }, h("tr", {}, ...["", tr("ui.fileRows.component"), tr("ui.fileRows.result"), ""].map((x) => h("th", {}, x))));
   for (const r of f.files) {
-    const args = scriptArgs(r.script, exeDir, f.dlss5Dir);
-    const cmd = [`"${f.scriptsDir}\\${r.script}"`, ...args.map((a) => `"${a}"`)].join(" ");
+    const [script, args] = r.sharedFrom ? libs.getArgs([r.component], r.sharedFrom) : [r.script, scriptArgs(r.script, exeDir, f.dlss5Dir)];
+    const cmd = [`"${f.scriptsDir}\\${script}"`, ...args.map((a) => `"${a}"`)].join(" ");
     t.append(h("tr", { "data-component": r.component }, h("td", { class: CLS[r.status] }, ICON[r.status]), h("td", {}, h("b", {}, r.label), r.required ? h("span", { class: "badge" }, tr("ui.badge.required")) : null, h("div", { class: "muted small" }, r.purpose)),
       h("td", { class: "small" }, r.detail),
       h("td", {}, r.status === "ok" ? null : h("div", { class: "stack" },
-        btn(tr("ui.fileRows.run"), () => runScript(r.script, args, again), "b primary", { "data-run-script": r.script, title: r.script }),
+        btn(tr("ui.fileRows.run"), () => runScript(script, args, again), "b primary", { "data-run-script": script, title: script }),
         btn(tr("ui.fileRows.copy_command"), async () => { await navigator.clipboard.writeText(cmd); return tr("ui.fileRows.copied", { cmd: cmd }); }, "b", { title: cmd })))));
   }
   return h("div", {}, checkRow(f.game), f.shaders ? checkRow(f.shaders) : null, t,
@@ -1807,6 +1812,7 @@ function viewPaths(m: HTMLElement) {
       field(tr("ui.paths.save_manager_folder_import_players_can"), ...pathInput(c.saveManagerDir, (v) => (c.saveManagerDir = v), false, undefined, true)), field(tr("ui.paths.theme"), theme),
       h("p", { class: "muted small" }, tr("ui.paths.launcher_data", { root: S.root, v1: S.portable ? tr("ui.paths.portable_paths_inside_the_launcher_folder") : tr("ui.paths.not_portable_put_portable_flag_beside") })),
       h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.paths.save"), async () => { await api.savePaths(c); formSaved("paths"); await refresh(); return tr("ui.paths.saved"); }, "b primary"))));
+  m.append(libs.folderPanel());
   m.append(launcherOptions());
   m.append(everyLayerPanel());
   viewSync(m);
@@ -2252,6 +2258,7 @@ function viewTools(m: HTMLElement) {
   else void api.checkList().then((l) => { checkInfos = l; drawChecks(); });
 
   // Install files.
+  m.append(h("h3", {}, tr("ui.libs.title")), libs.toolsPanel());
   const files = h("div", { id: "files" }, filesResult && inst && filesResult.installName === inst.name ? fileRows(filesResult, exeFolder(inst)) : null);
   m.append(h("h3", {}, tr("ui.tools.install_files")), h("div", { class: "panel" },
     h("div", { class: "row" }, h("span", { class: "muted small", style: "flex:1" }, tr("ui.tools.the_game_files_the_shader_replace")),
@@ -2539,6 +2546,11 @@ void listen<PrepareJob>("prepare", async (ev) => {
 });
 
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+
+libs.init({
+  h, btn, ask, modal, closeModal, runScript, pickFolder, pickFiles, open: api.open, size: kb,
+  reload: async (layer) => { if (layer) await Promise.all([refresh(), loadLayerInfo(layer)]); else await refresh(); },
+});
 
 void refresh().catch((e) => toast(String(e), true));
 

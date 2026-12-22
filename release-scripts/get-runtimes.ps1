@@ -28,7 +28,11 @@ Where the DLSS 5 files go, when the layer keeps them somewhere other than dlss5\
 
 .PARAMETER Into
 Put every component asked for straight into this folder instead of its usual folder beside the
-exe (a folder chosen on the layer's Files tab in Vice Deck).
+exe (a folder chosen on the layer's Files tab in Vice Deck). -Destination isn't needed then.
+
+.PARAMETER Libraries
+Vice Deck's libraries folder: each component goes in <library>\<version>\ there, for every layer
+to share. -Destination isn't needed then.
 
 .PARAMETER Gpu
 Which DLSS 5 model to get: Auto (default: from this PC's NVIDIA card), RTX50 (NVIDIA's signed
@@ -56,6 +60,7 @@ param(
     [string]$From,
     [string]$Dlss5Dir,
     [string]$Into,
+    [string]$Libraries,
     [switch]$List
 )
 
@@ -66,14 +71,22 @@ $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'runtimes.json') -
 $known = @{}
 foreach ($c in $manifest.components) { $known[$c.id.ToLowerInvariant()] = $c }
 
+$fixed = if ($Libraries) { $Libraries } else { $Into }
+if ($fixed) {
+    # Nothing goes beside a layer's exe: no layer folder is needed.
+    $fixed = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($fixed)
+    if ($Libraries) { $Libraries = $fixed } else { $Into = $fixed }
+    if (-not $List) { New-Item -ItemType Directory -Force -Path $fixed | Out-Null }
+    if (-not $Destination) { $Destination = $fixed }
+}
 if (-not $Destination) {
     $Destination = (Read-Host 'Folder holding vodka.exe or larp.exe').Trim().Trim('"')
 }
 $Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
-if (-not (Test-Path -LiteralPath $Destination -PathType Container)) {
+if (-not $fixed -and -not (Test-Path -LiteralPath $Destination -PathType Container)) {
     throw "No folder at '$Destination'."
 }
-if (-not (Test-Path -LiteralPath (Join-Path $Destination 'vodka.exe')) -and
+if (-not $fixed -and -not (Test-Path -LiteralPath (Join-Path $Destination 'vodka.exe')) -and
     -not (Test-Path -LiteralPath (Join-Path $Destination 'larp.exe'))) {
     Write-Warning "Neither vodka.exe nor larp.exe is in '$Destination'. The files are put there anyway."
 }
@@ -187,7 +200,9 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 foreach ($c in $wanted) {
     $sub = if ($c.folder) { $c.folder -replace '^dlss5\\?', '' } else { '' }
-    $folder = if ($Into) { $Into }
+    if ($Libraries -and -not $c.library) { throw "$($c.id) isn't one of the shared libraries." }
+    $folder = if ($Libraries) { Join-Path (Join-Path $Libraries $c.library) $c.version }
+              elseif ($Into) { $Into }
               elseif ($Dlss5Dir -and $c.folder -match '^dlss5(\\|$)') { if ($sub) { Join-Path $Dlss5Dir $sub } else { $Dlss5Dir } }
               elseif ($c.folder) { Join-Path $Destination $c.folder } else { $Destination }
     $todo = @($c.files | Where-Object { Get-Problem (Join-Path $folder $_.name) $_.sha256 $c.signer $_.size })
@@ -202,6 +217,11 @@ foreach ($c in $wanted) {
         foreach ($f in $todo) {
             Write-Host ("NEEDED   {0}: {1} ({2})" -f $c.label, $f.name, (Get-Problem (Join-Path $folder $f.name) $f.sha256 $c.signer $f.size))
         }
+        continue
+    }
+    if (-not $c.archive -and -not $c.base) {
+        $failed++
+        Write-Host "FAILED   $($c.label): there is no download for it. Add the file in Vice Deck (Tools, Shared libraries)." -ForegroundColor Red
         continue
     }
     if (-not $PSCmdlet.ShouldProcess($folder, "Download $($c.label)")) { continue }

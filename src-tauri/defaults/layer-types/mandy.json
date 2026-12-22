@@ -79,10 +79,18 @@
         "{prefix}_DLSS_DIR"
       ]
     },
+    "sdl3": {
+      "version": null
+    },
+    "xess": {
+      "version": null
+    },
     "fsr": {
+      "version": null,
       "alsoEnv": [
         "{prefix}_FIDELITYFX_DIR"
       ]
-    }
+    },
+    "d3d12": null
   }
 }

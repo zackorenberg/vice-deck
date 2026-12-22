@@ -46,7 +46,29 @@
     }
   ],
   "libraries": {
-    "xess": null
+    "xess": null,
+    "sdl3": {
+      "version": null
+    },
+    "streamline": {
+      "with": [
+        "dlss"
+      ]
+    },
+    "fsr": {
+      "alsoEnv": [
+        "{prefix}_FIDELITYFX_DIR"
+      ]
+    },
+    "mfg": {
+      "version": "1.7.3",
+      "env": "{prefix}_MFG_UNLOCKER_DLL",
+      "value": "file",
+      "when": "mfg_unlocker=on"
+    },
+    "d3d12": {
+      "version": "1.614.1"
+    }
   },
   "defaultData": "darner\\data",
   "preload": {
