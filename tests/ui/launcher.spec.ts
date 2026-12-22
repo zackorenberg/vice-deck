@@ -239,6 +239,15 @@ test.describe("Play", () => {
     await expect(page.locator("#runpanel")).toContainText("pipelines loaded");
   });
 
+  test("the run view says whether shaders or pipelines are left", async ({ page }) => {
+    await page.locator("button", { hasText: "Play as Zac" }).click();
+    const at = { left: null, done: 22528, total: 25985, queued: null, complete: false, elapsedSecs: 60, rate: null, etaSecs: null, fps: null, frameMs: null };
+    await emit(page, "run-progress", { ...at, unit: "shaders" });
+    await expect(page.locator("#runpanel")).toContainText("3457 shaders left");
+    await emit(page, "run-progress", { ...at, unit: "" });
+    await expect(page.locator("#runpanel")).toContainText("3457 pipelines left");
+  });
+
   test("FPS stays hidden when turned off", async ({ page }) => {
     await page.evaluate(() => { (window as unknown as { __fake: { state: { config: { showFps: boolean } } } }).__fake.state.config.showFps = false; });
     await nav(page, "Play");

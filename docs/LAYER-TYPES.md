@@ -163,7 +163,7 @@ a whole one:
 | `preloadModes` | The choices shown: `id`, `label`, `about`, `steps` (`preload`, `preload:<variant>`, `translate:<mode>`), `recommended`. |
 | `prepareCommands` | More commands of the layer's own that prepare something, by name; a step uses one as `run:<name>`. Fields as in `preload` (`args`, `doneLine`...), `env` (variables only this command gets), and `since` (the first version that has it), `needs` (a file in the cache folder it can't do without) and `otherwise` (the step used when either is missing). `{cacheDir}` and `{gameDir}` can stand in `args`. |
 | `prepare` | What the **Prepare** button does. `quick` and `full`: steps, as in `preloadModes`. `settings`: settings the shaders are made for, so changing one means preparing again. `ignoreEnv`: variables that change nothing in what is prepared (`NAME`, or `NAME*` for a start). `warnings`: log lines (regular expressions) that mean something was left out. `recorded`: the file in the cache folder where games write down their pipelines, for a layer that can only make those; Vice Deck then asks for preparing again after the first game. Without `prepare`, both choices do the recommended `preloadModes` entry. |
-| `progress` | How to read progress from the log: `pattern` (a regular expression) and `fields`, one for each group: `done`, `total`, `left`, `listed`, `queued`, `complete`. |
+| `progress` | How to read progress from the log: `pattern` (a regular expression) and `fields`, one for each group: `done`, `total`, `left`, `listed`, `queued`, `complete`. `unit`: what it counts, `shaders` or `files` (of shaders); pipelines when left out. |
 
 ### Profiles
 

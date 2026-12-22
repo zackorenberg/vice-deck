@@ -204,6 +204,7 @@
   "progress": [
     {
       "pattern": "file (\\d+) of (\\d+)",
+      "unit": "files",
       "fields": [
         "done",
         "total"

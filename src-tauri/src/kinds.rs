@@ -77,6 +77,8 @@ impl Preload {
 pub struct ProgressRule {
     pub pattern: String,
     pub fields: Vec<String>,
+    /// What it counts: `shaders`, `files` (of shaders) or, left out, pipelines.
+    pub unit: String,
 }
 
 /// One choice of a launch option: what it sets. `value` "" never appears (that is "default").

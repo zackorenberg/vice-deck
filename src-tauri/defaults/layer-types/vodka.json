@@ -22,6 +22,7 @@
   "progress": [
     {
       "pattern": "PROGRESS (\\d+)/(\\d+)",
+      "unit": "shaders",
       "fields": [
         "done",
         "total"

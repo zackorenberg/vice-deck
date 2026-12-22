@@ -1375,7 +1375,7 @@ function runPanel() {
   return h("div", { class: "panel", id: "runpanel" },
     h("div", { class: "row" }, h("span", { id: "elapsed" }, tr("ui.runPanel.elapsed", { v0: elapsedText() })), fps,
       p?.complete ? h("span", { class: "ok" }, r.mode === "play" ? tr("ui.runPanel.pipelines_loaded") : tr("ui.runPanel.all_queued_pipelines_made"))
-        : left !== null ? h("span", {}, tr("ui.runPanel.pipelines_left", { left: left })) : null,
+        : left !== null ? h("span", {}, p?.unit === "shaders" ? tr("ui.runPanel.shaders_left", { left }) : p?.unit === "files" ? tr("ui.runPanel.files_left", { left }) : tr("ui.runPanel.pipelines_left", { left })) : null,
       !p?.complete && p?.rate ? h("span", { class: "muted" }, tr("ui.runPanel.rate", { rate: p.rate.toFixed(0) })) : null,
       !p?.complete && p?.etaSecs ? h("span", {}, tr("ui.runPanel.eta", { v0: mins(p.etaSecs) })) : null,
       h("span", { class: "spacer" }), liveSwitch,
@@ -1383,7 +1383,7 @@ function runPanel() {
       btn(tr("ui.runPanel.force_stop"), async () => { if (await ask(tr("ui.runPanel.terminate_the_layer_now_work_already"))) await stopRun(true); }, "b danger")),
     frac !== null ? h("div", { class: "bar", style: "margin-top:8px" }, h("div", { style: `width:${(frac * 100).toFixed(1)}%` })) : null,
     r.mode === "play" && !liveOn ? h("p", { class: "muted small", id: "live-off" }, tr("ui.runPanel.live_log_off_the_game_s")) : null,
-    r.mode !== "play" ? h("p", { class: "muted small" }, tr("ui.runPanel.the_first_minutes_are_slow_the")) : null);
+    r.mode !== "play" ? h("p", { class: "muted small", id: "run-hint" }, r.mode === "translate" || p?.unit ? tr("ui.runPanel.keep_off_the_window") : tr("ui.runPanel.the_first_minutes_are_slow_the")) : null);
 }
 
 /** Elapsed time counted here from the last update, so the back end needn't send one every second. */

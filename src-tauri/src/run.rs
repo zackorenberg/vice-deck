@@ -51,6 +51,8 @@ pub struct RunInfo {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
+    /// What is counted: `shaders`, `files`, or empty for pipelines (`ProgressRule::unit`).
+    pub unit: String,
     pub left: Option<u64>,
     pub done: Option<u64>,
     pub total: Option<u64>,
@@ -1551,7 +1553,7 @@ pub fn is_alive(pid: u32) -> bool {
 /// completion line; progress goes to the Running tab at most once a second.
 struct Live {
     ansi: Regex,
-    rules: Vec<(Regex, Vec<String>)>,
+    rules: Vec<(Regex, crate::kinds::ProgressRule)>,
     preload: Option<crate::kinds::Preload>,
     done_regex: Vec<Regex>,
     /// `queued listed=` was seen: only then can "(0 being made)" mean the queue drained.
@@ -1574,7 +1576,7 @@ impl Live {
             rules: kind
                 .progress
                 .iter()
-                .filter_map(|r| Regex::new(&r.pattern).ok().map(|re| (re, r.fields.clone())))
+                .filter_map(|r| Regex::new(&r.pattern).ok().map(|re| (re, r.clone())))
                 .collect(),
             preload: kind.preload.clone(),
             done_regex: kind
@@ -1590,6 +1592,7 @@ impl Live {
             listed_seen: false,
             zero_since: None,
             prog: Progress {
+                unit: String::new(),
                 left: None,
                 done: None,
                 total: None,
@@ -1628,9 +1631,17 @@ impl Live {
             prog.fps = self.scan.fps.fps;
             prog.frame_ms = self.scan.fps.frame_ms;
         }
-        for (re, fields) in &self.rules {
+        for (re, rule) in &self.rules {
             if let Some(c) = re.captures(clean) {
-                for (i, name) in fields.iter().enumerate() {
+                // A layer that goes on from shaders to pipelines starts counting anew.
+                let counts = rule.fields.iter().any(|f| f != "complete");
+                if counts && rule.unit != prog.unit {
+                    (prog.left, prog.done, prog.total, prog.queued) = (None, None, None, None);
+                    (prog.rate, prog.eta_secs) = (None, None);
+                    prog.unit = rule.unit.clone();
+                    self.samples.clear();
+                }
+                for (i, name) in rule.fields.iter().enumerate() {
                     let n = c.get(i + 1).and_then(|m| m.as_str().parse::<u64>().ok());
                     match name.as_str() {
                         "left" => prog.left = n,
@@ -1731,6 +1742,7 @@ impl Live {
         // Send progress when it changed; the elapsed time alone only every 30 s.
         let key = |p: &Progress| {
             (
+                p.unit.clone(),
                 p.left,
                 p.done,
                 p.total,
@@ -2450,6 +2462,24 @@ mod tests {
         assert_eq!(kinds.for_version("tequila", Some((0, 5, 2))).unwrap().prepare_modes, v.prepare_modes);
         let pro = &t.console_profile("ps5-pro").unwrap().settings;
         assert_eq!((pro.len(), pro["vrs_enabled"].as_str(), pro["bvh_quality"].as_str()), (47, "off", "ultra"));
+    }
+
+    #[test]
+    fn progress_says_what_it_counts_and_starts_anew_for_the_next_thing() {
+        let kinds = crate::kinds::Kinds::built_in();
+        let mut live = Live::new(&kinds.kinds["tequila"], false, Instant::now());
+        live.line("PROGRESS 22528/25985");
+        assert_eq!((live.prog.unit.as_str(), live.prog.done, live.prog.total), ("shaders", Some(22528), Some(25985)));
+        // Suspect goes on to its pipelines in the same run.
+        let mut live = Live::new(&kinds.kinds["victory-suspect"], false, Instant::now());
+        live.line("PROGRESS 25985/25985");
+        live.line("prepare   100 / 6229 made");
+        assert_eq!((live.prog.unit.as_str(), live.prog.done, live.prog.total), ("", Some(100), Some(6229)));
+        let mut live = Live::new(&kinds.kinds["victory"], false, Instant::now());
+        live.line("23000 shaders in the cache, file 28 of 35 (80 %, 84 % of bytes), 50 s");
+        assert_eq!((live.prog.unit.as_str(), live.prog.done), ("files", Some(28)));
+        live.line("56000 of 56507, 383 s");
+        assert_eq!((live.prog.unit.as_str(), live.prog.done), ("", Some(56000)));
     }
 
     #[test]
