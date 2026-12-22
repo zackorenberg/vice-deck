@@ -4,6 +4,7 @@ import { open as pick, save as pickSave } from "@tauri-apps/plugin-dialog";
 import { api, checked, Perf, AppView, Check, CheckInfo, ConsoleProfile, Detected, FileResult, Found, FoundFlag, GlobalVar, GpuSummary, Install, InstallFiles, InstallView, KeyInfo, Kind, LaunchOption, LayerPage, ModFile, PortableRequest, PreloadMode, QualityPreset, Player, PlayerCard, Preset, Profile, Progress, ReshadeProfile, RunEnded, Schema, SyncStatus } from "./api";
 import { t as tr } from "./i18n";
 import { typeFilesPanel } from "./typefiles";
+import { cmdVars } from "./cmdvars";
 
 type View = "players" | "settings" | "installs" | "paths" | "tools" | "trouble" | "running";
 let view: View = "players";
@@ -1301,7 +1302,8 @@ function layerTabBody(d: Install, tab: LayerTab, info: typeof layerInfo, kind: K
         ...detectedNotes.found.map((x) => h("div", { class: "muted small" }, `✓ ${x}`)),
         ...detectedNotes.check.map((x) => h("div", { class: "warn small" }, `⚠ ${x}`)),
         detectedNotes.gameDir && !S.gameExeFound ? h("div", { class: "row small" }, tr("ui.installForm.game_folder_from_the_script", { gameDir: detectedNotes.gameDir }),
-          btn(tr("ui.installForm.use_it"), async () => { await api.savePaths({ gameDir: detectedNotes!.gameDir!, gameExeName: S.config.gameExeName, playersRoot: S.config.playersRoot, backupKeep: S.config.backupKeep, saveManagerDir: S.config.saveManagerDir, theme: S.config.theme }); await refresh(); return tr("ui.installForm.game_folder_set"); })) : null) : null];
+          btn(tr("ui.installForm.use_it"), async () => { await api.savePaths({ gameDir: detectedNotes!.gameDir!, gameExeName: S.config.gameExeName, playersRoot: S.config.playersRoot, backupKeep: S.config.backupKeep, saveManagerDir: S.config.saveManagerDir, theme: S.config.theme }); await refresh(); return tr("ui.installForm.game_folder_set"); })) : null,
+        cmdVars({ h, btn }, detectedNotes)) : null];
   }
   if (tab === "files") {
     const path = (k: "shaderReplace" | "dlssPath" | "streamlineDir" | "sdlPath" | "dlss5Dir") => pathInput(d[k] ?? "", (v) => (d[k] = v));

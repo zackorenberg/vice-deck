@@ -83,6 +83,7 @@ Inside the launcher's data folder (the exe's folder in portable mode):
 | --- | --- |
 | `config.json` | Layers, paths, the default layer and profile, the sync folder, this PC's name |
 | `chapters.json` | The chapter list used to sort the archive. Written on first start. You can edit it. |
+| `layer-types\` | Layer types you added, one `.json` each ([how](LAYER-TYPES.md)) |
 | `profiles\<id>.json` | Settings profiles |
 | `schemas\<layer>.json` | Each layer's settings descriptions, read from its own `settings.ini` comments |
 | `schemas\options-<sha>.json` | What "Look for options" found in a layer's exe (kept per exe build) |
@@ -411,7 +412,7 @@ the way the game itself saves.
 A layer here is one build of a translation layer on this PC: VODKA, larp or a fork of either,
 MiniXS, Darner or mandy.
 
-- name and kind (VODKA, larp, MiniXS, Darner or mandy);
+- name and type (VODKA, larp, larp-more-better, MiniXS, Darner, mandy, or one you added);
 - the exe;
 - the cache folder, which can be shared by layers of the same kind;
 - optional shader-replace, DLSS, Streamline and SDL paths;
@@ -500,13 +501,13 @@ launch options):
 `vodka.exe`, `MiniXS.exe`, `darner.exe` and `leonida.exe` (inside an older mandy checkout too,
 where it is built in `d3d12\target`), and fills in every field it can for each one. **Find
 installs next to the launcher** looks in folders whose names start with larp, vodka, minixs,
-darner, mandy or leonida:
+darner, mandy or leonida. Both also know the exes and folder names of types you added:
 
 | Layout | Recognised by | Where the fields come from |
 | --- | --- | --- |
-| Source build | the exe in `<repo>\target\release` | `<repo>\vodka-env.cmd` / `larp-env.cmd`, then `target\shader-replace`, `target\release\streamline`, `SDL3.dll` beside the exe |
+| Source build | the exe in `<repo>\target\release` or another folder two down in `target`, or in `dist` | `<repo>\vodka-env.cmd` / `larp-env.cmd`, then `target\shader-replace`, `target\release\streamline`, `SDL3.dll` beside the exe |
 | Portable export | the exe beside `<kind>-env.cmd` or `cache\` (what `export-portable.cmd` makes), in `<repo>\portable` or copied anywhere | its own env script, then `shader-replace\`, `streamline\`, `dlss\`, `cache\`, `SDL3.dll` beside the exe |
-| Release download | the exe at the top of the folder | files beside the exe |
+| Release download | the exe at the top of the folder or in its `bin` | files beside the exe, `game-dir.txt` in the folder |
 
 - The env script's `set "NAME=value"` lines are read, with `%~dp0` and earlier variables
   expanded. The cache, shader-replace, DLSS, Streamline and SDL paths come from the script first.
@@ -519,11 +520,25 @@ darner, mandy or leonida:
   `dlss-310.9.16\bin\x64`.
 - A cache inside a folder holding `.larp-root` is refused by the layer, so in that case a
   `<layer>-cache` folder beside it is suggested instead.
+- **Variables from other .cmd files.** Every `.cmd` and `.bat` in the layer's folder is read as text
+  and never run. What it sets for the layer is listed under the form with the file's name, and
+  nothing is used until you tick it. Lines that depend on something else (an `if`, a question, an
+  argument) are listed as not understood. A preload script's own switch isn't offered.
+- The type comes from the exe's name, the variable names inside it and the files around it. When
+  they don't agree, the type is left for you to choose.
 - If the script names a game folder and none is set yet, the form offers **Use it**.
 - Under the form, each field says where its value came from, and anything to check is
   flagged ⚠.
 
 Nothing is saved until you press **Save**.
+
+### Adding a layer type
+
+A layer Vice Deck doesn't know can be added with one file: put its `.json` in the `layer-types`
+folder and press **Reload** on the Layers page. The page shows what a new or changed file adds and
+which commands it can start, and says what is wrong with a file it can't use. The same way, a file
+can change a type Vice Deck already has, such as when a new version of a layer moves its folders.
+Every field is in [LAYER-TYPES.md](LAYER-TYPES.md). Only add files from people you trust.
 
 ## Options and paths
 

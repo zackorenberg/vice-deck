@@ -10,6 +10,7 @@
 //!
 //! The env script is read first (its `set "NAME=value"` lines, with `%~dp0` and earlier variables
 //! expanded); what it doesn't name is looked for on disk.
+use crate::cmdvars::{self, NotRead, Offer};
 use crate::kinds::{Kind, Kinds};
 use crate::recognise::{Recognised, exe_names, folder_names, recognise};
 use crate::store::Install;
@@ -34,6 +35,10 @@ pub struct Detected {
     /// Other types this could be, when its files don't settle it (`install.kind` is the likeliest,
     /// or empty when none fits well enough).
     pub maybe: Vec<String>,
+    /// What the layer's .cmd files set, its settings script first.
+    pub vars: Vec<Offer>,
+    /// Lines of those files that couldn't be understood.
+    pub unread: Vec<NotRead>,
     /// Already in the launcher's list of installs.
     pub known: bool,
 }
@@ -80,40 +85,6 @@ fn find_exes(dir: &Path, depth: usize, names: &BTreeSet<String>, out: &mut Vec<P
     for d in subdirs {
         find_exes(&d, depth - 1, names, out);
     }
-}
-
-/// `set "NAME=value"` lines of a .cmd file, in order, with `%~dp0` and `%NAME%` expanded.
-/// Lines inside `if` blocks and values that still hold a `%` are left out.
-pub fn read_env_cmd(path: &Path) -> BTreeMap<String, String> {
-    let mut vars: BTreeMap<String, String> = BTreeMap::new();
-    let Ok(text) = crate::util::read_text(path) else {
-        return vars;
-    };
-    let dp0 = format!("{}\\", path.parent().unwrap_or(Path::new(".")).display());
-    for line in text.lines() {
-        let l = line.trim();
-        let Some(rest) = l
-            .strip_prefix("set \"")
-            .or_else(|| l.strip_prefix("SET \""))
-        else {
-            continue;
-        };
-        let Some(body) = rest.strip_suffix('"') else {
-            continue;
-        };
-        let Some((k, v)) = body.split_once('=') else {
-            continue;
-        };
-        let mut v = v.replace("%~dp0", &dp0);
-        for (name, val) in &vars {
-            v = v.replace(&format!("%{name}%"), val);
-        }
-        if v.contains('%') {
-            continue;
-        }
-        vars.insert(k.trim().to_string(), v);
-    }
-    vars
 }
 
 fn norm(p: &Path) -> String {
@@ -241,7 +212,8 @@ pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
         scripts.extend(script_names.iter().map(|n| repo.join(n)));
     }
     let script = scripts.into_iter().find(|p| p.is_file());
-    let env = script.as_deref().map(read_env_cmd).unwrap_or_default();
+    let settings = script.as_deref().map(|p| cmdvars::read(p, &BTreeMap::new())).unwrap_or_default();
+    let env = &settings.vars;
     let script_name = script
         .as_ref()
         .map(|s| s.file_name().unwrap().to_string_lossy().into_owned())
@@ -395,21 +367,51 @@ pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
             script_name = script_name
         ));
     }
-    let extra_env: Vec<String> = env
-        .iter()
-        .filter(|(k, _)| {
-            let u = k.to_ascii_uppercase();
-            let ours = of_kind
-                .prefixes
-                .iter()
-                .map(String::as_str)
-                .chain(["LARP", stem.as_str()])
-                .find_map(|p| u.strip_prefix(&format!("{}_", p.to_ascii_uppercase())).map(str::to_string));
-            ours.is_some_and(|rest| !MANAGED.contains(&rest.as_str()))
-                && !own_vars.iter().any(|o| o.eq_ignore_ascii_case(k))
-        })
-        .map(|(k, v)| format!("{k}={v}"))
-        .collect();
+    // Options of this layer that a script can set: not the ones Vice Deck sets itself.
+    let is_option = |name: &str| {
+        let u = name.to_ascii_uppercase();
+        let ours = of_kind
+            .prefixes
+            .iter()
+            .map(String::as_str)
+            .chain(["LARP", stem.as_str()])
+            .find_map(|p| u.strip_prefix(&format!("{}_", p.to_ascii_uppercase())).map(str::to_string));
+        ours.is_some_and(|rest| !MANAGED.contains(&rest.as_str())) && !own_vars.iter().any(|o| o.eq_ignore_ascii_case(name))
+    };
+    let (mut vars, mut unread) = (vec![], vec![]);
+    let mut others = BTreeMap::new();
+    let mut files: Vec<PathBuf> = script.iter().cloned().collect();
+    files.extend(cmdvars::scripts_in(&exe_dir));
+    if !exported && repo != exe_dir {
+        files.extend(cmdvars::scripts_in(&repo));
+    }
+    for (at, f) in files.iter().enumerate() {
+        if files[..at].contains(f) {
+            continue;
+        }
+        let on = script.as_ref() == Some(f);
+        let read = if on { settings.clone() } else { cmdvars::read(f, env) };
+        let file = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        for (name, value) in read.vars {
+            // A preload script's switch would make every start a preload.
+            let preloads = || of_kind.preload.iter().flat_map(|p| p.env.keys()).any(|k| k.eq_ignore_ascii_case(&name));
+            if !on && preloads() {
+                continue;
+            }
+            if is_option(&name) {
+                if !vars.iter().any(|v: &Offer| v.name.eq_ignore_ascii_case(&name) && v.value == value) {
+                    vars.push(Offer { name, value, file: file.clone(), on });
+                }
+            } else {
+                others.entry(name).or_insert(value);
+            }
+        }
+        let odd = read.unread.into_iter().filter(|u| is_option(&u.name));
+        unread.extend(odd.map(|u| NotRead { file: file.clone(), line: u.line, text: u.text }));
+        // A line that sets two of them is one line to look at.
+        unread.dedup();
+    }
+    let extra_env: Vec<String> = vars.iter().filter(|v| v.on).map(|v| format!("{}={}", v.name, v.value)).collect();
     if !extra_env.is_empty() {
         found.push(tr!(
             "detect.extra_environment_setting_from",
@@ -437,6 +439,10 @@ pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
                 };
                 has(Path::new(&dir), "game_scarlett_master.exe").then_some(dir)
             })
+        })
+        .or_else(|| {
+            let g = norm(Path::new(others.get(&game_var)?));
+            has(Path::new(&g), "game_scarlett_master.exe").then_some(g)
         });
 
     let mut name = base.replace("-v", " v");
@@ -466,6 +472,8 @@ pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
         game_dir,
         layout: layout.into(),
         maybe,
+        vars,
+        unread,
         known: false,
     }
 }
@@ -701,6 +709,38 @@ mod tests {
         assert!(lmb.cache_dir.ends_with("cache-v06") && lmb.sdl_path.ends_with("bin"), "{lmb:?}");
     }
 
+    #[test]
+    fn the_layers_cmd_files_offer_their_variables() {
+        let t = tempfile::tempdir().unwrap();
+        let (top, game) = (t.path().join("Darner-win"), t.path().join("dump"));
+        tree(t.path(), "Darner-win/darner.exe dump/game_scarlett_master.exe");
+        fs::write(top.join("Play-Darner.cmd"), concat!(
+            "if not defined DARNER_GAME_DIR set \"DARNER_GAME_DIR=%~dp0..\\dump\"\r\n",
+            "if not defined DARNER_THIN set \"DARNER_THIN=1\"\r\nset \"DARNER_RELAY=2\"\r\n",
+            "set \"runner=%~dp0darner.exe\"\r\nif exist x set \"DARNER_LOG=warn\"\r\n",
+        )).unwrap();
+        let play = detect(&Kinds::built_in(), &top).remove(0);
+        let said = |d: &Detected| d.vars.iter().map(|v| format!("{} {}={} {}", v.file, v.name, v.value, v.on)).collect::<Vec<_>>();
+        assert_eq!(said(&play), ["Play-Darner.cmd DARNER_RELAY=2 false", "Play-Darner.cmd DARNER_THIN=1 false"]);
+        assert_eq!(play.install.extra_env, Vec::<String>::new(), "only offered");
+        assert_eq!((play.unread.len(), play.unread[0].line), (1, 5));
+        assert_eq!(play.game_dir.as_deref(), Some(norm(&game).as_str()));
+        // Its settings script is used, and the same value from another file isn't offered again.
+        fs::write(top.join("darner-env.cmd"), "set \"DARNER_THIN=1\"\r\nset \"DARNER_RELAY=0\"\r\n").unwrap();
+        let both = detect(&Kinds::built_in(), &top).remove(0);
+        assert_eq!(said(&both), ["darner-env.cmd DARNER_RELAY=0 true", "darner-env.cmd DARNER_THIN=1 true", "Play-Darner.cmd DARNER_RELAY=2 false"]);
+        assert_eq!(both.install.extra_env, ["DARNER_RELAY=0", "DARNER_THIN=1"]);
+    }
+
+    #[test]
+    fn a_preload_scripts_switch_is_not_offered() {
+        let t = tempfile::tempdir().unwrap();
+        tree(t.path(), "larp-1/larp.exe");
+        fs::write(t.path().join("larp-1/preload.cmd"), "set \"LARP_PRELOAD=1\"\r\nset \"LARP_CORES=tiers\"\r\n").unwrap();
+        let v = detect(&Kinds::built_in(), t.path()).remove(0).vars;
+        assert_eq!(v.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(), ["LARP_CORES"]);
+    }
+
     /// A changed layout is a new type file, not a new launcher.
     #[test]
     fn a_type_file_says_where_the_exe_and_its_files_are() {
@@ -816,6 +856,14 @@ mod tests {
                     x.install.exe, x.layout, x.install.kind, x.install.name,
                     serde_json::to_string(&x.install).unwrap(), x.found, x.check
                 );
+                if std::env::var_os("VD_CMD").is_some() {
+                    for v in &x.vars {
+                        s += &format!("  {} {}: {}={}\n", if v.on { "on " } else { "off" }, v.file, v.name, v.value);
+                    }
+                    for u in &x.unread {
+                        s += &format!("  ??? {}:{}: {}\n", u.file, u.line, u.text);
+                    }
+                }
             }
         }
         fs::write(out, s).unwrap();

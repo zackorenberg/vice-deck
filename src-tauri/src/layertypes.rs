@@ -488,6 +488,35 @@ mod tests {
         build(&[("a.json".into(), text.into())])
     }
 
+    /// docs\\LAYER-TYPES.md is what people write files by: every field has to be in it.
+    #[test]
+    fn the_guide_has_every_field() {
+        use crate::kinds as k;
+        let guide = include_str!("../../docs/LAYER-TYPES.md");
+        fn of<T: Default + Serialize>() -> Vec<String> {
+            serde_json::to_value(T::default()).unwrap().as_object().unwrap().keys().cloned().collect()
+        }
+        let fields = [
+            of::<Kind>(), of::<k::Detect>(), of::<k::PathVar>(), of::<k::Library>(), of::<k::Preload>(), of::<k::PreloadMode>(),
+            of::<k::ModsSupport>(), of::<k::StartRows>(), of::<k::SettingsList>(), of::<k::LaunchOption>(), of::<k::OptionChoice>(),
+            of::<k::CustomValue>(), of::<k::ConsoleProfile>(), of::<k::QualityPreset>(), of::<k::TranslateCapabilities>(), of::<k::ProgressRule>(),
+        ];
+        let missing: Vec<String> = fields
+            .concat()
+            .into_iter()
+            .filter(|f| f != "launchOptions" && !guide.contains(&format!("`{f}`")))
+            .collect();
+        assert_eq!(missing, Vec::<String>::new());
+        // A name written another way in the built-in files would be read as nothing.
+        let ps5 = &Kinds::built_in().kinds["larp-more-better"].console_profiles[0];
+        assert_eq!(ps5.min_vram_gib, 12.0);
+        // Its example works as it stands.
+        let example = guide.split("```json").nth(1).unwrap().split("```").next().unwrap();
+        let made = one(example);
+        assert_eq!(made.problems, []);
+        assert_eq!(made.kinds["my-layer"].paths["game"].env, "MYLAYER_GAME_DIR");
+    }
+
     #[test]
     fn one_file_adds_a_type() {
         let k = one(SUSPECT);

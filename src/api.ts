@@ -39,7 +39,8 @@ export type Sample = { t: number; fps: number; ms: number; draws: number | null;
 export type Band = { drawsFrom: number; drawsTo: number; avgFps: number; count: number };
 export type PerfDetails = { perf: Perf | null; samples: Sample[]; bands: Band[]; fpsPer1000Draws: number | null; correlation: number | null; worst: Sample[]; avgPreparingMs: number | null; mostBeingMade: number | null };
 export type Session = { log: string; time: string; details: PerfDetails };
-export type Detected = { install: Install; found: string[]; check: string[]; gameDir: string | null; layout: string; known: boolean; maybe?: string[] };
+export type Detected = { install: Install; found: string[]; check: string[]; gameDir: string | null; layout: string; known: boolean; maybe?: string[];
+  vars?: { name: string; value: string; file: string; on: boolean }[]; unread?: { file: string; line: number; text: string }[] };
 /** A file in layer-types\\: state is new, changed, ok or broken. */
 export type TypeFile = { file: string; id: string; label: string; changesBuiltIn: boolean; state: string; notes: string[]; commands: { what: string; line: string; admin: boolean }[] };
 export type Config = {

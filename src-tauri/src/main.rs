@@ -5,6 +5,7 @@
 mod i18n;
 mod chapters;
 mod caps;
+mod cmdvars;
 mod detect;
 mod discover;
 mod dlss5;

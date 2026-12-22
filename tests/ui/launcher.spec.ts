@@ -367,6 +367,25 @@ test.describe("Layer types", () => {
   });
 });
 
+test("a new layer's .cmd variables are offered, and only ticked ones are saved", async ({ page }) => {
+  await nav(page, "Layers");
+  await page.getByRole("button", { name: "Find layers next to the launcher" }).click();
+  await page.locator(".modal .row", { hasText: "larp 1.3" }).getByRole("button").last().click();
+  const list = page.locator("#cmd-vars");
+  const tick = (file: string, name: string) => list.locator(`[data-cmd-file="${file}"] [data-cmd-var="${name}"] input`);
+  await expect(tick("larp-env.cmd", "LARP_RT")).toBeChecked();
+  await expect(tick("play.cmd", "LARP_ANISO_16")).not.toBeChecked();
+  await expect(list.locator("[data-cmd-unread]")).toContainText("set /p LARP_RESOLUTION");
+  // Another file's value for the same name replaces the first.
+  await tick("play.cmd", "LARP_RT").check();
+  await expect(tick("larp-env.cmd", "LARP_RT")).not.toBeChecked();
+  await list.getByRole("button", { name: "Tick all" }).click();
+  await tick("play.cmd", "LARP_RT").uncheck();
+  await page.locator("#layer-page").getByRole("button", { name: "Save", exact: true }).click();
+  const saved = (await calls(page, "save_install")).at(-1)!.args.install as { extraEnv: string[] };
+  expect(saved.extraEnv).toEqual(["LARP_ANISO_16=1"]);
+});
+
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
   await expect(page.locator("#version")).toHaveText("v1.0.0-rc.1");
   await nav(page, "Layers");

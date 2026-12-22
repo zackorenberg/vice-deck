@@ -146,6 +146,7 @@ pub struct ConsoleProfile {
     /// Variables passed at Play (`{monitorResolution}` = the main monitor's size).
     pub env: BTreeMap<String, String>,
     /// Below this much video memory the choice is shown with a warning.
+    #[serde(rename = "minVramGiB")]
     pub min_vram_gib: f64,
     pub about: String,
     /// A file in the layer's folder (or a folder above it) whose `key = value` lines replace
