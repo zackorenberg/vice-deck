@@ -11,6 +11,7 @@ mod discover;
 mod dlss5;
 mod dxcache;
 mod errors;
+mod freeup;
 mod ini;
 mod kinds;
 mod layerdata;
@@ -27,6 +28,7 @@ mod pipelines;
 mod presets;
 mod preview;
 mod procs;
+mod recycle;
 mod recognise;
 mod reshade;
 mod run;
@@ -2987,6 +2989,8 @@ fn main() {
             libraries::libraries_set_dir,
             libraries::libraries_use,
             libraries::libraries_replace,
+            freeup::freeup_view,
+            freeup::freeup_move,
             preview::start_preview,
             trash::trash_view,
             trash::trash_empty

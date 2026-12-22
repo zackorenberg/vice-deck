@@ -10,8 +10,8 @@ Requirements: Rust (stable), Node 22, and the WebView2 runtime.
 ```powershell
 npx --yes pnpm@10 install --frozen-lockfile
 npx --yes pnpm@10 tauri build     # exe: src-tauri\target\release\vice-deck.exe
-cd src-tauri; cargo test          # 140 tests: saves, sync, updates, detection, checks, crashes, options, mods, DLSS 5, ReShade profiles
-npx --yes pnpm@10 test:ui         # 75 UI tests in Edge over a fake back end
+cd src-tauri; cargo test          # 156 tests: saves, sync, updates, detection, checks, crashes, options, mods, DLSS 5, ReShade profiles
+npx --yes pnpm@10 test:ui         # 80 UI tests in Edge over a fake back end
 ```
 
 Four Rust tests read real layer folders, a real save library and the real PC (layer detection,
@@ -124,6 +124,10 @@ into the interface and the back end reads it with `include_str!`, so it ships in
   `libraries` entry with a `version` can be shared; `"version": null` can't. `effective` gives a
   start the layer with its shared folders filled in, and `place` links or copies what has to be
   beside the exe. `Install.libraries` holds the choice; a library that isn't ready is left out.
+- **`freeup.rs` + `src/freeup.ts`:** Free up space: which copies of shared libraries no layer reads
+  (`plan`), and moving them (`free`). A new way for a layer to be told of a library folder has to be
+  known in `read_layer` too, or a file still in use could be listed.
+- **`recycle.rs`:** one file to the Recycle Bin, or an error: never erased where there is none.
 - **`release-scripts/`:** the download scripts shipped in the release's `scripts` folder.
 - **`typefiles.rs` + `src/typefiles.ts`:** the `layer-types` folder in the data folder: read at start
   and on Reload, and which files are new or changed (`layer-types-seen.json`).

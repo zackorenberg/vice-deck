@@ -95,11 +95,18 @@ export function fakeState() {
       { name: "old-mod.dll-20261201", bytes: 4_000_000, folder: false, saves: false }, { name: "saves-20261202", bytes: 1_000_000, folder: true, saves: true }] },
     { id: "larp", path: "C:\\Users\\z\\AppData\\Local\\larp\\_to_delete", canEmpty: false, bytes: 100, items: [{ name: "saves-1", bytes: 100, folder: true, saves: true }] },
   ];
+  const extra = (path: string, label: string, bytes: number, over = {}) => ({ path, library: label.toLowerCase(), label, bytes, layers: ["VODKA 0.7.0"], link: false, outside: false, ...over });
+  // What Free up space finds; `stuck` files can't be moved.
+  const freeup = {
+    extras: [extra("D:\\vodka\\dlss\\nvngx_dlss.dll", "NVIDIA DLSS", 50 * 2 ** 20), extra("D:\\vodka\\dlss\\nvngx_dlssd.dll", "NVIDIA DLSS", 60 * 2 ** 20),
+      extra("D:\\vodka\\D3D12\\D3D12Core.dll", "Agility SDK", 6 * 2 ** 20, { link: true }), extra("D:\\tools\\sl.common.dll", "Streamline", 2 ** 20, { outside: true })],
+    waiting: [{ id: "larp", name: "larp 1.3", files: 2, bytes: 100 * 2 ** 20 }], stuck: [] as string[],
+  };
   const dlss5Files = new Set<string>();
   const libraries = fakeLibraries(files);
 
   return {
-    state, prepared, preview, trash, results, files, mods, player, libraries,
+    state, prepared, preview, trash, freeup, results, files, mods, player, libraries,
     setBeforePlay(c: Check[]) { beforePlay = c; },
     handle(cmd: string, a: Record<string, unknown>): unknown {
       if (cmd.startsWith("libraries_")) return libraries.handle(cmd, a);
@@ -180,6 +187,12 @@ export function fakeState() {
           const opt = player.options.resolution && !a.profileId ? [{ name: "LARP_RESOLUTION", value: player.options.resolution, from: "player" }] : [];
           return { layer: inst.name, player: a.profileId ? "" : player.name, profile: "Balanced", dir: "D:\\vodka", command: '"D:\\vodka\\vodka.exe" play -- -nolauncher', problems: preview.problems, without: ["LARP_", "VODKA_"],
             vars: [{ name: "LARP_GAME_DIR", value: "G:\\100% game", from: "type" }, ...own, ...opt, ...preview.vars] };
+        }
+        case "freeup_view": return structuredClone(freeup);
+        case "freeup_move": {
+          const go = freeup.extras.filter((x) => (a.paths as string[]).includes(x.path) && !freeup.stuck.includes(x.path));
+          freeup.extras = freeup.extras.filter((x) => !go.includes(x));
+          return { files: go.length, bytes: go.reduce((n, x) => n + x.bytes, 0), left: freeup.stuck.map((p) => `${p}: in use`) };
         }
         case "trash_view": return structuredClone(trash);
         case "trash_empty": { const b = trash.find((x) => x.id === a.id)!; b.items = b.items.filter((i) => !(a.names as string[]).includes(i.name)); return { bytes: b.bytes, left: [] }; }

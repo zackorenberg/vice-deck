@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { FileResult } from "./api";
 import { fileLine } from "./files";
+import { freeUpDialog } from "./freeup";
 import { t as tr } from "./i18n";
 
 type State = "ready" | "missing" | "partial" | "damaged" | "unchecked";
@@ -131,6 +132,7 @@ function content(v: LibrariesView): Node[] {
       }, "b", { id: "libs-add" }),
       btn(tr("ui.libs.check"), () => draw(true), "b", { id: "libs-check" }),
       h("span", { class: "spacer" }),
+      btn(tr("ui.freeup.open"), () => freeUpDialog(again), "b", { id: "freeup-open" }),
       btn(tr("ui.libs.remove_unused"), async () => {
         if (!await page.ask(tr("ui.libs.remove_ask", { names: unused.map((l) => l.label).join(", "), size: page.size(unused.reduce((a, l) => a + l.bytes, 0)) }), tr("ui.libs.remove_unused"))) return;
         const gone = await call.removeUnused();

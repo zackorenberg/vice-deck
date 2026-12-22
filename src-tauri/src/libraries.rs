@@ -51,16 +51,16 @@ pub fn catalog() -> Vec<Lib> {
 }
 
 impl Lib {
-    fn dir(&self, base: &Path) -> PathBuf {
+    pub(crate) fn dir(&self, base: &Path) -> PathBuf {
         base.join(&self.id).join(&self.version)
     }
 
-    fn label(&self) -> &str {
+    pub(crate) fn label(&self) -> &str {
         self.parts.iter().find(|p| !p.extra).map_or(&self.id, |p| &p.label)
     }
 
     /// (part, file name, SHA-256) of every file a layer loads.
-    fn files(&self) -> impl Iterator<Item = (&Component, &str, &str)> {
+    pub(crate) fn files(&self) -> impl Iterator<Item = (&Component, &str, &str)> {
         self.parts.iter().flat_map(|p| {
             p.files
                 .iter()
@@ -140,7 +140,7 @@ fn stamp(p: &Path) -> Option<(u64, u64)> {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Look {
+pub(crate) enum Look {
     /// Sizes and dates only.
     Quick,
     /// Hashes what changed since it was last hashed.
@@ -149,11 +149,11 @@ enum Look {
     All,
 }
 
-struct FileState {
+pub(crate) struct FileState {
     part: String,
     extra: bool,
-    name: String,
-    state: State,
+    pub(crate) name: String,
+    pub(crate) state: State,
     bytes: u64,
 }
 
@@ -210,7 +210,7 @@ fn look(base: &Path, lib: &Lib, ix: &mut Index, how: Look) -> (State, Vec<FileSt
     (state, files)
 }
 
-fn looked(base: &Path, lib: &Lib, how: Look) -> (State, Vec<FileState>) {
+pub(crate) fn looked(base: &Path, lib: &Lib, how: Look) -> (State, Vec<FileState>) {
     let _g = LISTS.lock().unwrap_or_else(|p| p.into_inner());
     let mut ix = read_index(base);
     let before = serde_json::to_string(&ix).unwrap_or_default();
@@ -224,20 +224,24 @@ fn looked(base: &Path, lib: &Lib, how: Look) -> (State, Vec<FileState>) {
 // ---------------------------------------------------------------------------------------------
 // Putting files where a layer needs them
 
-/// The file's own number on its drive: two names of one file have the same.
+/// The file's own number on its drive (two names of one file have the same), and how many names
+/// it has.
 #[cfg(windows)]
-fn file_id(p: &Path) -> Option<String> {
+pub(crate) fn file_names(p: &Path) -> Option<(String, u32)> {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
     let f = fs::File::open(p).ok()?;
     let mut i = BY_HANDLE_FILE_INFORMATION::default();
     unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut i) }.ok()?;
-    Some(format!("{:x}-{:x}{:08x}", i.dwVolumeSerialNumber, i.nFileIndexHigh, i.nFileIndexLow))
+    Some((format!("{:x}-{:x}{:08x}", i.dwVolumeSerialNumber, i.nFileIndexHigh, i.nFileIndexLow), i.nNumberOfLinks))
 }
 #[cfg(not(windows))]
-fn file_id(_: &Path) -> Option<String> {
+pub(crate) fn file_names(_: &Path) -> Option<(String, u32)> {
     None
+}
+fn file_id(p: &Path) -> Option<String> {
+    file_names(p).map(|n| n.0)
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -261,7 +265,7 @@ fn placed_path(root: &Root) -> PathBuf {
     root.root.join("placed-files.json")
 }
 
-fn key(p: &Path) -> String {
+pub(crate) fn key(p: &Path) -> String {
     p.display().to_string().replace('/', "\\").to_lowercase()
 }
 
@@ -336,17 +340,37 @@ fn put(l: &mut Placed, library: &str, src: &Path, sha: &str, target: &Path) -> R
         let _ = fs::remove_file(&tmp);
         return Err(x).with_context(|| tr!("io.replacing", path = target.display()));
     }
-    l.files.insert(
-        key(target),
-        PlacedFile {
-            library: library.into(),
-            sha256: sha.to_lowercase(),
-            linked,
-            file_id: file_id(target).unwrap_or_default(),
-            time: now_iso(),
-        },
-    );
+    l.note(library, sha, target, linked);
     Ok(if linked { Put::Linked } else { Put::Copied })
+}
+
+impl Placed {
+    fn note(&mut self, library: &str, sha: &str, target: &Path, linked: bool) {
+        self.files.insert(
+            key(target),
+            PlacedFile {
+                library: library.into(),
+                sha256: sha.to_lowercase(),
+                linked,
+                file_id: file_id(target).unwrap_or_default(),
+                time: now_iso(),
+            },
+        );
+    }
+}
+
+/// Puts a link to `src` where `target` is, once `away` has taken that file out. The link is made
+/// first: where Windows can't make one, the file stays.
+pub(crate) fn link_over(root: &Root, library: &str, src: &Path, sha: &str, target: &Path, away: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+    with_placed(root, |l| {
+        let tmp = with_suffix(target, ".vd-new");
+        let _ = fs::remove_file(&tmp);
+        fs::hard_link(src, &tmp).with_context(|| tr!("io.creating", path = tmp.display()))?;
+        away(target).inspect_err(|_| drop(fs::remove_file(&tmp)))?;
+        fs::rename(&tmp, target).with_context(|| tr!("io.replacing", path = target.display()))?;
+        l.note(library, sha, target, true);
+        Ok(())
+    })
 }
 
 /// Copies a file and hashes the copy; a wrong copy is taken away again.
@@ -369,7 +393,7 @@ fn copy_checked(src: &Path, to: &Path, sha: &str) -> Result<()> {
 // What a layer gets
 
 /// The library a layer's type names, when Vice Deck knows that version.
-fn wanted<'a>(libs: &'a [Lib], id: &str, l: &Library) -> Option<&'a Lib> {
+pub(crate) fn wanted<'a>(libs: &'a [Lib], id: &str, l: &Library) -> Option<&'a Lib> {
     libs.iter().find(|x| x.id == id && x.version == l.version)
 }
 
@@ -387,7 +411,7 @@ pub fn all_shared(kind: &Kind) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn exe_dir(root: &Root, inst: &Install) -> PathBuf {
+pub(crate) fn exe_dir(root: &Root, inst: &Install) -> PathBuf {
     root.resolve(&inst.exe).parent().unwrap_or(Path::new(".")).to_path_buf()
 }
 
@@ -470,7 +494,7 @@ fn to_place<'a>(base: &Path, libs: &'a [Lib], kind: &Kind, exe_dir: &Path, inst:
     out
 }
 
-fn is_link(p: &Path) -> bool {
+pub(crate) fn is_link(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
 }
 
@@ -518,7 +542,7 @@ fn unplace(root: &Root, kind: &Kind, inst: &Install, id: &str) -> Result<()> {
     })
 }
 
-fn kind_of(root: &Root, kinds: &Kinds, inst: &Install) -> Option<Kind> {
+pub(crate) fn kind_of(root: &Root, kinds: &Kinds, inst: &Install) -> Option<Kind> {
     kinds.for_version(&inst.kind, crate::caps::version_of(&root.resolve(&inst.exe), &inst.name))
 }
 
@@ -919,6 +943,22 @@ pub struct LayerLibrary {
     set_by: Option<String>,
 }
 
+/// What else names the library's folder for this layer, and wins over the shared one: its
+/// `env.ini`, a line or found variable of its own, or a line for every layer.
+pub(crate) fn set_by(cfg: &Config, kind: &Kind, inst: &Install, exe_dir: &Path, l: &Library) -> Option<String> {
+    let vars: Vec<String> = l.env.iter().chain(&l.also_env).map(|v| v.to_ascii_uppercase()).collect();
+    let known = |k: &str| Some(k.trim().to_ascii_uppercase()).filter(|k| vars.contains(k));
+    let sets = |line: &str| known(line.split_once('=')?.0);
+    let env_ini = fs::read_to_string(exe_dir.join("env.ini")).unwrap_or_default();
+    env_ini
+        .lines()
+        .find_map(sets)
+        .map(|v| format!("env.ini: {v}"))
+        .or_else(|| inst.extra_env.iter().find_map(|x| sets(x)))
+        .or_else(|| inst.found_env.iter().filter(|(_, v)| !v.trim().is_empty()).find_map(|(k, _)| known(k)))
+        .or_else(|| cfg.global_env_for(inst, kind.prefix()).iter().find_map(|(k, _)| known(k)))
+}
+
 fn layer_view(root: &Root, cfg: &Config, kinds: &Kinds, inst: &Install) -> Vec<LayerLibrary> {
     let Some(kind) = kind_of(root, kinds, inst) else { return vec![] };
     let (base, libs, exe) = (dir(root, cfg), catalog(), exe_dir(root, inst));
@@ -926,8 +966,6 @@ fn layer_view(root: &Root, cfg: &Config, kinds: &Kinds, inst: &Install) -> Vec<L
     own.shared.clear();
     let mut now = inst.clone();
     effective(root, cfg, &kind, &mut now);
-    let env_ini = fs::read_to_string(exe.join("env.ini")).unwrap_or_default();
-    let names = |l: &str| l.split_once('=').map(|(k, _)| k.trim().to_ascii_uppercase());
     let mut out = vec![];
     for (id, l) in &kind.libraries {
         let Some(lib) = wanted(&libs, id, l) else { continue };
@@ -945,14 +983,7 @@ fn layer_view(root: &Root, cfg: &Config, kinds: &Kinds, inst: &Install) -> Vec<L
             }),
             _ => None,
         };
-        let vars: Vec<String> = l.env.iter().chain(&l.also_env).map(|v| v.to_ascii_uppercase()).collect();
-        let sets = |line: &str| names(line).filter(|n| vars.contains(n));
-        let set_by = env_ini
-            .lines()
-            .find_map(sets)
-            .map(|v| format!("env.ini: {v}"))
-            .or_else(|| inst.extra_env.iter().find_map(|x| sets(x)))
-            .or_else(|| cfg.global_env_for(inst, kind.prefix()).iter().map(|(k, _)| k.to_ascii_uppercase()).find(|k| vars.contains(k)));
+        let set_by = set_by(cfg, &kind, inst, &exe, l);
         out.push(LayerLibrary {
             id: id.clone(),
             label: lib.label().into(),
@@ -981,11 +1012,11 @@ fn layer_view(root: &Root, cfg: &Config, kinds: &Kinds, inst: &Install) -> Vec<L
 // ---------------------------------------------------------------------------------------------
 // Commands
 
-type S<'a> = Managed<'a, Arc<AppState>>;
-type R<T> = std::result::Result<T, String>;
+pub(crate) type S<'a> = Managed<'a, Arc<AppState>>;
+pub(crate) type R<T> = std::result::Result<T, String>;
 
 /// Off the window's thread: hashing a new library takes a few seconds.
-async fn work<T: Send + 'static>(st: S<'_>, f: impl FnOnce(&AppState, Config, Kinds) -> Result<T> + Send + 'static) -> R<T> {
+pub(crate) async fn work<T: Send + 'static>(st: S<'_>, f: impl FnOnce(&AppState, Config, Kinds) -> Result<T> + Send + 'static) -> R<T> {
     let st = st.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let (cfg, kinds) = (st.cfg.lock().unwrap().clone(), st.kinds.lock().unwrap().clone());
@@ -1155,7 +1186,7 @@ fn replace(root: &Root, cfg: &Config, kind: &Kind, inst: &Install, library: &str
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::model::Player;
     use crate::run::{Mode, Parts, assemble};
@@ -1181,13 +1212,13 @@ mod tests {
         RUNTIMES.with(|r| *r.borrow_mut() = Some(rt));
     }
 
-    fn write(p: &Path, text: &str) {
+    pub(crate) fn write(p: &Path, text: &str) {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, text).unwrap();
     }
 
     /// Every library, right and whole.
-    fn fill(base: &Path) {
+    pub(crate) fn fill(base: &Path) {
         for l in catalog() {
             for (part, name, _) in l.files() {
                 write(&l.dir(base).join(name), &format!("{} {name}", part.id));
@@ -1195,19 +1226,19 @@ mod tests {
         }
     }
 
-    fn layer(t: &Path, id: &str, kind: &str) -> Install {
+    pub(crate) fn layer(t: &Path, id: &str, kind: &str) -> Install {
         write(&t.join(id).join("x.exe"), "exe");
         Install { id: id.into(), name: id.into(), kind: kind.into(), exe: t.join(id).join("x.exe").display().to_string(), ..Default::default() }
     }
 
-    struct Pc {
-        t: tempfile::TempDir,
-        root: Root,
-        cfg: Config,
-        kinds: Kinds,
+    pub(crate) struct Pc {
+        pub t: tempfile::TempDir,
+        pub root: Root,
+        pub cfg: Config,
+        pub kinds: Kinds,
     }
 
-    fn pc(layers: &[(&str, &str)]) -> Pc {
+    pub(crate) fn pc(layers: &[(&str, &str)]) -> Pc {
         made_up();
         let t = tempfile::tempdir().unwrap();
         let at = t.path().join("vice-deck");
@@ -1220,7 +1251,7 @@ mod tests {
     }
 
     impl Pc {
-        fn share(&mut self, on: bool) -> Vec<String> {
+        pub(crate) fn share(&mut self, on: bool) -> Vec<String> {
             share(&self.root, &mut self.cfg, &self.kinds, &[], &[], on).unwrap()
         }
         /// What a start of layer `n` gets, with these options.
@@ -1250,10 +1281,10 @@ mod tests {
             let i = &self.cfg.installs[n];
             place(&self.root, &self.cfg, &self.kinds.kinds[&i.kind], i)
         }
-        fn base(&self) -> PathBuf {
+        pub(crate) fn base(&self) -> PathBuf {
             dir(&self.root, &self.cfg)
         }
-        fn sdk(&self, id: &str) -> PathBuf {
+        pub(crate) fn sdk(&self, id: &str) -> PathBuf {
             self.t.path().join(id).join("D3D12").join("D3D12Core.dll")
         }
     }
