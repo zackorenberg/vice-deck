@@ -3,7 +3,7 @@ import { save as pickSave } from "@tauri-apps/plugin-dialog";
 import { api, type Install, type Preset, type Profile, type ReshadeProfile } from "./api";
 import { t as tr } from "./i18n";
 import { joined, parts, presetValues } from "./presets";
-import { consoleNote, consoleProfileNames, current, gpu, groupedOptions, layerVersion, optControl, presetsFor, qualityRow, refresh, S, setSettingsTarget, settingsInstall, setView } from "./main";
+import { consoleNote, consoleProfileNames, current, gpu, groupedOptions, layerVersion, optControl, presetsFor, changesFold, qualityRow, refresh, S, setSettingsTarget, settingsInstall, setView } from "./main";
 import { ask, askText, btn, closeModal, copyOf, field, fold, h, modal, pickFile, pickFiles, pickFolder, run } from "./ui";
 
 // ---------- settings profiles: presets, imports, DLSS 5 and ReShade ----------
@@ -55,6 +55,10 @@ export function profileLinks(profile: Profile, inst: Install | undefined): HTMLE
   const setCount = others.filter((o) => profile.options?.[o.key]).length;
   const ver = layerVersion(inst?.id);
   const cNote = consoleNote(profile.options?.console || inst?.console || "");
+  const saveValues = (next: Record<string, string>) => {
+    const n = parts(next);
+    return save({ values: n.settings, options: { ...n.options, ...(n.console ? { console: n.console } : {}) } });
+  };
   return h("div", { class: "panel quick-host", id: "profile-links" },
     profile.about ? h("p", { class: "muted small", style: "margin-top:0" }, profile.about) : null,
     h("div", { class: "quick" },
@@ -69,11 +73,9 @@ export function profileLinks(profile: Profile, inst: Install | undefined): HTMLE
         sel("pl-console", profile.options?.console ?? "", [["", tr("ui.profileLinks.not_set_the_install_s", { v0: consoleName[inst?.console ?? ""] ?? tr("ui.profileLinks.layer_default") })], ["series-x", tr("ui.profileLinks.series_x")], ["series-s", tr("ui.profileLinks.series_s")]], (v) => setOpt("console", v)),
         h("span", { class: "muted small" }, [tr("ui.profileLinks.a_player_s_own_console_wins"), cNote].filter(Boolean).join(" "))),
       presetsFor(inst?.id).length ? h("label", { class: "q" }, h("span", { class: "ql" }, tr("ui.quality.presets")),
-        qualityRow(presetsFor(inst?.id), joined(profile.values, profile.options ?? {}), joined(profile.values, profile.options ?? {}), `profile.${profile.id}`, (next) => {
-          const n = parts(next);
-          return save({ values: n.settings, options: { ...n.options, ...(n.console ? { console: n.console } : {}) } });
-        }),
+        qualityRow(presetsFor(inst?.id), joined(profile.values, profile.options ?? {}), joined(profile.values, profile.options ?? {}), `profile.${profile.id}`, inst?.id, saveValues),
         h("span", { class: "muted small" }, tr("ui.quality.for_profile"))) : null),
+    changesFold(`profile.${profile.id}`, profile.name, joined(profile.values, profile.options ?? {}), joined({}, inst?.options ?? {}, inst?.console), inst?.id, saveValues),
     others.length ? fold("profile-launch-options", { class: "more-opts", id: "pl-more" },
       tr("ui.profileLinks.launch_options", { v0: setCount ? tr("ui.profileLinks.set", { setCount: setCount }) : "" }),
       h("div", { class: "quick" }, ...groupedOptions(others, (o) => h("label", { class: "q" }, h("span", { class: "ql" }, o.label),

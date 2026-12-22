@@ -198,3 +198,75 @@ test.describe("Layer page", () => {
     await expect(seen.locator("select")).toHaveCount(0);
   });
 });
+
+test.describe("A player's own settings on Play", () => {
+  type P = { overrides: Record<string, string> };
+  const last = async (page: Page) => ((await calls(page, "update_player")).at(-1)!.args.player as P).overrides;
+  const start = async (page: Page, overrides: Record<string, string>, values: Record<string, string> = {}) => {
+    await page.evaluate(([o, v]) => {
+      const s = (window as unknown as { __fake: { state: { profiles: unknown[]; players: { player: Record<string, unknown> }[] } } }).__fake.state;
+      s.profiles.push({ version: 1, id: "four", name: "4x", values: v, options: {}, reshade: "", about: "", iniValues: {} });
+      Object.assign(s.players[0].player, { overrides: o, profile: "four" });
+    }, [overrides, values]);
+    await nav(page, "Settings");
+    await nav(page, "Play");
+  };
+  const fold = "[data-changes='player.zac']";
+
+  test("leftovers of a preset are listed with what the profile has, and can be put back", async ({ page }) => {
+    await start(page, { draw_scale: "50%", upscaler: "dlss", frame_rate: "30" }, { upscaler: "dlss", frame_rate: "60" });
+    await expect(page.locator("[data-preset='max-fps']")).toHaveAttribute("aria-pressed", "false");
+    await page.locator("#q-own-settings").click();
+    await expect(page.locator(`${fold} summary`)).toHaveText("Zac's own settings: 3 (2 differ from the profile)");
+    const row = (k: string) => page.locator(`${fold} [data-change='${k}']`);
+    await expect(row("draw_scale")).toContainText("layer default");
+    await expect(row("draw_scale")).toContainText("same as the Max FPS preset");
+    await expect(row("frame_rate").locator("td").nth(1)).toHaveText("60");
+    await expect(row("frame_rate").locator("td").nth(2)).toHaveText("30");
+    await expect(row("frame_rate")).toContainText("set on its own");
+    await expect(row("upscaler")).toContainText("the same");
+    await row("frame_rate").locator("button").click();
+    await expect(row("frame_rate")).toHaveCount(0);
+    expect(await last(page)).toEqual({ draw_scale: "50%", upscaler: "dlss" });
+    await page.locator("[data-clear-all]").click();
+    await page.locator(".modal, .ask").getByRole("button", { name: "Clear", exact: true }).click();
+    await expect(page.locator(fold)).toHaveCount(0);
+    await expect(page.locator("#q-own-settings")).toHaveCount(0);
+    expect(await last(page)).toEqual({});
+  });
+
+  test("a preset shows what it changed, and can be undone after one of its settings was changed", async ({ page }) => {
+    await start(page, { upscaler_mode: "native" });
+    await expect(page.locator("[data-preset='max-fps']")).toHaveAttribute("title", /upscaler_mode: native → performance|: native → performance/);
+    await page.locator("[data-preset='max-fps']").click();
+    const row = page.locator(`${fold} [data-change='upscaler_mode']`);
+    await expect(row).toBeVisible();
+    await expect(row.locator("td").nth(1)).toHaveText("native");
+    await expect(row.locator("td").nth(2)).toHaveText("performance");
+    await expect(row).toContainText("Max FPS preset");
+    // As if changed in the game and kept: the preset is no longer lit, but still undone.
+    await page.evaluate(() => { (window as unknown as { __fake: { state: { players: { player: P }[] } } }).__fake.state.players[0].player.overrides.draw_scale = "90%"; });
+    await nav(page, "Settings");
+    await nav(page, "Play");
+    await expect(page.locator("[data-preset='max-fps']")).toHaveAttribute("aria-pressed", "false");
+    await page.locator("[data-undo-preset]").click();
+    await expect(page.locator("[data-undo-preset]")).toHaveCount(0);
+    expect(await last(page)).toEqual({ upscaler_mode: "native", draw_scale: "90%" });
+  });
+
+  test("a preset chosen over another leaves nothing of the first one behind", async ({ page }) => {
+    await page.evaluate(() => {
+      const s = (window as unknown as { __fake: { state: { kindDefs: Record<string, { qualityPresets: unknown[] }> } } }).__fake.state;
+      s.kindDefs.vodka.qualityPresets.push({ id: "big", label: "Big", about: "More.", settings: { draw_scale: "10%", frame_rate: "30" }, settingsNvidia: {}, settingsOther: {} });
+    });
+    await start(page, { draw_scale: "77%" });
+    await page.locator("[data-preset='big']").click();
+    await expect(page.locator("[data-preset='big']")).toHaveAttribute("aria-pressed", "true");
+    await page.locator("[data-preset='quality']").click();
+    await expect(page.locator("[data-preset='quality']")).toHaveAttribute("aria-pressed", "true");
+    expect(await last(page)).toEqual({ upscaler_mode: "quality", draw_scale: "100%", upscaler: "dlss" });
+    await page.locator("[data-preset='quality']").click();
+    await expect(page.locator("[data-preset='quality']")).toHaveAttribute("aria-pressed", "false");
+    expect(await last(page)).toEqual({ draw_scale: "77%" });
+  });
+});

@@ -150,7 +150,13 @@ as soon as it changes:
 
 - **Layer**, **Profile** and **Console**. The layer everyone uses by default is at the top of the
   screen.
-- **Quality preset**: writes a few settings for this player. Press the lit one again to undo it.
+- **Quality preset**: writes a few settings for this player. Press the lit one again to undo it. Point at one
+  to see what it would change; choosing another takes the first one off.
+- **<Player>'s own settings**, under these choices: every setting saved for this player, with its
+  value before (the profile's or the layer's default), its value now, and whether a preset set it.
+  They win over whichever profile is chosen, so they stay when you change profile. **Put back**
+  drops one, **Undo <preset>** takes off what a preset wrote and keeps what you changed since, and
+  **Clear all…** leaves everything to the profile. A profile shows the same list for its preset.
 - **Mods** (the layer's folder, the player's own folder then the layer's, or none), with
   **Manage…** for the mod list.
 - **DLSS 5 / ReShade (experimental)**: the profile's choice, off, or on with one of the setups,

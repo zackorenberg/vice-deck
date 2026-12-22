@@ -122,6 +122,8 @@ h4 { margin: 12px 0 4px; }
 .panel.play .qrow.wrap .b, .quick-host .qrow.wrap .b { white-space: nowrap; }
 .panel.play .q:has([data-quality]), .quick-host .q:has([data-quality]) { grid-column: span 2; }
 .panel.play .q .bad, .quick-host .q .bad { font-size: 12px; }
+button.link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-align: left; }
+table.changes td { vertical-align: top; overflow-wrap: anywhere; }
 details.more-opts { margin: 6px 0; }
 details.more-opts summary { cursor: pointer; opacity: .85; }
 .b.small { padding: 3px 8px; font-size: 12px; }

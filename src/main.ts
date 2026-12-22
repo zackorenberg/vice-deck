@@ -12,8 +12,9 @@ import { commandDialog, fromText, startPreview } from "./startcmd";
 import { errorPanel, viewTools, viewTrouble } from "./tools";
 import { typeFilesPanel } from "./typefiles";
 import { cmdVars } from "./cmdvars";
-import { joined, parts, presetValues } from "./presets";
-import { ask, askText, btn, closeModal, copyOf, field, fold, form, formSaved, h, kb, type Kid, mins, modal, pathInput, pct, pickFile, pickFiles, pickFolder, picking, run, runScript, scriptDone, toast } from "./ui";
+import { type Change, changeLines, changesTable, differs } from "./changes";
+import { type Applied, joined, looksLike, parts, presetKeys, presetValues, type Values, withoutPreset, withPreset } from "./presets";
+import { ask, askText, btn, closeModal, copyOf, field, fold, form, formSaved, h, kb, type Kid, mins, modal, openFolds, pathInput, pct, pickFile, pickFiles, pickFolder, picking, run, runScript, scriptDone, toast } from "./ui";
 
 type View = "players" | "settings" | "installs" | "paths" | "tools" | "trouble" | "running";
 export let view: View = "players";
@@ -184,15 +185,23 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
   const items: HTMLElement[] = [
     quick(tr("ui.playPanel.install"), sel("q-install", p.install, [["", tr("ui.playPanel.default", { v0: defInst?.name ?? tr("ui.common.none") })], ...S.config.installs.map((i) => [i.id, i.name] as [string, string])], (v) => save({ install: v }))),
     quick(tr("ui.playPanel.profile"), sel("q-profile", p.profile, [["", tr("ui.playPanel.default", { v0: S.profiles.find((x) => x.id === S.config.defaultProfile)?.name ?? tr("ui.common.none") })], ...S.profiles.map((x) => [x.id, x.name] as [string, string])], (v) => save({ profile: v })),
-      [brings, tr("ui.playPanel.setting_override", { overrides: overrides })].filter(Boolean).join(" · ")),
+      h("span", {}, brings, brings && overrides ? " · " : "", overrides ? h("button", { class: "link", id: "q-own-settings", onclick: (e: Event) => {
+        e.preventDefault();
+        openFolds.add(`changes-player.${p.id}`);
+        render();
+        document.querySelector("[data-changes]")?.scrollIntoView({ block: "center" });
+      } }, tr("ui.playPanel.setting_override", { overrides, name: p.name })) : null)),
     quick(tr("ui.playPanel.console"), sel("q-console", p.console, [["", prof?.options?.console ? tr("ui.playPanel.profile_s", { v0: consoleName[prof.options.console] ?? prof.options.console }) : tr("ui.playPanel.the_install_s", { v0: consoleName[inst?.console ?? ""] ?? tr("ui.playPanel.layer_default") })], ["series-x", tr("ui.playPanel.series_x")], ["series-s", tr("ui.playPanel.series_s")]], (v) => save({ console: v })), cNote || undefined),
   ];
   const presets = presetsFor(inst?.id);
+  const ownValues = joined(p.overrides, p.options, p.console);
+  const belowOptions = { ...inst?.options, ...prof?.options };
+  const saveValues = (next: Values) => {
+    const n = parts(next);
+    return save({ overrides: n.settings, options: n.options, console: n.console });
+  };
   if (presets.length) {
-    items.push(quick(tr("ui.quality.presets"), qualityRow(presets, joined(effValues, { ...inst?.options, ...prof?.options, ...p.options }, p.console || prof?.options?.console || inst?.console), joined(p.overrides, p.options, p.console), `player.${p.id}`, (next) => {
-      const n = parts(next);
-      return save({ overrides: n.settings, options: n.options, console: n.console });
-    }),
+    items.push(quick(tr("ui.quality.presets"), qualityRow(presets, joined(effValues, { ...inst?.options, ...prof?.options, ...p.options }, p.console || prof?.options?.console || inst?.console), ownValues, `player.${p.id}`, inst?.id, saveValues),
       tr("ui.quality.for_player", { name: p.name })));
   }
   if (kind?.mods) {
@@ -289,6 +298,7 @@ function playPanel(cur: PlayerCard, inst: Install | null, warn: string[], overri
     prepareStatusLine(p, inst ?? null, (s) => { prepared = s; }),
     warn.length ? h("div", { class: "warn", style: "margin:10px 0" }, ...warn.map((w) => h("div", {}, `⚠ ${w}`))) : null,
     h("div", { class: "quick" }, ...items),
+    changesFold(`player.${p.id}`, p.name, ownValues, joined(prof?.values ?? {}, belowOptions, prof?.options?.console || inst?.console), inst?.id, saveValues),
     more,
     cur.sync ? syncPanel(cur) : null,
     vram,
@@ -415,12 +425,12 @@ export function consoleNote(value: string): string {
 
 /** The settings keys each layer's settings list has (loaded once per layer), so a preset made for
  *  another layer sets only keys this one reads. */
-const schemaKeys: Record<string, Set<string> | null> = {};
+const schemaKeys: Record<string, Map<string, string> | null> = {};
 async function loadSchemaKeys(installId: string | undefined) {
   if (!installId || installId in schemaKeys) return;
   schemaKeys[installId] = null;
   const sc = await api.schema(installId).catch(() => null);
-  if (sc) { schemaKeys[installId] = new Set(sc.keys.map((k) => k.key)); render(); }
+  if (sc) { schemaKeys[installId] = new Map(sc.keys.map((k) => [k.key, k.label])); render(); }
 }
 
 /** The quality presets for a layer: its kind's own (Max FPS … Quality), else another kind's, then
@@ -445,43 +455,89 @@ export function presetsFor(installId: string | undefined): QualityPreset[] {
 }
 
 const presetSettings = (pr: QualityPreset) => ({ ...pr.settings, ...(gpu?.vendor === "nvidia" ? pr.settingsNvidia : pr.settingsOther) });
-/** The preset last applied to a player or a profile, with the values it replaced. */
-type Applied = { id?: string; label: string; prev: Record<string, string | null> };
 const appliedPreset = (undoKey: string): Applied | null => { try { return JSON.parse(localStorage.getItem(`vd.undo.${undoKey}`) ?? "null") as Applied | null; } catch { return null; } };
+
+/** That record with what the preset wrote, which records from before 1.1.0-rc.2 don't hold. */
+function recordOf(undoKey: string, presets: QualityPreset[]): Applied | null {
+  const was = appliedPreset(undoKey);
+  if (!was || was.set) return was;
+  const pr = presets.find((x) => (was.id ? x.id === was.id : x.label === was.label));
+  return pr ? { ...was, set: presetValues(pr, gpu?.vendor === "nvidia") } : null;
+}
+/** Keeps (or drops) the record around the change it belongs to: a change that fails leaves it as it was. */
+async function withRecord(undoKey: string, record: Applied | null, change: () => Promise<unknown>) {
+  const key = `vd.undo.${undoKey}`, old = localStorage.getItem(key);
+  const put = (v: string | null) => (v === null ? localStorage.removeItem(key) : localStorage.setItem(key, v));
+  put(record && JSON.stringify(record));
+  try { await change(); } catch (e) { put(old); throw e; }
+}
+
+/** The name of a setting, or of a launch option or the console a preset sets. */
+function valueLabel(k: string, installId: string | undefined): string {
+  if (!k.startsWith("option:")) return schemaKeys[installId ?? ""]?.get(k) || k;
+  const o = k.slice(7), inst = S.config.installs.find((i) => i.id === installId);
+  return o === "console" ? tr("ui.playPanel.console") : (inst && S.kindDefs?.[inst.kind]?.launchOptions.find((x) => x.key === o)?.label) || o;
+}
+
+/** What a player has of its own, or what a preset wrote into a profile: each setting with its value
+ *  before and now. `below` is what applies without them. Null when there is nothing to show. */
+export function changesFold(undoKey: string, name: string, current: Values, below: Values, installId: string | undefined, write: (next: Values) => Promise<unknown>): HTMLElement | null {
+  const player = undoKey.startsWith("player.");
+  const presets = presetsFor(installId);
+  const was = recordOf(undoKey, presets);
+  const mine = new Set(presetKeys(current, was));
+  const guess = was || !player ? null : looksLike(current, presets.map((pr) => ({ pr, set: presetValues(pr, gpu?.vendor === "nvidia") })));
+  const keys = Object.keys(current).filter((k) => mine.has(k) || (player && !k.startsWith("option:")));
+  if (!keys.length) return null;
+  const before = (k: string) => (mine.has(k) ? was!.prev[k] : null) ?? below[k];
+  const back = (list: string[]) => {
+    const next = { ...current };
+    for (const k of list) { const v = mine.has(k) ? was!.prev[k] ?? null : null; if (v === null) delete next[k]; else next[k] = v; }
+    return next;
+  };
+  const rows: Change[] = keys.map((k) => ({
+    key: k, label: valueLabel(k, installId), before: before(k), now: current[k],
+    from: mine.has(k) ? tr("ui.changes.from_preset", { label: was!.label }) : guess && guess.set[k] === current[k] ? tr("ui.changes.like_preset", { label: guess.pr.label }) : tr("ui.changes.from_own"),
+    back: () => write(back([k])),
+  })).sort((a, b) => Number(differs(b)) - Number(differs(a)));
+  const n = rows.filter(differs).length;
+  return fold(`changes-${undoKey}`, { class: "more-opts", "data-changes": undoKey },
+    player ? tr("ui.changes.player_title", { name, n: rows.length, differ: n }) : tr("ui.changes.profile_title", { label: was!.label, n }),
+    h("p", { class: "muted small" }, player ? tr("ui.changes.player_about", { name }) : tr("ui.changes.profile_about")),
+    changesTable(rows),
+    h("div", { class: "row", style: "margin-top:8px" },
+      mine.size ? btn(tr("ui.changes.undo_preset", { label: was!.label }), () => withRecord(undoKey, null, () => write(withoutPreset(current, was!))), "b small", { "data-undo-preset": undoKey }) : null,
+      player ? btn(tr("ui.changes.clear_all"), async () => {
+        if (await ask(tr("ui.changes.clear_all_ask", { n: rows.length, name }), tr("ui.changes.clear_all_yes"))) await withRecord(undoKey, null, () => write(back(keys)));
+      }, "b small", { "data-clear-all": undoKey }) : null,
+      player ? btn(tr("ui.changes.in_settings"), () => { settingsTarget = { kind: "player", id: undoKey.slice(7) }; settingsInstall = installId ?? settingsInstall; settingsChanged = true; view = "settings"; render(); }, "b small") : null));
+}
 
 /** Quality presets (Max FPS … Quality) for a player's own settings or a profile's. Pressing the
  *  preset in effect again unsets it: the keys it wrote get back the values they had before
- *  (kept per player/profile under `undoKey`), or are removed when there is no such record. */
-export function qualityRow(presets: QualityPreset[], effective: Record<string, string>, current: Record<string, string>, undoKey: string, write: (next: Record<string, string>) => Promise<unknown>): HTMLElement {
+ *  (kept per player/profile under `undoKey`), or are removed when there is no such record. A preset
+ *  chosen over another takes the first one off, so nothing of it is left behind. */
+export function qualityRow(presets: QualityPreset[], effective: Record<string, string>, current: Record<string, string>, undoKey: string, installId: string | undefined, write: (next: Record<string, string>) => Promise<unknown>): HTMLElement {
   const settingsOf = (pr: QualityPreset) => presetValues(pr, gpu?.vendor === "nvidia");
-  const key = `vd.undo.${undoKey}`;
-  const undo = appliedPreset(undoKey);
+  const undo = recordOf(undoKey, presets);
   const matches = (pr: QualityPreset) => Object.entries(settingsOf(pr)).every(([k, v]) => k === "frame_generation" || k === "frame_generator" || (effective[k] ?? "default") === v);
   const unset = async (pr: QualityPreset) => {
-    const next = { ...current };
-    const prev = undo && (undo.id ?? undo.label) === (undo.id ? pr.id : pr.label) ? undo.prev : null;
-    for (const k of Object.keys(settingsOf(pr))) {
-      const v = prev ? prev[k] ?? null : null;
-      if (v === null) delete next[k]; else next[k] = v;
-    }
-    localStorage.removeItem(key);
-    await write(next);
+    const was = undo && (undo.id ? undo.id === pr.id : undo.label === pr.label) ? undo : { id: pr.id, label: pr.label, prev: {}, set: settingsOf(pr) };
+    await withRecord(undoKey, null, () => write(withoutPreset(current, was)));
     return tr("ui.quality.undone", { label: pr.label });
   };
   const apply = async (pr: QualityPreset) => {
-    const set = settingsOf(pr);
-    // A preset over another keeps the values from before the first one, so unsetting goes all the way back.
-    const base = undo?.prev ?? {};
-    const prev = Object.fromEntries(Object.keys(set).map((k) => [k, k in base ? base[k] : current[k] ?? null]));
-    localStorage.setItem(key, JSON.stringify({ id: pr.id, label: pr.label, prev }));
-    await write({ ...current, ...set });
+    const { next, record } = withPreset(current, pr, settingsOf(pr), undo);
+    openFolds.add(`changes-${undoKey}`);
+    await withRecord(undoKey, record, () => write(next));
     return tr("ui.quality.applied", { label: pr.label });
   };
   return h("span", { class: "qrow wrap", "data-quality": undoKey },
     ...presets.map((pr) => {
       const on = matches(pr);
+      const changes = () => changeLines(Object.entries(settingsOf(pr)).map(([k, v]) => ({ label: valueLabel(k, installId), before: effective[k], now: v })));
       return btn(pr.label, () => (on ? unset(pr) : apply(pr)), on ? "b small primary" : "b small",
-        { title: on ? tr("ui.quality.press_again_to_unset", { about: pr.about }) : pr.about, "data-preset": pr.id, "aria-pressed": on ? "true" : "false" });
+        { title: on ? tr("ui.quality.press_again_to_unset", { about: pr.about }) : `${pr.about}\n\n${changes()}`, "data-preset": pr.id, "aria-pressed": on ? "true" : "false" });
     }));
 }
 
