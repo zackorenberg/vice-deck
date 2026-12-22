@@ -478,6 +478,20 @@ impl Kinds {
         let library = serde_json::from_str::<Value>(OPTIONS).ok()?;
         resolve(j, &library, have).ok()
     }
+
+    /// The console profiles a layer is offered: its type's own, as its version has them. A type
+    /// without any borrows another's from before that type's version changes: what a new release
+    /// of one layer changes is not for the others.
+    pub fn console_profiles_for(&self, id: &str, have: Option<Ver>) -> Vec<crate::kinds::ConsoleProfile> {
+        let own = self.for_version(id, have).map(|k| k.console_profiles).unwrap_or_default();
+        if !own.is_empty() {
+            return own;
+        }
+        let lender = self.kinds.iter().find(|(_, k)| !k.console_profiles.is_empty());
+        let mut lent = lender.and_then(|(l, _)| self.for_version(l, Some((0, 0, 0)))).map(|k| k.console_profiles).unwrap_or_default();
+        lent.iter_mut().for_each(|p| p.options.clear());
+        lent
+    }
 }
 
 #[cfg(test)]

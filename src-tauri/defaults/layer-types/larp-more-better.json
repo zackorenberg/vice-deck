@@ -172,8 +172,8 @@
         "desired_fps": "30",
         "sync_interval": "default",
         "upscaler": "dlss-rr",
-        "upscaler_mode": "quality",
-        "rr_mode": "balanced",
+        "upscaler_mode": "balanced",
+        "rr_mode": "default",
         "rr_preset": "default",
         "upscaler_sharpening": "off",
         "texture_bias": "auto",
@@ -223,11 +223,11 @@
         "tex_lod_scale_slod3": "default",
         "tex_lod_scale_slod4": "default",
         "small_cull_threshold": "default",
-        "max_tex_upgrades_per_frame": "default",
-        "texture_streaming_quality": "medium",
+        "max_tex_upgrades_per_frame": "20",
+        "texture_streaming_quality": "high",
         "lens_flares_screen_res_div_exponent": "default",
-        "ped_max_texture_quality": "high",
-        "ped_prop_max_texture_quality": "high",
+        "ped_max_texture_quality": "ultra",
+        "ped_prop_max_texture_quality": "ultra",
         "pom_quality": "high",
         "shadow_alpha_shadow_quality": "high",
         "shadow_alpha_tinted_shadows": "on",
@@ -252,7 +252,7 @@
         "water_simulation_quality": "high",
         "water_surface_wave_sim_quality": "high",
         "water_tessellation_quality": "default",
-        "weapon_max_texture_quality": "medium",
+        "weapon_max_texture_quality": "high",
         "world_height_shadow_quality": "default",
         "map_msaa": "on",
         "vrs_enabled": "off",
@@ -267,24 +267,30 @@
         "reflection_quality": "high",
         "mirror_quality": "high",
         "directional_shadow_quality": "high",
-        "local_shadow_quality": "high",
+        "local_shadow_quality": "medium",
         "shadow_soft_shadows": "high",
         "directional_screen_space_shadow_quality": "2"
       },
       "env": {
         "{prefix}_RESOLUTION": "{monitorResolution}",
         "{prefix}_FG_BACKEND": "streamline",
-        "{prefix}_DLSS_PRESET": "k",
-        "{prefix}_RT_ULTRA": "off",
+        "{prefix}_RT_ULTRA": "crisp",
         "{prefix}_RT_EXPERIMENTAL": "off",
         "{prefix}_RR_RT_BLEND": "off",
         "{prefix}_WEATHER_FIX": "1",
         "{prefix}_HAIR_TILE_SHADOWS": "1",
-        "{prefix}_ANISO_16": "1"
+        "{prefix}_ANISO_16": "1",
+        "{prefix}_RR_RAW": "1",
+        "{prefix}_RR_RAW_TITLE": "beer"
+      },
+      "options": {
+        "rr_raw": "on",
+        "rt_ultra": "crisp",
+        "dlss_preset": "default"
       },
       "minVramGiB": 12,
       "settingsFile": "bin\\presets\\launcher\\PS5 Pro.ini",
-      "about": "The packaged launcher's PS5 Pro profile (ps5-pro.cmd): Series X at the monitor's own size, DLSS Ray Reconstruction, frame generation 2x and the PS5 Pro detail settings. For 12 to 16 GB cards and up."
+      "about": "larp-more-better's own PS5 Pro preset (v0.8.1 bin\\presets\\launcher\\PS5 Pro.ini): Series X at the monitor's own size, DLSS Ray Reconstruction with Beer RR raw reflections, RT Ultra (crisp), frame generation 2x, High texture streaming with Ultra character and prop textures. For 12 GB cards and up."
     }
   ],
   "options": [
@@ -294,6 +300,65 @@
     },
     "dlss_preset",
     {
+      "key": "rr_raw",
+      "label": "Beer RR (raw reflections)",
+      "since": "0.8.1",
+      "about": "Gives DLSS Ray Reconstruction the raw reflections. Needs the upscaler set to DLSS Ray Reconstruction (dlss-rr) and nvngx_dlssd.dll in the DLSS folder; without them it stays off. Set it here: the F10 switch isn't kept on layers started by Vice Deck.",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "envs": {
+            "{prefix}_RR_RAW": "1",
+            "{prefix}_RR_RAW_TITLE": "beer"
+          }
+        },
+        {
+          "value": "off",
+          "label": "Off"
+        }
+      ]
+    },
+    {
+      "key": "rt_ultra",
+      "label": "RT Ultra",
+      "env": "{prefix}_RT_ULTRA",
+      "since": "0.8.1",
+      "about": "Ray tracing quality above the game's own. Crisp is what the PS5 Pro preset uses.",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        },
+        {
+          "value": "auto",
+          "label": "Auto",
+          "env": "auto"
+        },
+        {
+          "value": "crisp",
+          "label": "Crisp",
+          "env": "crisp"
+        },
+        {
+          "value": "max",
+          "label": "Max",
+          "env": "max"
+        },
+        {
+          "value": "raw",
+          "label": "Raw",
+          "env": "raw"
+        },
+        {
+          "value": "rr",
+          "label": "RR",
+          "env": "rr"
+        }
+      ]
+    },
+    {
       "use": "mfg_unlocker",
       "about": "DLSS Multi Frame Generation on RTX 20/30/40 cards: the layer loads the MFG-Unlocker from mfg\\ beside it (get it with Get-MFG-Unlocker.cmd)."
     },
@@ -301,5 +366,35 @@
     "perf_overlay",
     "tearing",
     "gpu_crash_diagnostics"
+  ],
+  "versions": [
+    {
+      "before": "0.8.1",
+      "set": {
+        "consoleProfiles": [
+          {
+            "id": "ps5-pro",
+            "env": {
+              "{prefix}_DLSS_PRESET": "k",
+              "{prefix}_RT_ULTRA": "off",
+              "{prefix}_RR_RAW": null,
+              "{prefix}_RR_RAW_TITLE": null
+            },
+            "settings": {
+              "upscaler_mode": "quality",
+              "rr_mode": "balanced",
+              "max_tex_upgrades_per_frame": "default",
+              "texture_streaming_quality": "medium",
+              "ped_max_texture_quality": "high",
+              "ped_prop_max_texture_quality": "high",
+              "weapon_max_texture_quality": "medium",
+              "local_shadow_quality": "high"
+            },
+            "about": "The packaged launcher's PS5 Pro profile (ps5-pro.cmd): Series X at the monitor's own size, DLSS Ray Reconstruction, frame generation 2x and the PS5 Pro detail settings. For 12 to 16 GB cards and up.",
+            "options": null
+          }
+        ]
+      }
+    }
   ]
 }

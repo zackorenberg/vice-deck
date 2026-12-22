@@ -169,7 +169,7 @@ a whole one:
 
 | Field | What it is |
 | --- | --- |
-| `consoleProfiles` | Choices beside Series S and X: `id`, `label`, `about`, `since`, `console` (`series-x`), `settings`, `settingsNvidia`, `env`, `minVramGiB`, `settingsFile` (a file of the layer's that replaces `settings`). |
+| `consoleProfiles` | Choices beside Series S and X: `id`, `label`, `about`, `since`, `console` (`series-x`), `settings`, `settingsNvidia`, `options` (launch options it sets, by `key`), `env`, `minVramGiB`, `settingsFile` (a file of the layer's that replaces `settings`). |
 | `qualityPresets` | Settings written together: `id`, `label`, `about`, `settings`, `settingsNvidia`, `settingsOther`; also `options` (launch options, by `key`) and `console`. |
 
 ### `versions`: what differs by version
