@@ -1,0 +1,67 @@
+{
+  "format": 1,
+  "id": "larp",
+  "label": "larp",
+  "extends": "larp-family",
+  "detect": {
+    "exeNames": [
+      "larp.exe"
+    ],
+    "folderNames": [
+      "larp"
+    ],
+    "prefixInExe": "LARP"
+  },
+  "processNames": [
+    "larp"
+  ],
+  "settingsList": {
+    "how": "short-start"
+  },
+  "libraries": {
+    "xess": null
+  },
+  "preload": {
+    "mode": "env-exit",
+    "env": {
+      "{prefix}_PRELOAD": "1",
+      "{prefix}_PRELOAD_THREADS": "max"
+    },
+    "doneLine": "pipelines: preload done"
+  },
+  "preloadModes": [
+    {
+      "id": "preload",
+      "label": "Preload",
+      "about": "larp's own preload: builds the pipelines it knows and exits by itself.",
+      "steps": [
+        "preload"
+      ],
+      "recommended": true
+    }
+  ],
+  "pipelineLibrary": true,
+  "options": [
+    {
+      "use": "resolution",
+      "about": "Output size the game renders at, set at start. Where the layer has F10 → Picture → Resolution (larp 1.3 and later), it's written into settings.ini instead of {prefix}_RESOLUTION, so F10 can change it; a size kept from F10 wins over this."
+    },
+    "dlss_preset",
+    {
+      "use": "mfg_unlocker",
+      "about": "DLSS Multi Frame Generation on RTX 20/30/40 cards: loads mfg\\MFGUnlocker.dll beside the layer (get it with Get-MFG-Unlocker.cmd).",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "{exeDir}\\mfg\\MFGUnlocker.dll"
+        }
+      ]
+    },
+    "dlss5",
+    "rt",
+    "perf_overlay",
+    "tearing",
+    "gpu_crash_diagnostics"
+  ]
+}

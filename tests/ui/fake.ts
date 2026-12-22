@@ -24,6 +24,7 @@ export const vodka: Kind = {
   ],
   play: ["run", "{gameExe}", "--execute"],
   pipelineLibrary: true,
+  settingsList: { how: "short-start" },
   preloadModes: [
     { id: "setup", label: "Full setup", about: "Translate, then warm.", steps: ["translate:balanced", "preload"], recommended: true },
     { id: "warm", label: "Warm pipelines", about: "Warm only.", steps: ["preload"] },

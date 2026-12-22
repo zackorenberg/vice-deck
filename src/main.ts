@@ -1258,12 +1258,13 @@ function installForm(d: Install) {
 function layerStatus(v: InstallView): string {
   if (v.problems.length) return v.problems[0];
   const k = S.kindDefs?.[v.install.kind];
-  if (!v.reference && isLarpFamily(k)) return tr("ui.layer.needs_first_preload");
+  if (!v.reference && writesList(k)) return tr("ui.layer.needs_first_preload");
   return tr("ui.layer.ready");
 }
 
 /** Layers that write their own settings.ini (with its comments) on a first start. */
-const isLarpFamily = (k?: Kind) => !!k && (!k.envPrefix || k.envPrefix === "LARP") && !!k.play?.length;
+/** The layer writes its settings list itself on a short first start. */
+const writesList = (k?: Kind) => k?.settingsList?.how === "short-start";
 
 function layerTabBody(d: Install, tab: LayerTab, info: typeof layerInfo, kind: Kind | undefined, ver: string | null, mk: HTMLInputElement): Kid[] {
   const intro = (text: string) => h("p", { class: "muted small" }, text);
@@ -1526,7 +1527,7 @@ function chosenMode(inst: Install | null): PreloadMode | null {
 async function runPreload(p: Player, inst: Install, mode: PreloadMode | null) {
   const steps = [...(mode?.steps ?? ["preload"])];
   const iv = S.installs.find((x) => x.install.id === inst.id);
-  if (iv && !iv.reference && isLarpFamily(S.kindDefs?.[inst.kind])) steps.unshift("reference");
+  if (iv && !iv.reference && writesList(S.kindDefs?.[inst.kind])) steps.unshift("reference");
   const first = steps.shift()!;
   pendingSteps = steps.length ? { steps, playerId: p.id, installId: inst.id } : null;
   await startRun(() => api.tool(first, p.id, inst.id));

@@ -73,7 +73,7 @@ into the interface and the back end reads it with `include_str!`, so it ships in
   `scripts/strings-allowed.txt`.
 - Another language is a second file with the same keys. Both `src/i18n.ts` and `i18n.rs` have
   a `setLocale` / `set_locale` that lays one over English; missing keys stay English.
-- The layer descriptions (`layer_kinds.json`), the known crash causes (`errors.json`) and the
+- The layer types (`defaults/layer-types/`), the known crash causes (`errors.json`) and the
   chapter list (`chapters.json`) are data files of their own and stay in English for now.
 - In the code a layer is still an `Install` (`config.installs`, `install` fields): only the
   words on screen changed in 0.13.0, so existing data reads as before.
@@ -103,8 +103,15 @@ into the interface and the back end reads it with `include_str!`, so it ships in
 - **`mods.rs`:** mods folders (list, on/off, add, remove, ReShade) and the VISE switch.
 - **`dlss5.rs`:** DLSS 5's own folder beside the layer, its ReShade.ini, and what a run sets.
 - **`larpdir.rs`:** keeping larp's own save folder in step with a player (opt-in).
-- **`kinds.rs` + `defaults/layer_kinds.json`:** what each layer kind takes: commands,
-  launch options, mods variables.
+- **`defaults/layer-types/` + `layertypes.rs` + `kinds.rs`:** what each layer type takes. One file
+  per type; `extends` names the file it builds on (`larp-family.json`), and `options` lists
+  launch options: a name from `options.json`, `{ "use": name, ... }` to change part of one, or a
+  whole one. Files are joined as JSON: fields one by one, lists of things with a `key`, `id` or
+  `value` by that name (`"remove": true` drops one), other lists whole, `null` drops a field.
+  `{prefix}` becomes the first of `prefixes`. `versions` holds what differs for a layer before
+  or since a version. `layertypes::check` is what a file has to pass.
+- **`starts.rs` + `testdata/starts.txt`:** every start of every type, as recorded. A change to a
+  type or to `run::assemble` shows there; `UPDATE_STARTS=1 cargo test starts` accepts it.
 - **`release-scripts/`:** the download scripts shipped in the release's `scripts` folder.
 - **`detect.rs`:** finding installs in a folder and filling in their paths.
 - **`layerdata.rs`:** a layer's own data folder: its untouched settings.ini (the settings

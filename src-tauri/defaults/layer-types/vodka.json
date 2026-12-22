@@ -1,0 +1,815 @@
+{
+  "format": 1,
+  "id": "vodka",
+  "label": "VODKA",
+  "extends": "larp-family",
+  "detect": {
+    "exeNames": [
+      "vodka.exe"
+    ],
+    "folderNames": [
+      "vodka"
+    ],
+    "prefixInExe": "LARP"
+  },
+  "processNames": [
+    "vodka"
+  ],
+  "nvProfile": [
+    "nvprofile"
+  ],
+  "progress": [
+    {
+      "pattern": "PROGRESS (\\d+)/(\\d+)",
+      "fields": [
+        "done",
+        "total"
+      ]
+    },
+    {
+      "pattern": "\\((\\d+) being made\\)",
+      "fields": [
+        "left"
+      ]
+    },
+    {
+      "pattern": "queued listed=(\\d+) queued=(\\d+)",
+      "fields": [
+        "listed",
+        "queued"
+      ]
+    },
+    {
+      "pattern": "pipelines: (?:startup queue drained|every queued one is made)",
+      "fields": [
+        "complete"
+      ]
+    }
+  ],
+  "settingsList": {
+    "how": "short-start"
+  },
+  "mods": {
+    "dirEnv": "{prefix}_MODS_DIR"
+  },
+  "paths": {
+    "bindings": {
+      "env": "{prefix}_MNK_BINDINGS",
+      "file": "bindings.ini"
+    }
+  },
+  "preload": {
+    "mode": "watch-log",
+    "doneLine": [
+      "pipelines: startup queue drained, switching to steady workers",
+      "pipelines: every queued one is made"
+    ],
+    "settleSeconds": 60
+  },
+  "preloadModes": [
+    {
+      "id": "setup",
+      "label": "Full setup",
+      "about": "Translates every shader (Balanced), then opens the game to build every pipeline it knows and closes it. The best start for a new layer; can take hours, and stopped it carries on next time.",
+      "steps": [
+        "translate:balanced",
+        "preload"
+      ],
+      "recommended": true
+    },
+    {
+      "id": "warm",
+      "label": "Warm pipelines",
+      "about": "Opens the game, builds the pipelines it knows (from earlier runs and the pipeline library) and closes it when done.",
+      "steps": [
+        "preload"
+      ]
+    },
+    {
+      "id": "full",
+      "label": "Prepare shaders: Full",
+      "about": "Translates every shader and makes a pipeline for each. Every VODKA version has it; the slowest.",
+      "steps": [
+        "translate:full"
+      ]
+    },
+    {
+      "id": "balanced",
+      "label": "Prepare shaders: Balanced",
+      "about": "Translates every shader and makes the pipelines earlier runs drew. Needs a VODKA that knows it.",
+      "steps": [
+        "translate:balanced"
+      ]
+    },
+    {
+      "id": "fast",
+      "label": "Prepare shaders: Fast",
+      "about": "Translates shaders only; pipelines are made while playing. The quickest.",
+      "steps": [
+        "translate:fast"
+      ]
+    }
+  ],
+  "translate": [
+    "prepare-shaders",
+    "{gameDir}",
+    "{prepareConsoleArgs}",
+    "{prepareArgs}"
+  ],
+  "prepareModes": {
+    "full": [
+      "--pipelines"
+    ],
+    "balanced": [
+      "--prepare-mode",
+      "balanced"
+    ],
+    "fast": []
+  },
+  "translateCapabilities": {
+    "consoleFlag": "--console",
+    "consoleFlagSince": "0.8.0"
+  },
+  "pipelineLibrary": true,
+  "consoleProfiles": [
+    {
+      "id": "ps5-pro",
+      "label": "PS5 Pro",
+      "since": "0.8.0",
+      "console": "series-x",
+      "settings": {
+        "bvh_quality": "ultra",
+        "rt_directional_shadows": "low",
+        "rt_lod_light_shadows": "on",
+        "rt_dynamic_shadows": "on",
+        "global_illumination_quality": "high",
+        "reflection_quality": "high",
+        "mirror_quality": "high",
+        "directional_shadow_quality": "high",
+        "local_shadow_quality": "high",
+        "shadow_soft_shadows": "high",
+        "directional_screen_space_shadow_quality": "2",
+        "lighting_quality": "high",
+        "particle_quality": "high",
+        "subsurface_scatter_quality": "high",
+        "tessellation": "high",
+        "texture_quality": "high",
+        "volumetrics_quality": "medium",
+        "water_quality": "high",
+        "async_compute_enabled": "on",
+        "damage_models_enabled": "on",
+        "decal_quality": "high",
+        "decoration_resolution_shift": "0",
+        "deepsurface_quality": "high",
+        "fur_display_quality": "high",
+        "hair_gpu_memory_budget": "high",
+        "hair_simulation_quality": "high",
+        "texture_streaming_quality": "medium",
+        "ped_max_texture_quality": "high",
+        "ped_prop_max_texture_quality": "high",
+        "pom_quality": "high",
+        "shadow_alpha_shadow_quality": "high",
+        "shadow_alpha_tinted_shadows": "on",
+        "shadow_grass_shadows": "high",
+        "shadow_long_shadows": "on",
+        "shadow_particle_shadows": "on",
+        "tree_tessellation_enabled": "off",
+        "vehicle_max_texture_quality": "ultra",
+        "vehicle_hd_count": "2",
+        "volumetrics_lighting_quality": "medium",
+        "volumetrics_raymarch_resolution_unclamped": "on",
+        "water_lighting_quality": "high",
+        "water_simulation_quality": "high",
+        "water_surface_wave_sim_quality": "high",
+        "weapon_max_texture_quality": "medium",
+        "map_msaa": "on",
+        "vrs_enabled": "on",
+        "timecycle_quality": "medium"
+      },
+      "settingsNvidia": {
+        "ray_reconstruction": "on",
+        "reflex": "boost"
+      },
+      "minVramGiB": 11.5,
+      "about": "Series X plus the PS5 Pro detail settings (VODKA's launcher profile); Ray Reconstruction and Reflex Boost on an NVIDIA card."
+    }
+  ],
+  "qualityPresets": [
+    {
+      "id": "max-fps",
+      "label": "Max FPS",
+      "about": "Highest frame rate for 8 GB cards; a softer picture.",
+      "settings": {
+        "upscaler_mode": "performance",
+        "draw_scale": "50%",
+        "crowd_density": "40%",
+        "traffic_density": "40%",
+        "texture_detail": "1 level down",
+        "lod_scale": "default",
+        "frame_generation": "2x"
+      },
+      "settingsNvidia": {
+        "upscaler": "dlss",
+        "frame_generator": "dlss"
+      },
+      "settingsOther": {
+        "upscaler": "fsr",
+        "frame_generator": "fsr"
+      }
+    },
+    {
+      "id": "performance",
+      "label": "Performance",
+      "about": "A smooth frame rate with a clean picture.",
+      "settings": {
+        "upscaler_mode": "balanced",
+        "draw_scale": "70%",
+        "crowd_density": "50%",
+        "traffic_density": "50%",
+        "texture_detail": "full",
+        "lod_scale": "default",
+        "frame_generation": "2x"
+      },
+      "settingsNvidia": {
+        "upscaler": "dlss",
+        "frame_generator": "dlss"
+      },
+      "settingsOther": {
+        "upscaler": "fsr",
+        "frame_generator": "fsr"
+      }
+    },
+    {
+      "id": "balanced",
+      "label": "Balanced",
+      "about": "The best mix of sharpness and frame rate.",
+      "settings": {
+        "upscaler_mode": "quality",
+        "draw_scale": "80%",
+        "crowd_density": "75%",
+        "traffic_density": "75%",
+        "texture_detail": "full",
+        "lod_scale": "default",
+        "frame_generation": "2x"
+      },
+      "settingsNvidia": {
+        "upscaler": "dlss",
+        "frame_generator": "dlss"
+      },
+      "settingsOther": {
+        "upscaler": "fsr",
+        "frame_generator": "fsr"
+      }
+    },
+    {
+      "id": "quality",
+      "label": "Quality",
+      "about": "Full draw distance and crowds, sharp upscaling.",
+      "settings": {
+        "upscaler_mode": "quality",
+        "draw_scale": "100%",
+        "crowd_density": "100%",
+        "traffic_density": "100%",
+        "texture_detail": "full",
+        "lod_scale": "default",
+        "frame_generation": "2x"
+      },
+      "settingsNvidia": {
+        "upscaler": "dlss",
+        "frame_generator": "dlss"
+      },
+      "settingsOther": {
+        "upscaler": "fsr",
+        "frame_generator": "fsr"
+      }
+    }
+  ],
+  "options": [
+    {
+      "use": "resolution",
+      "about": "Output size the game renders at, set at start. VODKA takes it at launch only ({prefix}_RESOLUTION); its F10 menu has no Resolution row."
+    },
+    {
+      "key": "ultrawide",
+      "label": "Ultrawide (VI-Ultrawide)",
+      "env": "{prefix}_ULTRAWIDE",
+      "about": "Plays at the monitor's own shape with the HUD laid out for it.",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ]
+    },
+    "dlss_preset",
+    {
+      "use": "mfg_unlocker",
+      "about": "DLSS Multi Frame Generation on RTX 20/30/40 cards: loads mfg\\MFGUnlocker.dll beside the layer (get it with Get-MFG-Unlocker.cmd).",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "{exeDir}\\mfg\\MFGUnlocker.dll"
+        }
+      ]
+    },
+    "dlss5",
+    "rt",
+    "perf_overlay",
+    {
+      "key": "pipeline_banner",
+      "label": "Pipeline banner",
+      "env": "{prefix}_HIDE_PIPELINE_BANNER",
+      "about": "The on-screen 'pipelines being made' banner.",
+      "choices": [
+        {
+          "value": "show",
+          "label": "Shown"
+        },
+        {
+          "value": "hide",
+          "label": "Hidden",
+          "env": "1"
+        }
+      ]
+    },
+    {
+      "key": "vsync",
+      "label": "V-sync",
+      "env": "{prefix}_VSYNC",
+      "about": "Waits for the display's refresh.",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        },
+        {
+          "value": "off",
+          "label": "Off"
+        }
+      ]
+    },
+    "tearing",
+    {
+      "key": "skip_intro",
+      "label": "Intro movies",
+      "about": "Skip the opening videos.",
+      "choices": [
+        {
+          "value": "skip",
+          "label": "Skipped",
+          "gameArgs": [
+            "-skipToIIS"
+          ]
+        },
+        {
+          "value": "play",
+          "label": "Played"
+        }
+      ]
+    },
+    "gpu_crash_diagnostics",
+    {
+      "key": "playstation_input",
+      "label": "PlayStation controller input",
+      "about": "How a DualSense or DualShock is read. Auto: through SDL, with the layer's own DualSense support where it helps ({prefix}_DUALSENSE=auto, {prefix}_DS_SDL=1). Native: the layer's own DualSense path only ({prefix}_DUALSENSE=native, {prefix}_DS_SDL=0).",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Auto",
+          "envs": {
+            "{prefix}_DUALSENSE": "auto",
+            "{prefix}_DS_SDL": "1"
+          }
+        },
+        {
+          "value": "native",
+          "label": "Native",
+          "envs": {
+            "{prefix}_DUALSENSE": "native",
+            "{prefix}_DS_SDL": "0"
+          }
+        }
+      ]
+    },
+    {
+      "key": "sdl_input",
+      "label": "Use SDL3 for pads",
+      "env": "{prefix}_SDL",
+      "about": "Off skips SDL3.dll: pads come from XInput alone.",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ],
+      "since": "0.8.0"
+    },
+    {
+      "key": "owned_addons",
+      "label": "Owned add-ons",
+      "env": "{prefix}_OWNED",
+      "about": "Store IDs of add-ons you own, separated by commas ({prefix}_OWNED). Part of the warm manifest's identity.",
+      "choices": [],
+      "custom": {
+        "kind": "text"
+      },
+      "identity": true
+    },
+    {
+      "key": "reflex_cpu_sleep",
+      "label": "Reflex CPU sleep",
+      "env": "{prefix}_REFLEX_CPU_SLEEP",
+      "about": "Auto skips the driver's tick delay while the CPU is the limit.",
+      "since": "0.8.0",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Auto",
+          "env": "auto"
+        },
+        {
+          "value": "always",
+          "label": "Always",
+          "env": "always"
+        },
+        {
+          "value": "never",
+          "label": "Never",
+          "env": "never"
+        }
+      ]
+    },
+    {
+      "key": "sl_reflex_sleep",
+      "label": "Streamline Reflex sleep",
+      "env": "{prefix}_SL_REFLEX_SLEEP",
+      "about": "Only with DLSS frame generation through Streamline.",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Auto"
+        },
+        {
+          "value": "always",
+          "label": "Always",
+          "env": "1"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ]
+    },
+    {
+      "key": "sl_reflex_limit",
+      "label": "Streamline frame limit",
+      "env": "{prefix}_SL_REFLEX_LIMIT",
+      "about": "Frame limit Reflex keeps through Streamline: off, the base frame rate, the output frame rate, or an interval of your own in microseconds (1000 to 200000).",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "base",
+          "label": "Base frame rate",
+          "env": "base"
+        },
+        {
+          "value": "output",
+          "label": "Output frame rate",
+          "env": "output"
+        }
+      ],
+      "custom": {
+        "kind": "int",
+        "min": 1000,
+        "max": 200000,
+        "unit": "µs"
+      }
+    },
+    {
+      "key": "flip_rebase",
+      "label": "Flip-event pacing rebase",
+      "env": "{prefix}_FLIP_REBASE",
+      "about": "Streamline Reflex pacing rebased per kind of flip event.",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ],
+      "since": "0.8.0"
+    },
+    {
+      "key": "frame_catch_up",
+      "label": "Frame catch-up",
+      "env": "{prefix}_FRAME_CATCH_UP",
+      "about": "Short waits take the latest missed tick.",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "since": "0.8.0"
+    },
+    {
+      "key": "present_max_inflight",
+      "label": "Max presents in flight",
+      "env": "{prefix}_PRESENT_MAX_INFLIGHT",
+      "about": "How many presents may wait at once (1 to 8); unlimited when not set.",
+      "choices": [
+        {
+          "value": "unlimited",
+          "label": "Unlimited"
+        },
+        {
+          "value": "1",
+          "label": "1",
+          "env": "1"
+        },
+        {
+          "value": "2",
+          "label": "2",
+          "env": "2"
+        },
+        {
+          "value": "3",
+          "label": "3",
+          "env": "3"
+        },
+        {
+          "value": "4",
+          "label": "4",
+          "env": "4"
+        }
+      ],
+      "custom": {
+        "kind": "int",
+        "min": 1,
+        "max": 8,
+        "unit": ""
+      }
+    },
+    {
+      "key": "swap_buffers",
+      "label": "Swap-chain buffers (no Streamline)",
+      "env": "{prefix}_SWAP_BUFFERS",
+      "about": "Buffers in the swap chain (3 by default). Ignored when Streamline owns the swap chain.",
+      "choices": [
+        {
+          "value": "2",
+          "label": "2",
+          "env": "2"
+        },
+        {
+          "value": "3",
+          "label": "3",
+          "env": "3"
+        },
+        {
+          "value": "4",
+          "label": "4",
+          "env": "4"
+        }
+      ]
+    },
+    {
+      "key": "card_clock",
+      "label": "Sample GPU busy time without F9",
+      "env": "{prefix}_CARD_CLOCK",
+      "about": "Measures GPU busy time even with the F9 panel closed.",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "pingpong_exchange",
+      "label": "Wave32 ping-pong exchange",
+      "env": "{prefix}_PINGPONG_EXCHANGE",
+      "about": "For comparison only: off since VODKA 0.8.0, because on it doubled or smeared reflections on NVIDIA (Wave32) and slowed CS_IrradianceCache_Shade.",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "identity": true,
+      "retranslates": true,
+      "group": "advanced"
+    },
+    {
+      "key": "texture_async_upload",
+      "label": "Async texture upload (experimental)",
+      "env": "{prefix}_TEXTURE_ASYNC_UPLOAD",
+      "about": "Uploads textures on their own queue.",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "geometry_fullest_first",
+      "label": "Pack geometry fullest-first (experimental)",
+      "env": "{prefix}_GEOMETRY_FULLEST_FIRST",
+      "about": "Packs geometry into the fullest block first. Raised the Geometry peak by 164 to 318 MB in VODKA's tests.",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "dlss_nr_legacy",
+      "label": "DLSS 5 NR: legacy direct path",
+      "env": "{prefix}_NR_DIRECT_LEGACY",
+      "about": "The older direct path for DLSS 5 neural rendering.",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ],
+      "group": "advanced"
+    },
+    {
+      "key": "dlss_int8_fg",
+      "label": "DLSS INT8 frame generation (RTX 20/30)",
+      "env": "{prefix}_DLSS_INT8_FG",
+      "about": "INT8 package frame generation instead of the MFG-Unlocker when both are asked for.",
+      "identity": true,
+      "group": "advanced",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Auto"
+        },
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ]
+    },
+    {
+      "key": "fix_cube_arrays",
+      "label": "Distant streetlamps (cube arrays)",
+      "env": "{prefix}_CUBE_ARRAYS",
+      "about": "Distant streetlamps drawn as cube arrays. Shader fix, on by default; off for comparison only.",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ],
+      "group": "shaderFixes",
+      "identity": true,
+      "retranslates": true
+    },
+    {
+      "key": "fix_submerged_volume_columns",
+      "label": "Underwater volumetric columns",
+      "env": "{prefix}_SUBMERGED_VOLUME_COLUMNS",
+      "about": "The underwater volumetric columns. Shader fix, on by default; off for comparison only.",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ],
+      "group": "shaderFixes",
+      "identity": true,
+      "retranslates": true
+    },
+    {
+      "key": "fix_rounded_point_samples",
+      "label": "Point-sample rounding",
+      "env": "{prefix}_ROUNDED_POINT_SAMPLES",
+      "about": "Rounding of point samples. Shader fix, on by default; off for comparison only.",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ],
+      "group": "shaderFixes",
+      "retranslates": true
+    },
+    {
+      "key": "fix_local_wave_body",
+      "label": "Wave-local loop",
+      "env": "{prefix}_LOCAL_WAVE_BODY",
+      "about": "The native fallback of a wave-local loop (the shipped replacement has its own identity). Shader fix, on by default; off for comparison only.",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ],
+      "group": "shaderFixes",
+      "retranslates": true
+    },
+    {
+      "key": "fix_secondary_mip_bias",
+      "label": "Secondary sampler LOD bias",
+      "env": "{prefix}_SECONDARY_MIP_BIAS",
+      "about": "Includes the console's secondary sampler LOD bias (read at run time). Shader fix, on by default; off for comparison only.",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ],
+      "group": "shaderFixes"
+    }
+  ]
+}

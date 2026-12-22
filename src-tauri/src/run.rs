@@ -98,11 +98,15 @@ fn build_env(
     kind: &Kind,
     data_dir: &Path,
 ) -> Vec<(String, String)> {
-    let own = format!("{}_", kind.prefix().to_ascii_uppercase());
+    let own: Vec<String> = ["LARP", "VODKA"]
+        .into_iter()
+        .chain(kind.prefixes.iter().map(String::as_str))
+        .map(|p| format!("{}_", p.to_ascii_uppercase()))
+        .collect();
     let mut env: Vec<(String, String)> = parent
         .filter(|(k, _)| {
             let u = k.to_ascii_uppercase();
-            !u.starts_with("LARP_") && !u.starts_with("VODKA_") && !u.starts_with(&own)
+            !own.iter().any(|p| u.starts_with(p))
         })
         .collect();
     let mut set = |k: &str, v: String| {
@@ -111,27 +115,25 @@ fn build_env(
             env.push((k.to_string(), v));
         }
     };
-    let var = |name: &str| kind.var(name).unwrap_or_default();
+    let path = |role: &str| kind.path_env(role).unwrap_or_default().to_string();
+    let library = |id: &str| kind.library_env(id).unwrap_or_default().to_string();
     let mut set = |k: String, v: String| {
         if !k.is_empty() {
             set(&k, v)
         }
     };
     set(
-        var("GAME_DIR"),
+        path("game"),
         root.resolve(&cfg.game_dir).display().to_string(),
     );
     set(
-        var("CACHE_DIR"),
+        path("cache"),
         root.resolve(&inst.cache_dir).display().to_string(),
     );
-    set(var("DATA_DIR"), data_dir.display().to_string());
-    if let Some(var) = &kind.bindings_env {
-        let file = kind
-            .bindings_file
-            .clone()
-            .unwrap_or_else(|| "bindings.ini".into());
-        set(var.clone(), data_dir.join(file).display().to_string());
+    set(path("data"), data_dir.display().to_string());
+    if let Some(b) = kind.paths.get("bindings") {
+        let file = b.file.as_deref().unwrap_or("bindings.ini");
+        set(b.env.clone(), data_dir.join(file).display().to_string());
     }
     let opt = |s: &str| {
         if s.trim().is_empty() {
@@ -140,17 +142,17 @@ fn build_env(
             root.resolve(s).display().to_string()
         }
     };
-    set(var("SHADER_REPLACE"), opt(&inst.shader_replace));
-    set(var("DLSS_PATH"), opt(&inst.dlss_path));
-    set(var("STREAMLINE_DIR"), opt(&inst.streamline_dir));
-    set(var("SDL_PATH"), opt(&inst.sdl_path));
+    set(path("shaderReplace"), opt(&inst.shader_replace));
+    set(library("dlss"), opt(&inst.dlss_path));
+    set(library("streamline"), opt(&inst.streamline_dir));
+    set(library("sdl3"), opt(&inst.sdl_path));
     // FSR and XeSS from the folders Get-FSR.cmd / Get-XeSS.cmd fill beside the exe.
     let exe_dir = root.resolve(&inst.exe).parent().map(Path::to_path_buf);
     for (name, folder, file) in [
-        ("FSR_PATH", "fsr", "amd_fidelityfx_loader_dx12.dll"),
-        ("XESS_PATH", "xess", "libxess.dll"),
+        ("fsr", "fsr", "amd_fidelityfx_loader_dx12.dll"),
+        ("xess", "xess", "libxess.dll"),
     ] {
-        let Some(v) = kind.var(name) else { continue };
+        let v = library(name);
         if let Some(d) = exe_dir
             .as_ref()
             .map(|d| d.join(folder))
@@ -161,8 +163,8 @@ fn build_env(
     }
     // Folders chosen on the layer's Files tab for runtimes the layer is told about by a
     // variable (FSR, XeSS, Frame Warp).
-    for (id, name) in [("FSR", "FSR_PATH"), ("XeSS", "XESS_PATH"), ("FrameWarp", "LATEWARP_PATH")] {
-        let Some(v) = kind.var(name) else { continue };
+    for (id, name) in [("FSR", "fsr"), ("XeSS", "xess"), ("FrameWarp", "framewarp")] {
+        let v = library(name);
         if inst.file_copy.get(id).is_some_and(|c| !c.trim().is_empty()) {
             continue;
         }
@@ -701,7 +703,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             &l.install,
             &l.player,
         )?;
-        if l.kind.bindings_env.is_some() {
+        if l.kind.paths.contains_key("bindings") {
             ensure_bindings(&players_root, &pp)?;
         }
         let (profile, _) = crate::model::effective(&root, &cfg, &l.player);
@@ -1025,7 +1027,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
                 let _ = app.emit("run-line", tr!("run.completed_without_a_completion_line"));
                 crate::log(
                     &state.root,
-                    "preload: the queue stayed at 0 for 120 s with no completion line; counted as complete (check layer_kinds.json's doneLine for this layer version)",
+                    "preload: the queue stayed at 0 for 120 s with no completion line; counted as complete (check the layer type's doneLine for this layer version)",
                 );
             }
             if watch_stop && !stop_sent {
@@ -1683,7 +1685,7 @@ mod tests {
     use super::*;
 
     fn shipped() -> crate::kinds::Kinds {
-        serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap()
+        crate::kinds::Kinds::built_in()
     }
 
     #[test]
@@ -1815,10 +1817,7 @@ mod tests {
             extra_env: vec!["LARP_NO_MODS=1".into()],
             ..Default::default()
         };
-        let kind = Kind {
-            bindings_env: Some("LARP_MNK_BINDINGS".into()),
-            ..Default::default()
-        };
+        let kind = shipped().kinds["vodka"].clone();
         let env = build_env(
             std::env::vars(),
             &cfg, &root, &inst, &kind, Path::new("C:\\P\\data"));
@@ -1831,6 +1830,7 @@ mod tests {
             mods: Some(crate::kinds::ModsSupport {
                 dir_env: None,
                 off_env: Some("LARP_NO_MODS".into()),
+                ..Default::default()
             }),
             ..Default::default()
         };
@@ -1873,7 +1873,7 @@ mod tests {
     #[test]
     fn options_mods_and_game_args() {
         let kinds: crate::kinds::Kinds =
-            serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap();
+            crate::kinds::Kinds::built_in();
         let vodka = &kinds.kinds["vodka"];
         let mut inst = Install {
             kind: "vodka".into(),
@@ -1989,7 +1989,7 @@ mod tests {
             &Config::default(),
             &root,
             &inst,
-            &Kind::default(),
+            &shipped().kinds["vodka"],
             Path::new("C:\\d"),
         );
         let get = |k: &str| env.iter().find(|(ek, _)| ek == k).map(|(_, v)| v.clone());
@@ -2071,7 +2071,7 @@ mod tests {
         };
         let exe = t.path().join("vodka.exe");
         let kinds: crate::kinds::Kinds =
-            serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap();
+            crate::kinds::Kinds::built_in();
         let kind = kinds.kinds["vodka"].clone();
         let mut inst = Install::default();
         let mut p = Player::default();

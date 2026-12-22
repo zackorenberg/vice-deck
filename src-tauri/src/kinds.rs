@@ -1,4 +1,4 @@
-//! layer_kinds.json (spec 7.4): what differs between larp, VODKA and forks, as data.
+//! What differs between larp, VODKA and forks, as data. The files are read in `layertypes.rs`.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -38,7 +38,7 @@ pub struct PreloadMode {
     pub recommended: bool,
 }
 
-/// A string or a list of strings (`doneLine` was one string up to layer_kinds.json v5).
+/// A string or a list of strings (`doneLine` was one string in older files).
 fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
@@ -116,6 +116,17 @@ pub struct LaunchOption {
     pub since: String,
     /// Where it is listed: "" (the main list), `advanced` or `shaderFixes` (folded shut).
     pub group: String,
+    /// Where the value goes: `env` ("" too), `arg` (`flag` and the value, for the layer),
+    /// `gameArg` (for the game), `startRow` (`key=value` in the start-rows variable) or
+    /// `append` (added to the comma list in `env`).
+    pub to: String,
+    pub flag: String,
+    /// Other options this one needs, or doesn't go with, as `key` or `key=value`: shown as a
+    /// warning, never a reason to leave a value out.
+    pub needs: Vec<String>,
+    pub conflicts: Vec<String>,
+    /// Changing it makes a finished preparation out of date.
+    pub reprepare: bool,
 }
 
 /// A console profile beside Series S / X (PS5 Pro): a console plus settings and variables.
@@ -171,30 +182,125 @@ pub struct QualityPreset {
 pub struct ModsSupport {
     pub dir_env: Option<String>,
     pub off_env: Option<String>,
+    /// The folder is passed on every start, not only when a player has a mods folder of their own.
+    pub always: bool,
 }
+
+/// What tells this type's exe from another's.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Detect {
+    /// One of these has to match (letter case aside).
+    pub exe_names: Vec<String>,
+    /// The prefix most of the variable names inside the exe have.
+    pub prefix_in_exe: String,
+    /// Starts of the names of folders it is found in.
+    pub folder_names: Vec<String>,
+    /// How its SOURCE-COMMIT.txt starts.
+    pub source_commit: String,
+    /// Files beside it that no other type has.
+    pub markers: Vec<String>,
+}
+
+/// A folder or file a layer is told about by a variable: `"NAME"`, or an object.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "PathVarText")]
+pub struct PathVar {
+    pub env: String,
+    /// The file inside the folder that the variable names, for a role that is a file.
+    pub file: Option<String>,
+    pub always: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum PathVarText {
+    Name(String),
+    #[serde(rename_all = "camelCase")]
+    Full {
+        env: String,
+        #[serde(default)]
+        file: Option<String>,
+        #[serde(default)]
+        always: bool,
+    },
+}
+
+impl From<PathVarText> for PathVar {
+    fn from(t: PathVarText) -> PathVar {
+        match t {
+            PathVarText::Name(env) => PathVar { env, ..Default::default() },
+            PathVarText::Full { env, file, always } => PathVar { env, file, always },
+        }
+    }
+}
+
+/// One library a layer uses. `env`: told by a variable; `place`: the files have to be there.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Library {
+    pub version: String,
+    pub env: Option<String>,
+    pub place: Option<String>,
+    /// What the variable holds: `folder` (the default) or `file`.
+    pub value: String,
+    pub required: bool,
+}
+
+/// Values that go together in one variable, `key=value` each (Suspect's F10 start rows).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StartRows {
+    pub env: String,
+    pub join: String,
+    /// Put before a row to hold it for the whole run.
+    pub force: String,
+}
+
+/// Where the layer's list of settings comes from.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SettingsList {
+    /// `short-start` (the layer writes its settings.ini on a first start), `file` or `command`.
+    pub how: String,
+    pub path: String,
+    pub args: Vec<String>,
+}
+
+/// What may stand in a layer type's arguments and option values.
+pub const PLACEHOLDERS: [&str; 10] = [
+    "{gameExe}", "{gameDir}", "{cacheDir}", "{dataDir}", "{exeDir}", "{consoleArgs}",
+    "{prepareArgs}", "{prepareConsoleArgs}", "{heapMb}", "{otherExes}",
+];
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Kind {
     pub label: String,
-    pub process_name: String,
+    /// How a layer of this type is recognised.
+    pub detect: Detect,
+    /// Names of its processes, for "already running".
+    pub process_names: Vec<String>,
+    /// The starts of its variables, without the `_`: `LARP`, `DARNER`... The first is the main
+    /// one; names with any of them are cleared before a start.
+    pub prefixes: Vec<String>,
+    /// Role (`game`, `cache`, `data`, `bindings`, `shaderReplace`, `mods`) → its variable.
+    pub paths: BTreeMap<String, PathVar>,
+    /// Library (`dlss`, `streamline`, `fsr`...) → how the layer is told where it is.
+    pub libraries: BTreeMap<String, Library>,
+    /// Variables sent on every start.
+    pub fixed: BTreeMap<String, String>,
+    pub start_rows: Option<StartRows>,
+    pub settings_list: Option<SettingsList>,
     pub play: Vec<String>,
     pub preload: Option<Preload>,
     pub translate: Option<Vec<String>>,
     pub nv_profile: Option<Vec<String>>,
-    pub bindings_env: Option<String>,
-    pub bindings_file: Option<String>,
     pub progress: Vec<ProgressRule>,
     /// Arguments for `{prepareArgs}` in `translate`, by mode (full, balanced, fast).
     pub prepare_modes: BTreeMap<String, Vec<String>>,
     pub launch_options: Vec<LaunchOption>,
     pub mods: Option<ModsSupport>,
-    /// The start of the layer's environment variables, without the `_`: `LARP` (the default),
-    /// `DARNER`, `LEONIDA`... Vice Deck's own variables (game, cache and data folders, DLSS...)
-    /// are this prefix plus the shared name, e.g. `DARNER_DATA_DIR`.
-    pub env_prefix: Option<String>,
-    /// Folders the layer has no variable for (`XESS_PATH`...): Vice Deck doesn't set them.
-    pub no_env: Vec<String>,
     /// Where the layer keeps its data when started on its own, under `%LOCALAPPDATA%`
     /// (`larp\data` when empty).
     pub default_data: String,
@@ -228,22 +334,51 @@ pub fn has_since(since: &str, have: Option<Ver>) -> bool {
 }
 
 impl Kind {
-    /// `LARP`, or the kind's own prefix.
+    /// The main prefix of the layer's variables.
     pub fn prefix(&self) -> &str {
-        self.env_prefix
-            .as_deref()
-            .map(str::trim)
-            .filter(|p| !p.is_empty())
-            .unwrap_or("LARP")
+        self.prefixes.first().map_or("LARP", |p| p.as_str())
     }
 
-    /// The kind's name for one of Vice Deck's own variables (`DATA_DIR` -> `DARNER_DATA_DIR`);
-    /// None when the layer has no such variable.
-    pub fn var(&self, name: &str) -> Option<String> {
-        if self.no_env.iter().any(|n| n.eq_ignore_ascii_case(name)) {
-            return None;
+    /// The variable for one of Vice Deck's own folders, when the layer has one.
+    pub fn path_env(&self, role: &str) -> Option<&str> {
+        self.paths.get(role).map(|p| p.env.as_str())
+    }
+
+    /// The variable that names a library's folder or file, when the layer has one.
+    pub fn library_env(&self, id: &str) -> Option<&str> {
+        self.libraries.get(id)?.env.as_deref()
+    }
+
+    /// Every variable name the type itself sets.
+    pub fn variables(&self) -> Vec<&str> {
+        let mut v: Vec<&str> = vec![];
+        v.extend(self.paths.values().map(|p| p.env.as_str()));
+        v.extend(self.libraries.values().filter_map(|l| l.env.as_deref()));
+        v.extend(self.fixed.keys().map(String::as_str));
+        v.extend(self.start_rows.iter().map(|r| r.env.as_str()));
+        v.extend(self.mods.iter().flat_map(|m| [&m.dir_env, &m.off_env]).flatten().map(String::as_str));
+        v.extend(self.preload.iter().flat_map(|p| p.env.keys()).map(String::as_str));
+        for o in &self.launch_options {
+            v.extend(o.env.as_deref());
+            v.extend(o.choices.iter().flat_map(|c| c.envs.keys()).map(String::as_str));
         }
-        Some(format!("{}_{name}", self.prefix()))
+        v
+    }
+
+    /// Every argument and option value, where placeholders can stand.
+    pub fn commands(&self) -> Vec<&String> {
+        let mut v: Vec<&String> = self.play.iter().collect();
+        v.extend(self.translate.iter().flatten());
+        v.extend(self.nv_profile.iter().flatten());
+        v.extend(self.prepare_modes.values().flatten());
+        v.extend(self.preload.iter().flat_map(|p| p.args.iter().chain(p.variants.values().flatten())));
+        v.extend(self.fixed.values());
+        v.extend(self.settings_list.iter().flat_map(|s| s.args.iter().chain([&s.path])));
+        v.extend(self.libraries.values().filter_map(|l| l.place.as_ref()));
+        for c in self.launch_options.iter().flat_map(|o| &o.choices) {
+            v.extend(c.env.iter().chain(&c.game_args).chain(c.envs.values()));
+        }
+        v
     }
 
     /// `%LOCALAPPDATA%\<default_data>`, the folder the layer uses on its own.
@@ -364,19 +499,21 @@ impl Kind {
                 Some((suffix, value))
             });
             if let Some((suffix, value)) = found {
-                if let Some(var) = self.var(&suffix) {
-                    env.push((var, value));
-                }
+                env.push((format!("{}_{suffix}", self.prefix()), value));
             }
         }
         env
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default)]
 pub struct Kinds {
-    pub version: u32,
     pub kinds: BTreeMap<String, Kind>,
+    /// Each type's joined description, for the changes older versions need.
+    pub joined: BTreeMap<String, serde_json::Value>,
+    /// Types that come from an added file, or are changed by one → the file.
+    pub added: BTreeMap<String, String>,
+    pub problems: Vec<crate::layertypes::Problem>,
 }
 
 impl Kind {
@@ -387,11 +524,6 @@ impl Kind {
 }
 
 impl Kinds {
-    /// The layer types that ship with Vice Deck.
-    pub fn built_in() -> Kinds {
-        serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap()
-    }
-
     /// What `--console` gets for a console value: a console profile's console (on any kind
     /// that has one), else the value as it is.
     pub fn console_of(&self, value: &str) -> String {
@@ -407,7 +539,7 @@ impl Kinds {
         let mut v: Vec<String> = self
             .kinds
             .values()
-            .map(|k| k.process_name.clone())
+            .flat_map(|k| k.process_names.clone())
             .filter(|n| !n.is_empty())
             .collect();
         v.sort();

@@ -59,7 +59,7 @@ export type QualityPreset = { id: string; label: string; about: string; settings
 export type Kind = {
   label: string; translate: string[] | null; prepareModes: Record<string, string[]>; launchOptions: LaunchOption[]; mods: { dirEnv: string | null; offEnv: string | null } | null;
   consoleProfiles?: ConsoleProfile[]; qualityPresets?: QualityPreset[];
-  envPrefix?: string | null; preloadModes?: PreloadMode[]; pipelineLibrary?: boolean; play?: string[];
+  settingsList?: { how: string } | null; preloadModes?: PreloadMode[]; pipelineLibrary?: boolean; play?: string[];
 };
 /** version: the layer's version when it can be told; consoleFlag: its shader preparation takes --console (null = not checked yet). */
 export type LayerCaps = { version: string | null; consoleFlag: boolean | null };

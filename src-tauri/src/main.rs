@@ -14,6 +14,7 @@ mod ini;
 mod kinds;
 mod layerdata;
 mod larpdir;
+mod layertypes;
 mod model;
 mod mods;
 mod output;
@@ -2234,8 +2235,7 @@ mod default_data_tests {
             None
         );
         // VODKA shares larp's folder, so its settings.ini there is larp's: none is suggested.
-        let k: kinds::Kinds =
-            serde_json::from_str(include_str!("../defaults/layer_kinds.json")).unwrap();
+        let k = kinds::Kinds::built_in();
         assert!(own_default_data(&k, "vodka").is_empty());
         assert_eq!(own_default_data(&k, "larp"), larp);
         assert_eq!(own_default_data(&k, "darner"), ["darner", "data"]);

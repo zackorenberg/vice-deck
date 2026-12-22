@@ -1,0 +1,120 @@
+{
+  "format": 1,
+  "id": "darner",
+  "label": "Darner",
+  "extends": "larp-family",
+  "detect": {
+    "exeNames": [
+      "darner.exe"
+    ],
+    "folderNames": [
+      "darner"
+    ],
+    "prefixInExe": "DARNER"
+  },
+  "processNames": [
+    "darner"
+  ],
+  "prefixes": [
+    "DARNER"
+  ],
+  "progress": [
+    {
+      "pattern": "\\((\\d+) being made\\)",
+      "fields": [
+        "left"
+      ]
+    },
+    {
+      "pattern": "queued listed=(\\d+) queued=(\\d+)",
+      "fields": [
+        "listed",
+        "queued"
+      ]
+    },
+    {
+      "pattern": "pipelines: preload done",
+      "fields": [
+        "complete"
+      ]
+    },
+    {
+      "pattern": "preload done in ",
+      "fields": [
+        "complete"
+      ]
+    }
+  ],
+  "libraries": {
+    "xess": null
+  },
+  "defaultData": "darner\\data",
+  "preload": {
+    "mode": "command",
+    "args": [
+      "preload",
+      "{gameExe}"
+    ],
+    "doneLine": "preload done in ",
+    "variants": {
+      "all": [
+        "--all"
+      ]
+    }
+  },
+  "preloadModes": [
+    {
+      "id": "used",
+      "label": "Preload the pipelines runs used",
+      "about": "Darner's preload: translates shaders, then makes the pipelines earlier runs drew with (every known one before the first run). Exits by itself.",
+      "steps": [
+        "preload"
+      ],
+      "recommended": true
+    },
+    {
+      "id": "all",
+      "label": "Preload every pipeline",
+      "about": "The same, for every known pipeline, even when runs have written a list of the ones they used. Longer.",
+      "steps": [
+        "preload:all"
+      ]
+    }
+  ],
+  "options": [
+    {
+      "use": "resolution",
+      "choices": [
+        {
+          "value": "3840x2400",
+          "remove": true
+        },
+        {
+          "value": "3440x1440",
+          "remove": true
+        },
+        {
+          "value": "2560x1600",
+          "remove": true
+        },
+        {
+          "value": "1920x1200",
+          "remove": true
+        },
+        {
+          "value": "1680x1050",
+          "remove": true
+        },
+        {
+          "value": "1280x800",
+          "remove": true
+        }
+      ]
+    },
+    "dlss_preset",
+    "mfg_unlocker",
+    "perf_overlay",
+    "tearing",
+    "gpu_crash_diagnostics"
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "format": 1,
+  "id": "mandy",
+  "label": "mandy",
+  "extends": "larp-family",
+  "detect": {
+    "exeNames": [
+      "leonida.exe"
+    ],
+    "folderNames": [
+      "mandy",
+      "leonida"
+    ],
+    "prefixInExe": "LEONIDA"
+  },
+  "processNames": [
+    "leonida"
+  ],
+  "prefixes": [
+    "LEONIDA"
+  ],
+  "defaultData": "leonida\\data",
+  "preload": {
+    "mode": "command",
+    "args": [
+      "first-start",
+      "{gameExe}"
+    ]
+  },
+  "preloadModes": [
+    {
+      "id": "first",
+      "label": "First start",
+      "about": "mandy's required first step: prepares the shaders the game needs. Exits by itself.",
+      "steps": [
+        "preload"
+      ],
+      "recommended": true
+    }
+  ],
+  "options": [
+    {
+      "use": "resolution",
+      "choices": [
+        {
+          "value": "3840x2400",
+          "remove": true
+        },
+        {
+          "value": "3440x1440",
+          "remove": true
+        },
+        {
+          "value": "2560x1600",
+          "remove": true
+        },
+        {
+          "value": "1920x1200",
+          "remove": true
+        },
+        {
+          "value": "1680x1050",
+          "remove": true
+        },
+        {
+          "value": "1280x800",
+          "remove": true
+        }
+      ]
+    },
+    "dlss_preset",
+    "mfg_unlocker",
+    "tearing",
+    "gpu_crash_diagnostics"
+  ]
+}

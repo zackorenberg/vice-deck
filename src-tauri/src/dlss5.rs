@@ -578,6 +578,7 @@ mod tests {
         ModsSupport {
             dir_env: Some("LARP_MODS_DIR".into()),
             off_env: Some("LARP_NO_MODS".into()),
+            ..Default::default()
         }
     }
 
@@ -663,6 +664,7 @@ mod tests {
         let larp = ModsSupport {
             dir_env: None,
             off_env: Some("LARP_NO_MODS".into()),
+            ..Default::default()
         };
         assert_eq!(
             plan(&exe, Some(&larp), "", &pm).unwrap().copy_to,

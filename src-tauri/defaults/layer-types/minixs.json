@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "id": "minixs",
+  "label": "MiniXS",
+  "extends": "larp-family",
+  "detect": {
+    "exeNames": [
+      "minixs.exe"
+    ],
+    "folderNames": [
+      "minixs"
+    ],
+    "prefixInExe": "LARP"
+  },
+  "processNames": [
+    "MiniXS"
+  ],
+  "settingsList": {
+    "how": "short-start"
+  },
+  "defaultData": "victory\\data",
+  "preload": {
+    "mode": "env-exit",
+    "env": {
+      "{prefix}_PRELOAD": "1",
+      "{prefix}_PRELOAD_THREADS": "max"
+    },
+    "doneLine": "pipelines: preload done"
+  },
+  "preloadModes": [
+    {
+      "id": "preload",
+      "label": "Preload",
+      "about": "MiniXS's own preload: builds the pipelines it knows and exits by itself.",
+      "steps": [
+        "preload"
+      ],
+      "recommended": true
+    }
+  ],
+  "pipelineLibrary": true,
+  "options": [
+    "resolution",
+    "dlss_preset",
+    "mfg_unlocker",
+    "perf_overlay",
+    "tearing",
+    "gpu_crash_diagnostics"
+  ]
+}

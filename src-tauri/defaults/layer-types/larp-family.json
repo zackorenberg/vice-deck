@@ -1,0 +1,69 @@
+{
+  "label": "larp family",
+  "prefixes": [
+    "LARP"
+  ],
+  "play": [
+    "run",
+    "{gameExe}",
+    "--execute",
+    "{consoleArgs}"
+  ],
+  "nvProfile": [
+    "nv-profile",
+    "--mb",
+    "{heapMb}",
+    "--exe",
+    "{otherExes}"
+  ],
+  "progress": [
+    {
+      "pattern": "\\((\\d+) being made\\)",
+      "fields": [
+        "left"
+      ]
+    },
+    {
+      "pattern": "queued listed=(\\d+) queued=(\\d+)",
+      "fields": [
+        "listed",
+        "queued"
+      ]
+    },
+    {
+      "pattern": "pipelines: preload done",
+      "fields": [
+        "complete"
+      ]
+    }
+  ],
+  "mods": {
+    "offEnv": "{prefix}_NO_MODS"
+  },
+  "paths": {
+    "game": "{prefix}_GAME_DIR",
+    "cache": "{prefix}_CACHE_DIR",
+    "data": "{prefix}_DATA_DIR",
+    "shaderReplace": "{prefix}_SHADER_REPLACE"
+  },
+  "libraries": {
+    "dlss": {
+      "env": "{prefix}_DLSS_PATH"
+    },
+    "streamline": {
+      "env": "{prefix}_STREAMLINE_DIR"
+    },
+    "sdl3": {
+      "env": "{prefix}_SDL_PATH"
+    },
+    "fsr": {
+      "env": "{prefix}_FSR_PATH"
+    },
+    "xess": {
+      "env": "{prefix}_XESS_PATH"
+    },
+    "framewarp": {
+      "env": "{prefix}_LATEWARP_PATH"
+    }
+  }
+}

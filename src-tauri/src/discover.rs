@@ -313,7 +313,7 @@ mod on_this_pc {
         let t = tempfile::tempdir().unwrap();
         let root = Root { exe_dir: t.path().into(), root: t.path().into(), portable: true };
         let kind = Kind {
-            env_prefix: std::env::var("DISCOVER_PREFIX").ok(),
+            prefixes: std::env::var("DISCOVER_PREFIX").into_iter().collect(),
             play: vec!["run".into()],
             translate: Some(vec!["prepare-shaders".into()]),
             ..Default::default()

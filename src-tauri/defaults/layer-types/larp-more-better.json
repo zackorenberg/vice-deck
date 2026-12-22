@@ -1,0 +1,204 @@
+{
+  "format": 1,
+  "id": "larp-more-better",
+  "label": "larp-more-better",
+  "extends": "larp-family",
+  "detect": {
+    "exeNames": [
+      "larp.exe"
+    ],
+    "folderNames": [
+      "larp-more-better"
+    ],
+    "sourceCommit": "larp-more-better",
+    "markers": [
+      "ps5-pro.cmd"
+    ],
+    "prefixInExe": "LARP"
+  },
+  "processNames": [
+    "larp"
+  ],
+  "settingsList": {
+    "how": "short-start"
+  },
+  "paths": {
+    "bindings": {
+      "env": "{prefix}_BINDINGS_INI",
+      "file": "bindings.ini"
+    }
+  },
+  "libraries": {
+    "xess": null
+  },
+  "preload": {
+    "mode": "env-exit",
+    "env": {
+      "{prefix}_PRELOAD": "1",
+      "{prefix}_PRELOAD_THREADS": "max"
+    },
+    "doneLine": "pipelines: preload done"
+  },
+  "preloadModes": [
+    {
+      "id": "preload",
+      "label": "Preload",
+      "about": "larp-more-better's own preload: builds the pipelines it knows and exits by itself.",
+      "steps": [
+        "preload"
+      ],
+      "recommended": true
+    }
+  ],
+  "pipelineLibrary": true,
+  "consoleProfiles": [
+    {
+      "id": "ps5-pro",
+      "label": "PS5 Pro",
+      "since": "0.6.0",
+      "console": "series-x",
+      "settings": {
+        "resolution": "default",
+        "frame_rate": "unlimited",
+        "desired_fps": "30",
+        "sync_interval": "default",
+        "upscaler": "dlss-rr",
+        "upscaler_mode": "quality",
+        "rr_mode": "balanced",
+        "rr_preset": "default",
+        "upscaler_sharpening": "off",
+        "texture_bias": "auto",
+        "exposure": "default",
+        "frame_generation": "2x",
+        "frame_generator": "dlss",
+        "reflex": "boost",
+        "vram_limit": "off",
+        "texture_detail": "default",
+        "first_person": "off",
+        "scaling_mode": "1/1",
+        "taa": "default",
+        "motion_blur": "on",
+        "motion_blur_limit": "default",
+        "motion_blur_scale": "default",
+        "gamma": "default",
+        "graphics_quality_preset": "default",
+        "lighting_quality": "high",
+        "particle_quality": "high",
+        "subsurface_scatter_quality": "high",
+        "tessellation": "high",
+        "texture_quality": "high",
+        "volumetrics_quality": "medium",
+        "water_quality": "high",
+        "async_compute_enabled": "off",
+        "alpha_transmission": "default",
+        "damage_models_enabled": "on",
+        "decal_quality": "high",
+        "decoration_resolution_shift": "0",
+        "deepsurface_quality": "high",
+        "fur_display_quality": "high",
+        "grass_lod": "default",
+        "hair_gpu_memory_budget": "high",
+        "hair_simulation_quality": "high",
+        "lod_scale": "default",
+        "tex_lod_scale_global": "default",
+        "tex_lod_scale_mat_high": "default",
+        "tex_lod_scale_mat_med": "default",
+        "tex_lod_scale_mat_low": "default",
+        "tex_lod_scale_buildings": "default",
+        "tex_lod_scale_objects": "default",
+        "tex_lod_scale_hd": "default",
+        "tex_lod_scale_orphan_hd": "default",
+        "tex_lod_scale_lod": "default",
+        "tex_lod_scale_slod1": "default",
+        "tex_lod_scale_slod2": "default",
+        "tex_lod_scale_slod3": "default",
+        "tex_lod_scale_slod4": "default",
+        "small_cull_threshold": "default",
+        "max_tex_upgrades_per_frame": "default",
+        "texture_streaming_quality": "medium",
+        "lens_flares_screen_res_div_exponent": "default",
+        "ped_max_texture_quality": "high",
+        "ped_prop_max_texture_quality": "high",
+        "pom_quality": "high",
+        "shadow_alpha_shadow_quality": "high",
+        "shadow_alpha_tinted_shadows": "on",
+        "shadow_grass_shadows": "high",
+        "shadow_long_shadows": "on",
+        "shadow_particle_shadows": "on",
+        "sharpen_intensity": "default",
+        "ssro_sample_count": "default",
+        "transfer_queues_enabled": "default",
+        "tree_quality": "default",
+        "tree_tessellation_enabled": "off",
+        "imposter_quality": "default",
+        "vehicle_lod_bias": "default",
+        "vehicle_max_texture_quality": "ultra",
+        "vehicle_hd_count": "2",
+        "volumetrics_lighting_quality": "medium",
+        "volumetrics_raymarch_resolution_unclamped": "on",
+        "water_lighting_quality": "high",
+        "water_reflection_res_x": "default",
+        "water_reflection_res_y": "default",
+        "water_reflection_ssr": "default",
+        "water_simulation_quality": "high",
+        "water_surface_wave_sim_quality": "high",
+        "water_tessellation_quality": "default",
+        "weapon_max_texture_quality": "medium",
+        "world_height_shadow_quality": "default",
+        "map_msaa": "on",
+        "vrs_enabled": "off",
+        "timecycle_quality": "medium",
+        "manual_mip_bias": "default",
+        "bvh_quality": "ultra",
+        "rt_directional_shadows": "low",
+        "rt_local_shadows": "default",
+        "rt_lod_light_shadows": "on",
+        "rt_dynamic_shadows": "on",
+        "global_illumination_quality": "high",
+        "reflection_quality": "high",
+        "mirror_quality": "high",
+        "directional_shadow_quality": "high",
+        "local_shadow_quality": "high",
+        "shadow_soft_shadows": "high",
+        "directional_screen_space_shadow_quality": "2"
+      },
+      "env": {
+        "{prefix}_RESOLUTION": "{monitorResolution}",
+        "{prefix}_FG_BACKEND": "streamline",
+        "{prefix}_DLSS_PRESET": "k",
+        "{prefix}_RT_ULTRA": "off",
+        "{prefix}_RT_EXPERIMENTAL": "off",
+        "{prefix}_RR_RT_BLEND": "off",
+        "{prefix}_WEATHER_FIX": "1",
+        "{prefix}_HAIR_TILE_SHADOWS": "1",
+        "{prefix}_ANISO_16": "1"
+      },
+      "minVramGiB": 12,
+      "settingsFile": "bin\\presets\\launcher\\PS5 Pro.ini",
+      "about": "The packaged launcher's PS5 Pro profile (ps5-pro.cmd): Series X at the monitor's own size, DLSS Ray Reconstruction, frame generation 2x and the PS5 Pro detail settings. For 12 to 16 GB cards and up."
+    }
+  ],
+  "options": [
+    {
+      "use": "resolution",
+      "about": "Output size the game renders at, set at start. Where the layer has F10 → Picture → Resolution (larp 1.3 and later), it's written into settings.ini instead of {prefix}_RESOLUTION, so F10 can change it; a size kept from F10 wins over this."
+    },
+    "dlss_preset",
+    {
+      "use": "mfg_unlocker",
+      "about": "DLSS Multi Frame Generation on RTX 20/30/40 cards: loads mfg\\MFGUnlocker.dll beside the layer (get it with Get-MFG-Unlocker.cmd).",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "{exeDir}\\mfg\\MFGUnlocker.dll"
+        }
+      ]
+    },
+    "dlss5",
+    "rt",
+    "perf_overlay",
+    "tearing",
+    "gpu_crash_diagnostics"
+  ]
+}
