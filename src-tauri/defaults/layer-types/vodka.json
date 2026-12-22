@@ -153,6 +153,139 @@
     "consoleFlag": "--console",
     "consoleFlagSince": "0.8.0"
   },
+  "versions": [
+    {
+      "since": "0.9.0",
+      "set": {
+        "prepare": {
+          "settings": [
+            "depth_of_field",
+            "vignette",
+            "dark_edges",
+            "heat_haze",
+            "anisotropic_filtering"
+          ]
+        },
+        "options": [
+          {
+            "use": "resolution",
+            "about": "Output size the game renders at, set at start ({prefix}_RESOLUTION). A size chosen here wins over Ultrawide and its uw-options.ini.",
+            "choices": [
+              {
+                "value": "5120x2160",
+                "label": "5120 × 2160",
+                "env": "5120x2160"
+              },
+              {
+                "value": "5120x1440",
+                "label": "5120 × 1440",
+                "env": "5120x1440"
+              },
+              {
+                "value": "3840x1600",
+                "label": "3840 × 1600",
+                "env": "3840x1600"
+              },
+              {
+                "value": "3840x1080",
+                "label": "3840 × 1080",
+                "env": "3840x1080"
+              },
+              {
+                "value": "2880x1920",
+                "label": "2880 × 1920",
+                "env": "2880x1920"
+              },
+              {
+                "value": "2880x1800",
+                "label": "2880 × 1800",
+                "env": "2880x1800"
+              },
+              {
+                "value": "2560x1080",
+                "label": "2560 × 1080",
+                "env": "2560x1080"
+              },
+              {
+                "value": "2160x1440",
+                "label": "2160 × 1440",
+                "env": "2160x1440"
+              },
+              {
+                "value": "1600x1200",
+                "label": "1600 × 1200",
+                "env": "1600x1200"
+              },
+              {
+                "value": "1600x900",
+                "label": "1600 × 900",
+                "env": "1600x900"
+              },
+              {
+                "value": "1440x1080",
+                "label": "1440 × 1080",
+                "env": "1440x1080"
+              },
+              {
+                "value": "1440x900",
+                "label": "1440 × 900",
+                "env": "1440x900"
+              },
+              {
+                "value": "1280x960",
+                "label": "1280 × 960",
+                "env": "1280x960"
+              }
+            ]
+          },
+          {
+            "key": "ultrawide",
+            "label": "Ultrawide options (uw-options.ini)",
+            "about": "Plays at the monitor's own size, with the field of view and HUD options in ultrawide\\uw-options.ini beside the layer. Only without a Resolution: a size chosen there wins."
+          },
+          {
+            "key": "dlss_preset",
+            "about": "DLSS model preset. Not set: K, but on RTX 40 and 50 cards M for Performance and L for Ultra Performance."
+          },
+          {
+            "key": "swap_buffers",
+            "env": "{prefix}_SWAPCHAIN_BUFFERS"
+          },
+          {
+            "key": "fix_secondary_mip_bias",
+            "label": "Texture sharpness with upscaling",
+            "about": "The same as Texture sharpness in the settings, and wins over it. Soft is for metal grating or fabric that shimmers; Off is blurrier.",
+            "choices": [
+              {
+                "value": "on",
+                "label": "Sharp",
+                "env": "sharp"
+              },
+              {
+                "value": "soft",
+                "label": "Soft",
+                "env": "soft"
+              },
+              {
+                "value": "off",
+                "env": "off"
+              }
+            ]
+          },
+          {
+            "key": "rain_fix",
+            "default": "on",
+            "choices": [
+              {
+                "value": "on",
+                "env": null
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
   "pipelineLibrary": true,
   "consoleProfiles": [
     {
@@ -347,8 +480,11 @@
       "LARP_BARRIER_MERGE",
       "LARP_BG_ECORES",
       "LARP_BIND_SPARE_TRIM",
+      "LARP_BIND_UNIFIED",
       "LARP_BUFFER_SEQ_ISOLATE",
       "LARP_BUNDLE_RECORD_CACHE",
+      "LARP_CACHE_GC",
+      "LARP_CACHE_GC_GRACE_DAYS",
       "LARP_CAPTURE",
       "LARP_CAPTURE_FRAMES",
       "LARP_CAPTURE_FULLRES",
@@ -358,15 +494,27 @@
       "LARP_CARD_HEAP_MB",
       "LARP_CARD_PRELUDE",
       "LARP_CARD_TIMES",
+      "LARP_CARRIERS",
+      "LARP_CARRIER_MAX_SEGMENTS",
+      "LARP_CARRIER_MAX_WORDS",
+      "LARP_CARRIER_RUN_WORDS",
+      "LARP_CARRIER_SMALL_WORDS",
+      "LARP_CARRY_STREAM_ISOLATE",
       "LARP_CBV_SCRATCH_REUSE",
+      "LARP_CLAMP_HOIST",
+      "LARP_CLEAN_EXIT",
+      "LARP_CLEAN_EXIT_TIMEOUT_MS",
       "LARP_COALESCE_LIST_BARRIERS",
       "LARP_COALESCE_MIXED_BARRIERS",
+      "LARP_COLOR_FILTER",
       "LARP_COMPACT_TEXTURES",
       "LARP_COMPACT_TIMING",
       "LARP_COMPACT_TRANSIENT_CACHE",
       "LARP_COMPILER_GUARD",
+      "LARP_COMPUTE_RUN",
       "LARP_CONTROLS",
       "LARP_COPY_ADMIT_RESERVE_MB",
+      "LARP_COPY_QUEUE_PARALLEL",
       "LARP_COPY_SIMPLE_FAST_WRITE",
       "LARP_COPY_SLAB",
       "LARP_COPY_SLAB_BINS",
@@ -378,19 +526,30 @@
       "LARP_DATA_DIR",
       "LARP_DEFER_CLOSE",
       "LARP_DEFER_LISTS",
+      "LARP_DEPTH_READ_STICKY",
+      "LARP_DESCRIPTOR_COARSE_STRIPES",
+      "LARP_DESCRIPTOR_SINGLE_PASS",
+      "LARP_DESC_READ_YIELD",
       "LARP_DISABLE_ECOQOS",
       "LARP_DLSS_BIAS_MASK",
       "LARP_DLSS_KEEP_SR",
+      "LARP_DLSS_MASK_COMBINE",
       "LARP_DLSS_PATH",
       "LARP_DLSS_PRESET",
       "LARP_DRIVER_CACHE_TRIM",
+      "LARP_DRIVER_CACHE_WARM",
       "LARP_DSP_SIMD",
+      "LARP_DSTORAGE_BARRIER_PRIO",
       "LARP_DSTORAGE_CACHE_CHECK",
       "LARP_DSTORAGE_CACHE_GB",
+      "LARP_DSTORAGE_LAND_PROTECT",
       "LARP_DSTORAGE_PRIORITY",
       "LARP_DSTORAGE_STARVATION_GUARD",
       "LARP_DSTORAGE_STORE_ZLIB",
+      "LARP_DSTORAGE_TOPOLOGY_V2",
       "LARP_DSTORAGE_ZLIB_CAP_MB",
+      "LARP_DSTORAGE_ZLIB_RECLAIM",
+      "LARP_DSTORAGE_ZLIB_ROTATE",
       "LARP_DS_HAPTICS",
       "LARP_DS_LIGHTBAR",
       "LARP_DS_SDL",
@@ -403,10 +562,18 @@
       "LARP_EVIDENCE_TELEMETRY",
       "LARP_EVIDENCE_TEST_SOURCE_FALLBACK",
       "LARP_FED_DIRECT",
+      "LARP_FG_SPIN_US",
       "LARP_FLIP_REBASE",
+      "LARP_FRAME_BATCH_POOL",
+      "LARP_FRAME_BATCH_RECOVERY",
       "LARP_FRAME_CATCH_UP",
+      "LARP_FRAME_FLIP_CAP_ONLY",
+      "LARP_FRAME_PACING",
       "LARP_FRAME_RATE",
+      "LARP_FRAME_WAITABLE_TIMER",
+      "LARP_FRAME_WARP*",
       "LARP_FSR_PATH",
+      "LARP_FULL_REFLECTIONS",
       "LARP_GAME_LANGUAGE",
       "LARP_GEOMETRY_CHUNK_MB",
       "LARP_GEOMETRY_FULLEST_FIRST",
@@ -415,6 +582,7 @@
       "LARP_HDR_PAPER_WHITE",
       "LARP_HDR_REFRESH",
       "LARP_HEAP_DIRECT",
+      "LARP_HEAP_DIRECT_SHARDED",
       "LARP_HEAP_GAP",
       "LARP_HEAP_GROW_ONE",
       "LARP_HEAP_PASS_DEFER_WAIT",
@@ -428,6 +596,8 @@
       "LARP_INFLATE",
       "LARP_INFLATE_CACHE_MB",
       "LARP_INFLATE_STATS",
+      "LARP_INLINE_COMPUTE_V2",
+      "LARP_INLINE_GRAPHICS_BIND",
       "LARP_INPUT_SCRIPT",
       "LARP_INSTANCE_LIST_GUARD",
       "LARP_IN_WORLD_PIPELINE_WORKERS",
@@ -435,11 +605,13 @@
       "LARP_KEEP_GRAPHICS_PIPELINES",
       "LARP_KEEP_MIN_FREE_MB",
       "LARP_KEEP_WORLD_LOAD",
+      "LARP_KEPT_HOLES_CREDIT",
       "LARP_KEPT_MIPS_MB",
       "LARP_LATEWARP_PATH",
       "LARP_LAZY_DRAWN_REPLAY",
       "LARP_LAZY_PIPELINES",
       "LARP_LIGHTING_3WAY_SYNC",
+      "LARP_LIGHTING_A1_SYNC",
       "LARP_LIGHTING_BOOST",
       "LARP_LIGHTING_PROF",
       "LARP_LIGHTING_SPLIT",
@@ -447,6 +619,7 @@
       "LARP_LIGHTING_SPLIT_4WAY",
       "LARP_LOADED_DETILE",
       "LARP_LOG",
+      "LARP_LOG_*",
       "LARP_LOG_FILE",
       "LARP_LPT_DYNAMIC_POP",
       "LARP_LPT_HOIST_DEP",
@@ -456,6 +629,7 @@
       "LARP_MMCSS_RELAY",
       "LARP_MNK_BINDINGS",
       "LARP_MOUSE_RAW_THREAD",
+      "LARP_NO_LETTERBOX",
       "LARP_NO_TEARING",
       "LARP_NR_DIRECT_LEGACY",
       "LARP_NV_COMPILER_PRIO",
@@ -464,26 +638,35 @@
       "LARP_OVERLAY_THEME",
       "LARP_OWNED",
       "LARP_P11_SPLIT",
+      "LARP_PANEL_KEY",
       "LARP_PANEL_SCALE",
       "LARP_PERF_OVERLAY",
+      "LARP_PIECES_READ_IN_PLACE",
       "LARP_PIPELINE_BANNER",
       "LARP_PIPELINE_BLOBS_MEMORY_MB",
       "LARP_PIPELINE_HOLD_PRIORITY",
       "LARP_PIPELINE_RECOVERY",
       "LARP_PIPELINE_WAIT_MS",
       "LARP_PIPELINE_WORKERS",
+      "LARP_PLACED_DROP_EVICT",
       "LARP_PLACED_UNMAP_EVICT",
       "LARP_PLACE_MOVE",
       "LARP_POOL_PACK",
       "LARP_PRELOAD",
+      "LARP_PRELOAD_*",
+      "LARP_PRELUDE_UPLOADS",
       "LARP_PREPARE_FORCE_PIPELINES",
       "LARP_PRESENT_MAX_INFLIGHT",
+      "LARP_PROMOTED_CONTENT_REPLAY",
       "LARP_PROMOTED_STAGE_CACHE",
       "LARP_PROMPTS",
+      "LARP_PSO_ACTIVITY",
       "LARP_PSO_BIND_TRACE_US",
+      "LARP_PSO_FIRST_BIND_LOCK",
       "LARP_PSO_PREBIND",
       "LARP_QUAD_PREWARM",
       "LARP_QUAD_VARIANT_WAIT",
+      "LARP_QUEUE_COALESCE",
       "LARP_RAIN_FIX",
       "LARP_RECORD_POOL",
       "LARP_RECORD_PRIORITY",
@@ -493,17 +676,27 @@
       "LARP_REPLAY_CAPTURE",
       "LARP_REPLAY_LIVE",
       "LARP_REPLAY_UNPACED",
+      "LARP_RESIDENCY_IDLE_LOW",
       "LARP_RR_FRESH_FRAMES",
+      "LARP_RR_HOLD_FRAMES",
+      "LARP_RR_MENU_PLAIN",
       "LARP_RR_PREWARM_SR",
       "LARP_RTAS_COPY_BARRIER",
+      "LARP_RT_BUILD_LOG",
       "LARP_RT_COMPACT_MOST",
       "LARP_RT_COMPACT_PREBUILT",
       "LARP_RT_COMPACT_SEGREGATE",
+      "LARP_RT_FULL_TLAS",
+      "LARP_RT_MAX_BATCH",
+      "LARP_RT_ORDER_POSITION_COPIES",
       "LARP_RT_PHASE_BOOST",
       "LARP_RT_PREBUILD_MEMO",
       "LARP_RT_SCOPED_BARRIERS",
+      "LARP_RT_SERIAL_BUILDS",
       "LARP_RT_SLAB_HEAPS",
+      "LARP_RT_STAGE_POST_BUILD",
       "LARP_RT_TRANSIENT_POOL",
+      "LARP_SAFECOPY_COMPACT",
       "LARP_SAFECOPY_SSE2_CUTOFF",
       "LARP_SDL",
       "LARP_SECONDARY_MIP_BIAS",
@@ -516,6 +709,8 @@
       "LARP_SHARPENING",
       "LARP_SHARPEN_RCAS_TILE",
       "LARP_SHED_DXIL",
+      "LARP_SKIP_TITLE_CLWB",
+      "LARP_SL_PRELOAD",
       "LARP_SL_REFLEX_LIMIT",
       "LARP_SL_REFLEX_MARKERS_OPT",
       "LARP_SL_REFLEX_SLEEP",
@@ -524,31 +719,50 @@
       "LARP_STAGED_MEMO",
       "LARP_STAGE_QUICK_META",
       "LARP_STALL_S",
+      "LARP_STAND_PREFETCH",
+      "LARP_STREAM_KEEP_COMMIT",
       "LARP_STRIPED_SWEEP",
       "LARP_SUBMIT_AHEAD",
+      "LARP_SUBMIT_AHEAD_TRANSLATE",
       "LARP_SUBRENDER_A2_FIRST",
       "LARP_SUBRENDER_BOOST_PRIORITY",
+      "LARP_SUBRENDER_DEFER_WAKE",
       "LARP_SUBRENDER_FAST_POP",
+      "LARP_SUBRENDER_LATE_PRODUCER",
       "LARP_SUBRENDER_LPT",
+      "LARP_SUBRENDER_SKIP_YIELD",
+      "LARP_SUBRENDER_TARGETED_WAKE",
+      "LARP_SUBRENDER_WAVE_BOOST",
       "LARP_SUBRENDER_WORKERS",
+      "LARP_SWAPCHAIN_BUFFERS",
       "LARP_SWAP_BUFFERS",
       "LARP_SYNC_LOG",
       "LARP_TABLE_REPLAY_AFTER",
       "LARP_TABLE_REPLAY_CAPTURE",
+      "LARP_TEXEVENTS_DEFER_BLOCKED",
+      "LARP_TEXEVENTS_WAIT_LOG",
       "LARP_TEXEVENT_THREADS",
       "LARP_TEXHEAP_FAST_SEARCH",
       "LARP_TEXTURE_ALLOC_INFO_CACHE",
       "LARP_TEXTURE_ASYNC_UPLOAD",
       "LARP_TEXTURE_AT_CACHE",
       "LARP_TEX_BLOCK_MB",
+      "LARP_THIN_ADAPTIVE_SHED",
+      "LARP_THIN_BACKGROUND_MAX",
+      "LARP_THIN_BACKGROUND_PHASE",
       "LARP_THIN_BOOST_CAP_STREAMING",
+      "LARP_THIN_CAP_16T",
       "LARP_THIN_CORES",
+      "LARP_THIN_EARLY_LARGE",
       "LARP_THIN_EARLY_PRIORITY",
       "LARP_THIN_LARGEST_FIRST",
       "LARP_THIN_PREFIX_FLUSH",
       "LARP_THIN_PRIORITY",
+      "LARP_THIN_PRIORITY_HOLD",
+      "LARP_THIN_SPIN_US",
       "LARP_THIN_STEAL_SMALLEST",
       "LARP_THIN_STREAM_YIELD",
+      "LARP_THIN_TAIL_BOOST",
       "LARP_THIN_THREADS",
       "LARP_THIN_TRACE_MS",
       "LARP_TILES_AFTER_COPIES",
@@ -556,28 +770,32 @@
       "LARP_TITLE_WATCHDOG",
       "LARP_TRACY_FINE",
       "LARP_TRACY_WAIT",
+      "LARP_TRANSIENT_KEEP_ON_STREAM",
+      "LARP_TRANSIENT_SKIP_RETIRED",
       "LARP_TRANSIENT_TABLE_CACHE",
       "LARP_TRANSITION_RUNS",
       "LARP_UHD_PACK",
+      "LARP_UNLOCK_COPY_OFFLOCK",
+      "LARP_UNLOCK_SKIP_UNCHANGED",
       "LARP_UPLOAD_ARENA_AHEAD",
       "LARP_UPLOAD_ARENA_SHARED",
       "LARP_UPLOAD_HEAP_RETAIN",
       "LARP_UPLOAD_TAILS",
       "LARP_VIEW_AGE",
+      "LARP_VIEW_CACHE_HOST_KEY",
       "LARP_VIEW_STRIPES",
       "LARP_VSYNC",
       "LARP_WARM_MANIFEST",
       "LARP_WARM_SIBLINGS",
       "LARP_WEATHER",
       "LARP_WEATHER_FIX",
+      "LARP_WINDOW_FENCE",
+      "LARP_WINE_STATIC_SAMPLER_ORDER",
       "LARP_WORKER_STACK_MB",
       "LARP_XESS_FG",
       "LARP_XESS_PATH",
       "LARP_XMA_SIMD",
-      "VODKA_BATCH_DETILE",
-      "LARP_PRELOAD_*",
-      "LARP_LOG_*",
-      "LARP_FRAME_WARP*"
+      "VODKA_BATCH_DETILE"
     ]
   },
   "options": [
@@ -600,6 +818,118 @@
           "value": "off",
           "label": "Off",
           "env": "0"
+        }
+      ]
+    },
+    {
+      "key": "no_letterbox",
+      "label": "Black bars in cutscenes",
+      "env": "{prefix}_NO_LETTERBOX",
+      "about": "The bars at the top and bottom of cutscenes and of the idle camera. Game version 1.0.2.1 only.",
+      "since": "0.9.0",
+      "choices": [
+        {
+          "value": "keep",
+          "label": "Kept"
+        },
+        {
+          "value": "remove",
+          "label": "Removed",
+          "env": "1"
+        }
+      ]
+    },
+    {
+      "key": "rain_fix",
+      "label": "Rain fix",
+      "env": "{prefix}_RAIN_FIX",
+      "about": "VODKA's fix for the rain in free roam. Rain Fix override in F10 wins over it.",
+      "default": "off",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ]
+    },
+    {
+      "key": "frame_pacing",
+      "label": "Smooth frame pacing",
+      "env": "{prefix}_FRAME_PACING",
+      "about": "Keeps frames evenly spaced below the frame rate limit; may add a little input delay. Set here, it can't be changed in F10.",
+      "since": "0.9.0",
+      "default": "on",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ]
+    },
+    {
+      "key": "full_reflections",
+      "label": "Full-detail reflections",
+      "env": "{prefix}_FULL_REFLECTIONS",
+      "about": "Ray-traced reflections at full detail at every quality level. Costs GPU time. Wins over the same setting.",
+      "since": "0.9.0",
+      "default": "off",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ]
+    },
+    {
+      "key": "color_filter",
+      "label": "Less yellow cast",
+      "env": "{prefix}_COLOR_FILTER",
+      "about": "Takes the yellow cast out of the picture; 100% is strongest. Set here, Colour filter can't be changed in F10.",
+      "since": "0.9.0",
+      "default": "0%",
+      "choices": [
+        {
+          "value": "0%",
+          "label": "0%",
+          "env": "0%"
+        },
+        {
+          "value": "25%",
+          "label": "25%",
+          "env": "25%"
+        },
+        {
+          "value": "50%",
+          "label": "50%",
+          "env": "50%"
+        },
+        {
+          "value": "75%",
+          "label": "75%",
+          "env": "75%"
+        },
+        {
+          "value": "100%",
+          "label": "100%",
+          "env": "100%"
         }
       ]
     },
@@ -712,6 +1042,24 @@
         }
       ],
       "since": "0.8.0"
+    },
+    {
+      "key": "layer_mods",
+      "label": "Mods beside the layer",
+      "env": "{prefix}_MODS_DIR_ONLY",
+      "about": "With Mods set to this player's own folder, the layer loads its own mods folder as well. Skipped: only the player's.",
+      "since": "0.9.0",
+      "choices": [
+        {
+          "value": "load",
+          "label": "Loaded"
+        },
+        {
+          "value": "skip",
+          "label": "Skipped",
+          "env": "1"
+        }
+      ]
     },
     {
       "key": "owned_addons",
@@ -988,6 +1336,55 @@
       "group": "advanced"
     },
     {
+      "key": "dlss_int8",
+      "label": "DLSS INT8 (RTX 20/30)",
+      "env": "{prefix}_DLSS_INT8",
+      "about": "Faster DLSS and Ray Reconstruction on RTX 20 and 30 cards. Needs VODKA's INT8 package in dlss-int8\\ beside the layer. Not together with the MFG-Unlocker.",
+      "identity": true,
+      "group": "advanced",
+      "default": "off",
+      "conflicts": [
+        "mfg_unlocker=on"
+      ],
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "off"
+        },
+        {
+          "value": "auto-precision",
+          "label": "Auto, precision",
+          "env": "auto-precision"
+        },
+        {
+          "value": "auto-performance",
+          "label": "Auto, performance",
+          "env": "auto-performance"
+        },
+        {
+          "value": "m-int8",
+          "label": "Preset M, precision",
+          "env": "m-int8"
+        },
+        {
+          "value": "m-perf",
+          "label": "Preset M, performance",
+          "env": "m-perf"
+        },
+        {
+          "value": "l-int8",
+          "label": "Preset L, precision",
+          "env": "l-int8"
+        },
+        {
+          "value": "l-perf",
+          "label": "Preset L, performance",
+          "env": "l-perf"
+        }
+      ]
+    },
+    {
       "key": "dlss_int8_fg",
       "label": "DLSS INT8 frame generation (RTX 20/30)",
       "env": "{prefix}_DLSS_INT8_FG",
@@ -1008,6 +1405,108 @@
           "value": "off",
           "label": "Off",
           "env": "0"
+        }
+      ]
+    },
+    {
+      "key": "d3d12_background",
+      "label": "Driver's background shader work",
+      "env": "{prefix}_D3D12_BG_MODE",
+      "about": "Stopped can prevent crashes inside the NVIDIA driver while it recompiles shaders in the background. Needs Windows Developer Mode; may cost some FPS.",
+      "since": "0.8.0",
+      "group": "advanced",
+      "choices": [
+        {
+          "value": "default",
+          "label": "Driver's default"
+        },
+        {
+          "value": "no-work",
+          "label": "Stopped",
+          "env": "no-work"
+        }
+      ]
+    },
+    {
+      "key": "dstorage_zlib",
+      "label": "Keep unpacked game data on disk",
+      "env": "{prefix}_DSTORAGE_STORE_ZLIB",
+      "about": "Writes unpacked data to the cache while playing. Off by default since VODKA 0.9.0, because it froze the game for seconds at a time while driving.",
+      "since": "0.9.0",
+      "group": "advanced",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        },
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        }
+      ]
+    },
+    {
+      "key": "rr_water",
+      "label": "Water for Ray Reconstruction",
+      "env": "{prefix}_RR_WATER",
+      "about": "Tells Ray Reconstruction where the water's surface is, so lights reflected on water flicker less.",
+      "since": "0.9.0",
+      "group": "advanced",
+      "identity": true,
+      "choices": [
+        {
+          "value": "on",
+          "label": "On"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ]
+    },
+    {
+      "key": "driver_cache_warm",
+      "label": "Read NVIDIA's shader cache at start",
+      "env": "{prefix}_DRIVER_CACHE_WARM",
+      "about": "Auto skips it when little memory is free.",
+      "since": "0.9.0",
+      "group": "advanced",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Auto"
+        },
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "env": "0"
+        }
+      ]
+    },
+    {
+      "key": "idle_textures_low",
+      "label": "Let Windows move idle textures out first",
+      "env": "{prefix}_RESIDENCY_IDLE_LOW",
+      "about": "Lowers the priority of textures not used for a minute, for a card whose memory fills.",
+      "since": "0.9.0",
+      "group": "advanced",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "on",
+          "label": "On",
+          "env": "1"
         }
       ]
     },

@@ -797,6 +797,34 @@
       "remove": true
     },
     {
+      "key": "no_letterbox",
+      "remove": true
+    },
+    {
+      "key": "layer_mods",
+      "remove": true
+    },
+    {
+      "key": "d3d12_background",
+      "remove": true
+    },
+    {
+      "key": "dstorage_zlib",
+      "remove": true
+    },
+    {
+      "key": "rr_water",
+      "remove": true
+    },
+    {
+      "key": "driver_cache_warm",
+      "remove": true
+    },
+    {
+      "key": "idle_textures_low",
+      "remove": true
+    },
+    {
       "key": "subrender_workers",
       "label": "Recording threads",
       "env": "{prefix}_SUBRENDER_WORKERS",
@@ -895,6 +923,26 @@
         }
       ],
       "group": "advanced"
+    },
+    {
+      "key": "rain_fix",
+      "remove": true
+    },
+    {
+      "key": "frame_pacing",
+      "remove": true
+    },
+    {
+      "key": "full_reflections",
+      "remove": true
+    },
+    {
+      "key": "color_filter",
+      "remove": true
+    },
+    {
+      "key": "dlss_int8",
+      "remove": true
     }
   ]
 }

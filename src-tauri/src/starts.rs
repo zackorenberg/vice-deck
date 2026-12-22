@@ -142,8 +142,9 @@ fn starts() -> String {
                 add(&format!("option {}={v}", o.key), c);
             }
         }
-        for v in ["0.1.0", "0.7.6", "0.8.1"] {
-            let mut c = base();
+        for v in ["0.1.0", "0.7.6", "0.8.1", "0.9.0"] {
+            let of_version = kinds.for_version(id, parse_ver(v)).unwrap();
+            let mut c = Case { kind: &of_version, ..base() };
             c.player.options = every.clone();
             c.version = parse_ver(v);
             add(&format!("every option of every type, version {v}"), c);

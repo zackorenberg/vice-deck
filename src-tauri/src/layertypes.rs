@@ -469,6 +469,13 @@ impl Kinds {
     }
 
     /// A type as a layer of version `have` needs it: with that version's changes.
+    /// The launch options of a layer of version `have`, when its type says that versions differ.
+    pub fn options_of_version(&self, id: &str, have: Option<Ver>) -> Option<Vec<crate::kinds::LaunchOption>> {
+        have.filter(|_| self.joined.get(id).is_some_and(|j| j.get("versions").is_some()))
+            .and_then(|_| self.for_version(id, have))
+            .map(|k| k.launch_options)
+    }
+
     pub fn for_version(&self, id: &str, have: Option<Ver>) -> Option<Kind> {
         let newest = self.kinds.get(id)?;
         let Some(j) = self.joined.get(id).filter(|j| have.is_some() && j.get("versions").is_some())

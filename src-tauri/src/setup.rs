@@ -424,6 +424,16 @@ pub fn check_game_files(game_dir: &Path, exe_name: &str) -> Check {
     }
 }
 
+/// Whether `dir` came with the layer: it is in the exe's folder, or in the `target` folder of the
+/// same build from source.
+fn beside_layer(dir: &Path, exe: &Path) -> bool {
+    let Some(own) = exe.parent() else { return false };
+    let lower = |p: &Path| std::path::PathBuf::from(p.to_string_lossy().replace('/', "\\").to_lowercase());
+    let (dir, own) = (lower(dir), lower(own));
+    let target = own.ancestors().take(4).find(|a| a.file_name().is_some_and(|n| n == "target"));
+    dir.starts_with(&own) || target.is_some_and(|t| dir.starts_with(t))
+}
+
 pub fn check_shader_replace(inst: &Install, root: &Root, wanted: bool) -> Check {
     let title = tr!("setup.shader_replacements");
     if inst.shader_replace.trim().is_empty() {
@@ -467,6 +477,9 @@ pub fn check_shader_replace(inst: &Install, root: &Root, wanted: bool) -> Check 
             Status::Bad,
             tr!("setup.the_folder_is_empty_re_extract"),
         );
+    }
+    if wanted && !beside_layer(&dir, &root.resolve(&inst.exe)) {
+        return Check::new("shaders", title, Status::Warn, tr!("setup.shaders_from_elsewhere", dir = dir.display()));
     }
     Check::new(
         "shaders",
@@ -1708,6 +1721,7 @@ mod tests {
         let r = root(t.path());
         let mut inst = Install {
             kind: "vodka".into(),
+            exe: "vodka.exe".into(),
             ..Default::default()
         };
         assert_eq!(check_shader_replace(&inst, &r, true).status, Status::Warn);
@@ -1718,6 +1732,15 @@ mod tests {
         assert_eq!(check_shader_replace(&inst, &r, true).status, Status::Bad, "empty");
         fs::write(sr.join("1d7b30217b395cd8.vertex.dxil"), b"").unwrap();
         assert_eq!(check_shader_replace(&inst, &r, true).status, Status::Ok);
+        // Another copy's shaders may be another version's; a layer that needs none may take any.
+        inst.exe = "other\\vodka.exe".into();
+        assert_eq!(check_shader_replace(&inst, &r, true).status, Status::Warn);
+        assert_eq!(check_shader_replace(&inst, &r, false).status, Status::Ok);
+        let near = |dir: &str, exe: &str| beside_layer(Path::new(dir), Path::new(exe));
+        assert!(near(r"D:\V\target\shader-replace", r"d:\v\target\x86_64-pc-windows-msvc\release\vodka.exe"));
+        assert!(near(r"D:\V\bin\shader-replace", r"D:\V\bin\larp.exe"));
+        assert!(!near(r"D:\V-0.9.0\target\shader-replace", r"D:\V-0.8.1\target\release\vodka.exe"));
+        inst.exe = "vodka.exe".into();
         fs::write(sr.join(".shader-pack-version"), b"1").unwrap();
         assert_eq!(
             check_shader_replace(&inst, &r, true).status,

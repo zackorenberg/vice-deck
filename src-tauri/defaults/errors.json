@@ -280,10 +280,12 @@
         "Re-copy the game files."
       ],
       "actions": [],
-      "source": "VODKA v0.7.0 launcher crash diagnosis (process.rs)",
+      "source": "VODKA v0.9.0 launcher crash diagnosis (process/diagnose.rs)",
       "faultOffsets": [
         "0x1ce6e13",
-        "0x29defb1"
+        "0x29defb1",
+        "0x1330a44",
+        "0x1330a4a"
       ]
     },
     {
@@ -311,6 +313,33 @@
       ]
     },
     {
+      "id": "rtss-dlss-fg",
+      "codes": [
+        "0xC0000005"
+      ],
+      "logPatterns": [],
+      "kinds": [
+        "larp",
+        "vodka",
+        "tequila"
+      ],
+      "title": "RivaTuner (RTSS) and DLSS Frame Generation",
+      "causes": [
+        "RivaTuner Statistics Server (RTSS) hooked into DLSS Frame Generation and caused the crash."
+      ],
+      "steps": [
+        "Close RTSS, or set its Application detection level to None for the layer's exe. MSI Afterburner can stay open without its overlay.",
+        "If it still crashes, turn Frame Generation off."
+      ],
+      "actions": [],
+      "source": "VODKA v0.9.0 launcher crash diagnosis (process/crash.rs)",
+      "faultStack": [
+        "NvPresent64.dll",
+        "RTSSHooks64.dll",
+        "sl.dlss_g.dll"
+      ]
+    },
+    {
       "id": "crash-nvidia-fg",
       "codes": [
         "0xC0000005",
@@ -328,7 +357,8 @@
       ],
       "steps": [
         "Turn off Frame Generation and the MFG-Unlocker.",
-        "Update the NVIDIA driver."
+        "Update the NVIDIA driver.",
+        "VODKA 0.8.0 or later, when it happens without Frame Generation too: turn on Windows Developer Mode and set the launch option Driver's background shader work to Stopped (under Advanced)."
       ],
       "actions": [],
       "source": "VODKA v0.7.0 launcher crash diagnosis (process.rs)",
@@ -482,6 +512,28 @@
       ],
       "actions": [],
       "source": "VODKA v0.7.0 launcher crash diagnosis (process.rs)"
+    },
+    {
+      "id": "shader-pack-mismatch",
+      "codes": [],
+      "logPatterns": [
+        "Incompatible lighting-tile shaders"
+      ],
+      "kinds": [
+        "vodka"
+      ],
+      "title": "Shader files from another VODKA version",
+      "causes": [
+        "The shader-replace folder is from before VODKA 0.9.0 and this vodka.exe is 0.9.0 or later. They store the lighting differently, so the layer refuses to start."
+      ],
+      "steps": [
+        "Use vodka.exe and shader-replace from the same release: extract the release again into an empty folder, or build the shaders again for a build from source.",
+        "Check that Shader replace on the layer's page names that folder."
+      ],
+      "actions": [
+        "bundleLogs"
+      ],
+      "source": "VODKA v0.9.0 (crates/larp-gpu/src/shader_replace.rs)"
     }
   ]
 }

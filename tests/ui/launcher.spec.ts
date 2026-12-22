@@ -774,7 +774,7 @@ test.describe("Prepare", () => {
     const line = page.locator("#prepare-status");
     await expect(line).toContainText("Not prepared yet");
     await setStatus(page, { filled: true });
-    await expect(line).toContainText("the cache folder already has files");
+    await expect(line).toContainText("Needs preparing: no finished preparation on record for this version");
     await setStatus(page, { state: "stale", choice: "quick", date: "2026-12-22T01:00:00", changed: ["the graphics driver changed", "the setting vignette changed"] });
     await expect(line).toContainText("Needs preparing again: the graphics driver changed, the setting vignette changed.");
     await setStatus(page, { state: "ready", changed: [] });
@@ -1000,4 +1000,68 @@ test("text typed and not saved survives redraws, on Play and in each Options pan
   await expect(page.locator("#every-layer [data-every] input.mono").last()).toHaveValue("LARP_KEEP=1");
   await page.locator("#every-layer-save").click();
   await expect.poll(async () => JSON.stringify((await calls(page, "save_global_env")).at(-1)?.args ?? "")).toContain("LARP_KEEP=1");
+});
+
+test.describe("VODKA 0.9.0", () => {
+  type State = { __fake: { state: { installs: { launchOptions?: unknown }[]; config: { installs: { options: Record<string, string> }[] }; kindDefs: Record<string, { launchOptions: unknown[] }>; players: { player: { overrides: Record<string, string> } }[] } } };
+  const again = async (page: Page) => { await nav(page, "Settings"); await nav(page, "Play"); };
+  const rain = { key: "rain_fix", label: "Rain fix", about: "Rain.", env: "LARP_RAIN_FIX", default: "on", choices: [{ value: "on", label: "On", env: null, gameArgs: [] }, { value: "off", label: "Off", env: "0", gameArgs: [] }] };
+
+  test("a layer is offered its own version's options, and one not set shows the layer's default", async ({ page }) => {
+    await page.evaluate((o) => { (window as unknown as State).__fake.state.kindDefs.vodka.launchOptions.push(o); }, rain);
+    await again(page);
+    await page.locator("#q-more summary").first().click();
+    await expect(page.locator("#q-opt-rain_fix option").first()).toHaveText("Layer's (On by default)");
+    await expect(page.locator("#q-opt-resolution option").first()).toHaveText("Layer's (2560 × 1440)");
+    // An older layer brings the options of its version along.
+    await page.evaluate((o) => { (window as unknown as State).__fake.state.installs[0].launchOptions = [{ ...o, default: "off" }]; }, rain);
+    await again(page);
+    await expect(page.locator("#q-opt-rain_fix option").first()).toHaveText("Layer's (Off by default)");
+    await expect(page.locator("#q-opt-resolution")).toHaveCount(0);
+  });
+
+  test("DLSS INT8 is suggested for Ray Reconstruction on an RTX 30, not on newer cards or once it is on", async ({ page }) => {
+    const card = (name: string) => page.addInitScript((n) => { (window as unknown as { __gpu: unknown }).__gpu = { name: n, vendor: "nvidia", vramGib: 8 }; }, name);
+    const setUp = async () => {
+      await page.goto("/tests/ui/harness.html");
+      await page.evaluate(() => {
+        const s = (window as unknown as State).__fake.state;
+        s.kindDefs.vodka.launchOptions.push({ key: "dlss_int8", label: "DLSS INT8", about: "", env: "LARP_DLSS_INT8", group: "advanced", choices: [{ value: "off", label: "Off", env: "off", gameArgs: [] }, { value: "auto-precision", label: "Auto, precision", env: "auto-precision", gameArgs: [] }] });
+        s.players[0].player.overrides.ray_reconstruction = "on";
+      });
+      await again(page);
+    };
+    await card("NVIDIA GeForce RTX 3070 Laptop GPU");
+    await setUp();
+    await expect(page.locator("#q-int8")).toContainText("DLSS INT8 set to Auto, precision");
+    await page.locator("#q-int8 button").click();
+    await expect.poll(async () => ((await calls(page, "update_player")).at(-1)?.args.player as { options: Record<string, string> } | undefined)?.options.dlss_int8).toBe("auto-precision");
+    await expect(page.locator("#q-int8")).toHaveCount(0);
+    await card("NVIDIA GeForce RTX 5070 Ti");
+    await setUp();
+    await expect(page.locator(".panel.play")).toBeVisible();
+    await expect(page.locator("#q-int8")).toHaveCount(0);
+  });
+
+  test("the layer's own DLSS 5 controls are in the DLSS 5 dialog, with the video memory they take", async ({ page }) => {
+    const key = (k: string, values: string[]) => ({ key: k, section: "picture", label: k, description: "About it.", values, valuesText: "", takesEffect: "", env: null, templateValue: "default" });
+    const open = async () => { await nav(page, "Tools"); await page.locator("#open-dlss5").click(); };
+    await open();
+    await expect(page.locator("#dlss5-own")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.evaluate((k) => { (window as unknown as { __keys: unknown }).__keys = k; }, [key("neural_rendering", ["default", "off", "on"]), key("neural_rendering_passes", ["default", "1x", "2x", "3x"]), key("neural_rendering_style", ["default", "natural", "standard", "cinematic"])]);
+    await open();
+    await expect(page.locator("#dlss5-own [data-neural]")).toHaveCount(3);
+    // 260 + 160 × (2560 × 1440 / 1920 × 1080) = 544 MB.
+    await expect(page.locator("#dlss5-own-vram")).toHaveText("Off. On, it would take about 0.5 GB of video memory at 2560 × 1440.");
+    await page.locator('[data-neural="neural_rendering"]').selectOption("on");
+    await expect(page.locator("#dlss5-own-vram")).toHaveText("About 0.5 GB of video memory at 2560 × 1440.");
+    await page.locator('[data-neural="neural_rendering_passes"]').selectOption("2x");
+    await expect(page.locator("#dlss5-own-vram")).toHaveText("About 1.1 GB of video memory at 2560 × 1440.");
+    const p = (await calls(page, "update_player")).at(-1)!.args.player as { overrides: Record<string, string> };
+    await page.locator("#dlss5-own").screenshot({ path: "test-results/dlss5-own.png" });
+    expect(p.overrides).toEqual({ neural_rendering: "on", neural_rendering_passes: "2x" });
+    await page.locator('[data-neural="neural_rendering"]').selectOption("");
+    await expect(page.locator("#dlss5-own-vram")).toContainText("Off. On, it would take");
+  });
 });

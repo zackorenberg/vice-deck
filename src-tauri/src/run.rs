@@ -2388,7 +2388,7 @@ mod tests {
                 .iter()
                 .filter(|o| o.group == "advanced")
                 .count(),
-            6
+            12
         );
         // PS5 Pro only on VODKA, Tequila and larp-more-better, as Series X.
         for (k, kd) in &kinds.kinds {
@@ -2493,6 +2493,51 @@ mod tests {
             }
         }
         assert_eq!(borrow, ["darner", "larp", "mandy", "minixs", "victory", "victory-suspect"]);
+    }
+
+    /// What VODKA 0.9.0 changed: older layers, and Tequila, keep what they had.
+    #[test]
+    fn vodka_0_9_0_has_options_older_ones_and_tequila_do_not() {
+        let kinds = shipped();
+        let p: std::collections::BTreeMap<String, String> = [
+            ("no_letterbox", "remove"), ("layer_mods", "skip"), ("rr_water", "off"), ("swap_buffers", "4"),
+            ("fix_secondary_mip_bias", "soft"), ("resolution", "5120x2160"), ("d3d12_background", "no-work"),
+        ].map(|(k, v)| (k.to_string(), v.to_string())).into();
+        let sent = |id: &str, ver| {
+            let k = kinds.for_version(id, Some(ver)).unwrap();
+            let mut env = k.resolve_options_for(&Default::default(), &p, Some(ver)).env;
+            env.sort();
+            env.into_iter().filter_map(|(k, v)| Some(format!("{}={}", k.strip_prefix("LARP_")?, v?))).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(sent("vodka", (0, 9, 0)), "D3D12_BG_MODE=no-work MODS_DIR_ONLY=1 NO_LETTERBOX=1 RESOLUTION=5120x2160 RR_WATER=0 SECONDARY_MIP_BIAS=soft SWAPCHAIN_BUFFERS=4");
+        assert_eq!(sent("vodka", (0, 8, 1)), "D3D12_BG_MODE=no-work RESOLUTION=5120x2160 SECONDARY_MIP_BIAS=soft SWAP_BUFFERS=4");
+        assert_eq!(sent("tequila", (0, 5, 2)), "RESOLUTION=5120x2160 SWAP_BUFFERS=4");
+        // The rain fix is on by itself from 0.9.0: only "off" is passed. The DLSS preset's default is never passed.
+        let one = |id: &str, ver, k: &str, v: &str| {
+            let p = [(k.to_string(), v.to_string())].into();
+            kinds.for_version(id, Some(ver)).unwrap().resolve_options_for(&Default::default(), &p, Some(ver)).env
+        };
+        assert_eq!(one("vodka", (0, 9, 0), "rain_fix", "on"), [("LARP_RAIN_FIX".to_string(), None)]);
+        assert!(one("vodka", (0, 9, 0), "none", "").is_empty());
+        assert_eq!(one("vodka", (0, 9, 0), "rain_fix", "off"), [("LARP_RAIN_FIX".to_string(), Some("0".to_string()))]);
+        assert_eq!(one("vodka", (0, 8, 1), "rain_fix", "on"), [("LARP_RAIN_FIX".to_string(), Some("1".to_string()))]);
+        assert_eq!(one("vodka", (0, 9, 0), "frame_pacing", "off"), [("LARP_FRAME_PACING".to_string(), Some("0".to_string()))]);
+        for k in ["frame_pacing", "full_reflections", "color_filter"] {
+            assert!(one("vodka", (0, 8, 1), k, "off").is_empty(), "{k}");
+        }
+        let starts_at = |id: &str, ver, key: &str| kinds.for_version(id, ver).unwrap().launch_options.iter().find(|o| o.key == key).map(|o| o.default.clone());
+        assert_eq!((starts_at("vodka", Some((0, 8, 1)), "rain_fix").as_deref(), starts_at("vodka", None, "rain_fix").as_deref()), (Some("off"), Some("on")));
+        assert_eq!(starts_at("tequila", None, "rain_fix"), None);
+        // The sizes on offer, and the settings shaders are made for.
+        let sizes = |id: &str, ver| kinds.for_version(id, ver).unwrap().launch_options.iter().find(|o| o.key == "resolution").unwrap().choices.len();
+        assert_eq!((sizes("vodka", Some((0, 8, 1))), sizes("vodka", Some((0, 9, 0))), sizes("vodka", None)), (11, 24, 24));
+        assert_eq!((sizes("tequila", Some((0, 5, 2))), sizes("tequila", None)), (11, 11));
+        assert_eq!(kinds.options_of_version("vodka", Some((0, 8, 1))).unwrap().iter().find(|o| o.key == "resolution").unwrap().choices.len(), 11);
+        assert!(kinds.options_of_version("vodka", None).is_none() && kinds.options_of_version("larp", Some((1, 3, 0))).is_none());
+        let made_for = |id: &str, ver| kinds.for_version(id, Some(ver)).unwrap().prepare.unwrap().settings;
+        assert_eq!(made_for("vodka", (0, 9, 0)), ["depth_of_field", "vignette", "dark_edges", "heat_haze", "anisotropic_filtering"]);
+        assert_eq!(made_for("vodka", (0, 8, 1)).len(), 4);
+        assert_eq!(made_for("tequila", (0, 5, 2)).len(), 4);
     }
 
     /// Tequila is built on VODKA but numbers its versions on its own and lacks some of its options.

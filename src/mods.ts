@@ -1,8 +1,8 @@
 // The mods dialog and the DLSS 5 dialog.
-import { api, type ModFile } from "./api";
+import { api, type ModFile, type PlayerCard, type Schema } from "./api";
 import { scriptArgs } from "./details";
 import { t as tr } from "./i18n";
-import { refresh, S, setSettingsTarget, setView } from "./main";
+import { gpu, refresh, S, setSettingsTarget, setView } from "./main";
 import { pickChoices, pickLabel, pickOf, profilePick } from "./profiles";
 import { ask, askText, btn, closeModal, field, h, modal, pickFile, pickFiles, run, runScript } from "./ui";
 
@@ -54,6 +54,46 @@ export async function modsDialog(playerId: string) {
 }
 
 // ---------- DLSS 5 ----------
+/** What VODKA's launcher reckons its DLSS 5 takes, in GB (`neural_rendering` in its budget.ts). */
+export function neuralGb(width: number, height: number, scale: string, passes: string, vramGib: number): number {
+  const s = parseInt(scale) / 100 || 1, work = width * height * s * s;
+  const n = vramGib > 8.01 ? parseInt(passes) || 1 : 1;
+  return (n * (260 + Math.round(160 * work / 2073600)) + (n > 1 ? Math.ceil(work * 4 / 2 ** 20) : 0)) / 1024;
+}
+
+/** The layer's own DLSS 5 settings (VODKA's `neural_rendering…`), as its settings list has them. */
+function ownDlss5(cur: PlayerCard, installId: string, name: string, schema: Schema | null, again: () => Promise<void>): HTMLElement | null {
+  const keys = (schema?.keys ?? []).filter((k) => k.key.startsWith("neural_rendering"));
+  const title = h("h3", {}, tr("ui.dlss5Dialog.own_title"));
+  const inst = S.config.installs.find((i) => i.id === installId);
+  if (!schema) return inst?.kind === "vodka" ? h("div", { id: "dlss5-own" }, title, h("p", { class: "muted small" }, tr("ui.dlss5Dialog.own_no_list"))) : null;
+  if (!keys.length) return null;
+  const p = cur.player, prof = S.profiles.find((x) => x.id === (p.profile || S.config.defaultProfile));
+  const below = prof?.values ?? {}, now = { ...below, ...p.overrides };
+  const set = (key: string, v: string) => run(async () => {
+    const overrides = { ...p.overrides };
+    if (v) overrides[key] = v; else delete overrides[key];
+    await api.updatePlayer({ ...p, overrides });
+    await refresh();
+    await again();
+  });
+  const res = { ...inst?.options, ...prof?.options, ...p.options }.resolution || now.resolution || "";
+  const [w, ht] = /^\d+x\d+$/.test(res) ? res.split("x").map(Number) : [1920, 1080];
+  const vram = gpu?.vramGib ?? 0;
+  const size = { gb: neuralGb(w, ht, now.neural_rendering_scale ?? "", now.neural_rendering_passes ?? "", vram).toFixed(1), size: `${w} × ${ht}` };
+  return h("div", { id: "dlss5-own" }, title,
+    h("p", { class: "small" }, tr("ui.dlss5Dialog.own_about", { name, player: p.name })),
+    ...keys.map((k) => {
+      const mine = p.overrides[k.key] ?? "";
+      const sel = h("select", { "data-neural": k.key, onchange: () => set(k.key, sel.value) },
+        h("option", { value: "" }, tr("ui.dlss5Dialog.own_not_set", { value: below[k.key] ?? "default" })),
+        ...k.values.map((v) => h("option", { value: v, selected: v === mine }, v))) as HTMLSelectElement;
+      return field(k.label, sel, h("span", { class: "muted small" }, k.description));
+    }),
+    h("p", { class: "small", id: "dlss5-own-vram" }, now.neural_rendering === "on" ? tr("ui.dlss5Dialog.own_vram", size) : tr("ui.dlss5Dialog.own_vram_off", size),
+      parseInt(now.neural_rendering_passes ?? "") > 1 && vram > 0 && vram <= 8.01 ? ` ${tr("ui.dlss5Dialog.own_one_pass")}` : ""));
+}
+
 /** DLSS 5 (experimental): its own folder beside the layer, filled by Get-DLSS5.cmd or from files
  *  picked here; turned on per install or per player as the "dlss5" launch option. */
 export async function dlss5Dialog(playerId: string) {
@@ -82,6 +122,8 @@ export async function dlss5Dialog(playerId: string) {
     return;
   }
   const dlArgs = (gpu = "Auto") => scriptArgs("Get-DLSS5.cmd", v.exeDir, v.ownDir, gpu);
+  const installId = cur?.player.install || S.config.defaultInstall;
+  const own = cur ? ownDlss5(cur, installId, v.installName, await api.schema(installId).catch(() => null), again) : null;
   const cmd = `scripts\\Get-DLSS5.cmd ${dlArgs().map((a) => `"${a}"`).join(" ")}`;
   modal(h("h2", {}, tr("ui.dlss5Dialog.dlss_5_experimental")),
     h("p", { class: "small" }, tr("ui.dlss5Dialog.dlss_5_neural_rendering_through_reshade")),
@@ -120,5 +162,6 @@ export async function dlss5Dialog(playerId: string) {
       h("li", {}, tr("ui.dlss5Dialog.with_the_player_s_mods_set")),
       h("li", {}, tr("ui.dlss5Dialog.nr_needs_streamline_note")),
       h("li", {}, tr("ui.dlss5Dialog.untested_with_this_layer_if_the"))),
+    own,
     h("div", { class: "row" }, h("span", { class: "spacer" }), btn(tr("ui.dlss5Dialog.close"), closeModal, "b primary")));
 }

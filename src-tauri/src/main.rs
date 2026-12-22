@@ -503,6 +503,8 @@ struct InstallView {
     reference: bool,
     /// The console profiles this layer is offered (`Kinds::console_profiles_for`).
     console_profiles: Vec<kinds::ConsoleProfile>,
+    /// The launch options of the layer's own version, when they aren't the type's newest.
+    launch_options: Option<Vec<kinds::LaunchOption>>,
 }
 
 #[derive(Serialize)]
@@ -589,6 +591,7 @@ fn get_state(st: S) -> R<AppView> {
         .iter()
         .map(|i| {
             let cache = st.root.resolve(&i.cache_dir);
+            let caps = caps::caps(&st.root, i, kinds.kinds.get(&i.kind));
             InstallView {
                 problems: run::validate_install(&st.root, &kinds, i),
                 warnings: {
@@ -624,7 +627,8 @@ fn get_state(st: S) -> R<AppView> {
                     }
                     .to_string()
                 },
-                caps: caps::caps(&st.root, i, kinds.kinds.get(&i.kind)),
+                launch_options: kinds.options_of_version(&i.kind, caps.ver()),
+                caps,
                 reference: layerdata::reference_ini(&st.root, i).is_file(),
                 console_profiles: kinds.console_profiles_for(&i.kind, caps::version_of(&st.root.resolve(&i.exe), &i.name)),
                 install: i.clone(),

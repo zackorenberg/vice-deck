@@ -145,6 +145,7 @@ a whole one:
 | `flag` | The argument, for `arg`. |
 | `choices` | Each with `value`, `label`, and what it sets if not the value itself: `env`, `envs` (more variables) or `gameArgs`. |
 | `custom` | A value of your own: `kind` (`int` or `text`), `min`, `max`, `unit`. |
+| `default` | The choice the layer goes by when nothing is set. Only shown; nothing is passed for it. |
 | `since` | The first layer version that has it. |
 | `group` | `advanced` or `shaderFixes`: listed folded shut. |
 | `needs`, `conflicts` | Other options, as `key` or `key=value`. Only a warning. |

@@ -266,4 +266,16 @@ mod tests {
         assert_eq!(d.len(), 1);
         assert_eq!(d[0].after.as_deref(), Some("30"));
     }
+
+    #[test]
+    fn the_keys_new_in_vodka_0_9_0_are_read() {
+        let (_, keys) = parse_schema(include_str!("../testdata/vodka-0.9.0-new-settings.ini"));
+        assert_eq!(keys.len(), 14);
+        assert!(keys.iter().all(|k| k.section == "picture" && k.values.len() > 2 && k.values[0] == "default" && !k.label.is_empty() && !k.description.is_empty()));
+        let of = |key: &str| keys.iter().find(|k| k.key == key).unwrap();
+        assert_eq!(of("color_filter").values, ["default", "0%", "25%", "50%", "75%", "100%"]);
+        assert_eq!(of("texture_sharpness").env.as_deref(), Some("LARP_SECONDARY_MIP_BIAS"));
+        assert_eq!(of("neural_rendering_preset").values, ["default", "auto", "A", "B"]);
+        assert_eq!(of("neural_rendering_passes").env, None);
+    }
 }
