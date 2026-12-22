@@ -10,10 +10,12 @@
 //!
 //! The env script is read first (its `set "NAME=value"` lines, with `%~dp0` and earlier variables
 //! expanded); what it doesn't name is looked for on disk.
+use crate::kinds::{Kind, Kinds};
+use crate::recognise::{Recognised, exe_names, folder_names, recognise};
 use crate::store::Install;
 use crate::util::under_larp_root;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -29,29 +31,13 @@ pub struct Detected {
     pub game_dir: Option<String>,
     /// build, portable or release
     pub layout: String,
+    /// Other types this could be, when its files don't settle it (`install.kind` is the likeliest,
+    /// or empty when none fits well enough).
+    pub maybe: Vec<String>,
     /// Already in the launcher's list of installs.
     pub known: bool,
 }
 
-/// Kind, its exe (lowercase) and the prefix of its environment variables.
-const KINDS: [(&str, &str, &str); 5] = [
-    ("vodka", "vodka.exe", "LARP"),
-    ("larp", "larp.exe", "LARP"),
-    ("minixs", "minixs.exe", "LARP"),
-    ("darner", "darner.exe", "DARNER"),
-    ("mandy", "leonida.exe", "LEONIDA"),
-];
-
-/// The prefix of a kind's environment variables (`LARP` unless the kind has its own).
-fn prefix_of(kind: &str) -> &'static str {
-    KINDS
-        .iter()
-        .find(|(k, _, _)| *k == kind)
-        .map_or("LARP", |(_, _, p)| p)
-}
-
-/// Folder names "Find installs next to the launcher" walks into.
-const FOLDER_STARTS: [&str; 6] = ["larp", "vodka", "minixs", "darner", "mandy", "leonida"];
 /// Folders never worth walking into (cargo output, caches, data, VCS, front ends).
 const SKIP: [&str; 16] = [
     "deps",
@@ -72,7 +58,7 @@ const SKIP: [&str; 16] = [
     "src",
 ];
 
-fn find_exes(dir: &Path, depth: usize, out: &mut Vec<(String, PathBuf)>) {
+fn find_exes(dir: &Path, depth: usize, names: &BTreeSet<String>, out: &mut Vec<PathBuf>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     let mut subdirs = vec![];
     for e in rd.flatten() {
@@ -86,13 +72,13 @@ fn find_exes(dir: &Path, depth: usize, out: &mut Vec<(String, PathBuf)>) {
             if depth > 0 && walk && !name.ends_with("-cache") {
                 subdirs.push(p);
             }
-        } else if let Some((kind, _, _)) = KINDS.iter().find(|(_, exe, _)| *exe == name) {
-            out.push((kind.to_string(), p));
+        } else if names.contains(&name) {
+            out.push(p);
         }
     }
     subdirs.sort();
     for d in subdirs {
-        find_exes(&d, depth - 1, out);
+        find_exes(&d, depth - 1, names, out);
     }
 }
 
@@ -163,7 +149,7 @@ const MANAGED: [&str; 10] = [
     "CONSOLE_ARG",
 ];
 
-pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
+pub fn detect_exe(kinds: &Kinds, exe: &Path) -> Detected {
     let exe_dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
     let in_target = exe_dir.parent().is_some_and(|p| {
         p.file_name()
@@ -194,29 +180,52 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         }
         _ => repo,
     };
-    // larp-more-better runs a larp.exe of its own: told apart by its SOURCE-COMMIT.txt or name.
-    let kind: &str = if kind == "larp" && is_larp_more_better(&repo, &exe_dir) {
-        "larp-more-better"
-    } else {
-        kind
-    };
+    let Recognised { kind, maybe } = recognise(kinds, exe, &[&repo, &exe_dir]);
+    let base = repo.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    // As its version needs it: an older one can have other variable names.
+    let of_kind: Kind = kinds
+        .for_version(&kind, crate::caps::version_of(exe, &base))
+        .unwrap_or_default();
+    // The env script goes by the type's name, the exe's or the prefix's.
+    let stem = exe.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+    let mut script_names: Vec<String> = vec![];
+    for n in [kind.to_lowercase(), stem.clone(), of_kind.prefix().to_lowercase()] {
+        let n = format!("{n}-env.cmd");
+        if !script_names.contains(&n) {
+            script_names.push(n);
+        }
+    }
     let layout = if in_target {
         "build"
-    } else if has(&exe_dir, &format!("{kind}-env.cmd")) || exe_dir.join("cache").is_dir() {
+    } else if script_names.iter().any(|n| has(&exe_dir, n)) || exe_dir.join("cache").is_dir() {
         "portable"
     } else {
         "release"
     };
     let mut found = vec![];
     let mut check = vec![];
-    let pre = prefix_of(kind);
+    if kind.is_empty() && !maybe.is_empty() {
+        check.push(tr!("detect.type_not_certain", names = labels(kinds, &maybe)));
+    } else if !maybe.is_empty() {
+        check.push(tr!("detect.type_could_also_be", names = labels(kinds, &maybe)));
+    }
+    let pre = of_kind.prefix();
     let v = |name: &str| format!("{pre}_{name}");
+    let folder = |role: &str, usual: &str| of_kind.path_env(role).map_or_else(|| v(usual), String::from);
+    let library = |id: &str, usual: &str| of_kind.library_env(id).map_or_else(|| v(usual), String::from);
+    let (game_var, cache_var) = (folder("game", "GAME_DIR"), folder("cache", "CACHE_DIR"));
+    let shaders_var = folder("shaderReplace", "SHADER_REPLACE");
+    let (dlss_var, streamline_var) = (library("dlss", "DLSS_PATH"), library("streamline", "STREAMLINE_DIR"));
+    let sdl_var = library("sdl3", "SDL_PATH");
+    // Those have fields of their own, or the launcher sets them at each start.
+    let mut own_vars = vec![&game_var, &cache_var, &shaders_var, &dlss_var, &streamline_var, &sdl_var];
+    own_vars.extend(of_kind.paths.iter().filter(|(role, _)| *role != "mods").map(|(_, p)| &p.env));
 
     // The env script beside the exe (portable) or at the repo's top (build).
     // The repo's script describes its build; a portable folder has its own.
-    let mut scripts = vec![exe_dir.join(format!("{kind}-env.cmd"))];
+    let mut scripts: Vec<PathBuf> = script_names.iter().map(|n| exe_dir.join(n)).collect();
     if in_target {
-        scripts.push(repo.join(format!("{kind}-env.cmd")));
+        scripts.extend(script_names.iter().map(|n| repo.join(n)));
     }
     let script = scripts.into_iter().find(|p| p.is_file());
     let env = script.as_deref().map(read_env_cmd).unwrap_or_default();
@@ -245,7 +254,7 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
     };
 
     let shader_replace = from_env(
-        &v("SHADER_REPLACE"),
+        &shaders_var,
         &mut found,
         tr!("detect.shader_replace"),
     )
@@ -267,7 +276,7 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         r
     });
     let streamline =
-        from_env(&v("STREAMLINE_DIR"), &mut found, tr!("detect.streamline")).or_else(|| {
+        from_env(&streamline_var, &mut found, tr!("detect.streamline")).or_else(|| {
             let r = first_dir(vec![exe_dir.join("streamline")], &|p| {
                 has(p, "sl.interposer.dll")
             });
@@ -276,7 +285,7 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
             }
             r
         });
-    let dlss = from_env(&v("DLSS_PATH"), &mut found, "DLSS").or_else(|| {
+    let dlss = from_env(&dlss_var, &mut found, "DLSS").or_else(|| {
         let mut cands = vec![exe_dir.join("dlss")];
         // A DLSS SDK unpacked next to the layers (dlss-310.9.16\bin\x64).
         if let Some(parent) = repo.parent() {
@@ -305,7 +314,7 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         }
         r
     });
-    let sdl = from_env(&v("SDL_PATH"), &mut found, "SDL").or_else(|| {
+    let sdl = from_env(&sdl_var, &mut found, "SDL").or_else(|| {
         if has(&exe_dir, "SDL3.dll") {
             found.push(tr!("detect.sdl_sdl3_dll_beside_the_exe").to_string());
             Some(norm(&exe_dir))
@@ -316,7 +325,7 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
     // The cache: the script's, else cache\ beside the exe, else <repo>-cache next to the repo.
     // Inside a .larp-root tree is refused only by a source build; elsewhere it's just noted.
     let source = crate::run::is_source_build(exe);
-    let env_cache = from_env(&v("CACHE_DIR"), &mut found, tr!("detect.cache"));
+    let env_cache = from_env(&cache_var, &mut found, tr!("detect.cache"));
     let env_cache = match env_cache {
         Some(c) if under_larp_root(Path::new(&c)).is_some() && !source => {
             check.push(tr!("detect.cache_is_inside_a_folder_holding", c = c));
@@ -356,7 +365,7 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         }
         Some(norm(&sib))
     });
-    let console = ["VODKA_CONSOLE_ARG".to_string(), v("CONSOLE_ARG")]
+    let console = [format!("{}_CONSOLE_ARG", stem.to_ascii_uppercase()), v("CONSOLE_ARG")]
         .iter()
         .find_map(|k| env.get(k))
         .map(|v| {
@@ -381,10 +390,14 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         .iter()
         .filter(|(k, _)| {
             let u = k.to_ascii_uppercase();
-            let ours = ["LARP_", "VODKA_", &format!("{pre}_")]
+            let ours = of_kind
+                .prefixes
                 .iter()
-                .find_map(|p| u.strip_prefix(*p).map(str::to_string));
+                .map(String::as_str)
+                .chain(["LARP", stem.as_str()])
+                .find_map(|p| u.strip_prefix(&format!("{}_", p.to_ascii_uppercase())).map(str::to_string));
             ours.is_some_and(|rest| !MANAGED.contains(&rest.as_str()))
+                && !own_vars.iter().any(|o| o.eq_ignore_ascii_case(k))
         })
         .map(|(k, v)| format!("{k}={v}"))
         .collect();
@@ -395,14 +408,14 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
             script_name = script_name
         ));
     }
-    if kind == "vodka" && in_target && shader_replace.is_none() {
+    if of_kind.needs_shader_replace(in_target) && shader_replace.is_none() {
         check.push(tr!("detect.shader_replace_not_found_build_the").to_string());
     }
     if streamline.is_none() {
         check.push(tr!("detect.streamline_not_found_only_needed_for").to_string());
     }
     let game_dir = env
-        .get(&v("GAME_DIR"))
+        .get(&game_var)
         .filter(|g| Path::new(g).join("game_scarlett_master.exe").is_file())
         .cloned()
         .or_else(|| {
@@ -413,15 +426,18 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
                 .filter(|g| Path::new(g).join("game_scarlett_master.exe").is_file())
         });
 
-    let base = repo.file_name().unwrap().to_string_lossy().into_owned();
-    let mut name = base.replace("-v", " v").replace("vodka", "VODKA");
+    let mut name = base.replace("-v", " v");
+    // The type's name as it is written: `vodka v0.8.0` → `VODKA v0.8.0`.
+    for f in of_kind.detect.folder_names.iter().filter(|f| f.eq_ignore_ascii_case(&of_kind.label)) {
+        name = name.replace(f.as_str(), &of_kind.label);
+    }
     if layout == "portable" && exe_dir != repo {
         name.push_str(" (portable)");
     }
     Detected {
         install: Install {
             name,
-            kind: kind.into(),
+            kind,
             exe: exe.display().to_string(),
             cache_dir: cache.unwrap_or_default(),
             shader_replace: shader_replace.unwrap_or_default(),
@@ -436,35 +452,58 @@ pub fn detect_exe(kind: &str, exe: &Path) -> Detected {
         check,
         game_dir,
         layout: layout.into(),
+        maybe,
         known: false,
     }
 }
 
-/// A larp.exe that belongs to larp-more-better (its own kind: other variables and settings).
-fn is_larp_more_better(repo: &Path, exe_dir: &Path) -> bool {
-    [repo, exe_dir].iter().any(|d| {
-        d.file_name()
-            .is_some_and(|n| n.to_string_lossy().to_lowercase().contains("larp-more-better"))
-            || crate::util::read_text(&d.join("SOURCE-COMMIT.txt"))
-                .is_ok_and(|t| t.trim_start().to_lowercase().starts_with("larp-more-better"))
-            || d.join("ps5-pro.cmd").is_file()
-    })
+fn labels(kinds: &Kinds, ids: &[String]) -> String {
+    ids.iter()
+        .map(|i| kinds.kinds.get(i).map_or(i.as_str(), |k| k.label.as_str()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    let len = |p: &Path| fs::metadata(p).map(|m| m.len()).ok();
+    len(a) == len(b)
+        && matches!((crate::util::sha256_file(a), crate::util::sha256_file(b)), (Ok(x), Ok(y)) if x == y)
+}
+
+/// Leaves out an exe that is there again under a later name of its type (a build keeps its first
+/// name, `bogdy.exe`, beside the finished `victory-suspect.exe`).
+fn without_copies(kinds: &Kinds, found: Vec<Detected>) -> Vec<Detected> {
+    let rank = |d: &Detected| {
+        let exe = Path::new(&d.install.exe).file_name()?.to_string_lossy().to_lowercase();
+        let names = &kinds.kinds.get(&d.install.kind)?.detect.exe_names;
+        names.iter().position(|n| n.to_lowercase() == exe)
+    };
+    let copy = |d: &Detected| {
+        rank(d).is_some_and(|at| {
+            found.iter().any(|o| {
+                o.install.kind == d.install.kind
+                    && rank(o).is_some_and(|first| first < at)
+                    && same_file(Path::new(&o.install.exe), Path::new(&d.install.exe))
+            })
+        })
+    };
+    let keep: Vec<bool> = found.iter().map(|d| !copy(d)).collect();
+    found.into_iter().zip(keep).filter_map(|(d, k)| k.then_some(d)).collect()
 }
 
 /// Every install inside `folder` (searching four levels down).
-pub fn detect(folder: &Path) -> Vec<Detected> {
+pub fn detect(kinds: &Kinds, folder: &Path) -> Vec<Detected> {
     let mut exes = vec![];
     // The folder itself may be target\release or the exe's folder.
-    find_exes(folder, 4, &mut exes);
-    exes.into_iter()
-        .map(|(kind, exe)| detect_exe(&kind, &exe))
-        .collect()
+    find_exes(folder, 4, &exe_names(kinds), &mut exes);
+    without_copies(kinds, exes.iter().map(|exe| detect_exe(kinds, exe)).collect())
 }
 
-/// The folders "Find installs next to the launcher" looks in: every `larp*` / `vodka*` /
-/// `minixs*` / `darner*` / `mandy*` / `leonida*` folder
+/// The folders "Find installs next to the launcher" looks in: every folder whose name starts with
+/// one of the types' folder names (`larp*`, `vodka*`...)
 /// inside the launcher's own folder and beside it, and with `wider` also one level further up.
-pub fn candidate_dirs(exe_dir: &Path, wider: bool) -> Vec<PathBuf> {
+pub fn candidate_dirs(kinds: &Kinds, exe_dir: &Path, wider: bool) -> Vec<PathBuf> {
+    let starts = folder_names(kinds);
     let mut bases = vec![exe_dir.to_path_buf()];
     bases.extend(
         exe_dir
@@ -490,7 +529,7 @@ pub fn candidate_dirs(exe_dir: &Path, wider: bool) -> Vec<PathBuf> {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_lowercase();
-            if FOLDER_STARTS.iter().any(|s| n.starts_with(s)) && !out.contains(&d) {
+            if starts.iter().any(|s| n.starts_with(s.as_str())) && !out.contains(&d) {
                 out.push(d);
             }
         }
@@ -525,11 +564,11 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            names(candidate_dirs(&launcher, false)),
+            names(candidate_dirs(&Kinds::built_in(), &launcher, false)),
             ["vodka-inside", "larp-1.3"]
         );
         assert_eq!(
-            names(candidate_dirs(&launcher, true)),
+            names(candidate_dirs(&Kinds::built_in(), &launcher, true)),
             ["vodka-inside", "larp-1.3", "vodka-0.7.0"]
         );
     }
@@ -561,7 +600,7 @@ mod tests {
         fs::write(port.join("vodka.exe"), "").unwrap();
         fs::write(port.join("dlss/nvngx_dlss.dll"), "").unwrap();
 
-        let mut d = detect(&repo);
+        let mut d = detect(&Kinds::built_in(), &repo);
         d.sort_by(|a, b| a.install.exe.cmp(&b.install.exe));
         assert_eq!(d.len(), 2);
         let (p, b) = (&d[0], &d[1]);
@@ -607,7 +646,7 @@ mod tests {
             "larp-v1.3.0",
             "larp-v1.2.6-rc2",
         ] {
-            for d in detect(&base.join(f)) {
+            for d in detect(&Kinds::built_in(), &base.join(f)) {
                 eprintln!(
                     "{f} [{}] {:#?}\n  found {:?}\n  check {:?}\n  game {:?}",
                     d.layout, d.install, d.found, d.check, d.game_dir
@@ -638,7 +677,7 @@ mod tests {
         .unwrap();
         fs::write(m.join("leonida.exe"), "").unwrap();
         fs::write(top.join("mandy").join("d3d12").join("Cargo.toml"), "").unwrap();
-        let mut found = detect(top);
+        let mut found = detect(&Kinds::built_in(), top);
         found.sort_by(|a, b| a.install.kind.cmp(&b.install.kind));
         let kinds: Vec<&str> = found.iter().map(|f| f.install.kind.as_str()).collect();
         assert_eq!(kinds, ["darner", "mandy", "minixs"]);
@@ -658,7 +697,40 @@ mod tests {
             "the checkout, not its d3d12 folder"
         );
         assert!(found[1].install.cache_dir.ends_with("mandy-cache"));
-        let dirs = candidate_dirs(&top.join("launcher"), false);
+        let dirs = candidate_dirs(&Kinds::built_in(), &top.join("launcher"), false);
         assert!(dirs.contains(&top.join("MiniXS-2.2")) && dirs.contains(&top.join("mandy")));
+    }
+
+    /// Every layer under VD_REAL_DIR as it is recognised, written to VD_DUMP to compare two builds.
+    /// VD_TYPE_FILES: a folder of added type files to use as well. Only reads the layers.
+    #[test]
+    fn real_folders_to_a_file() {
+        let var = |n: &str| std::env::var_os(n).map(PathBuf::from);
+        let (Some(base), Some(out)) = (var("VD_REAL_DIR"), var("VD_DUMP")) else { return };
+        let added: Vec<(String, String)> = var("VD_TYPE_FILES")
+            .and_then(|d| fs::read_dir(d).ok())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| (e.file_name().to_string_lossy().into_owned(), fs::read_to_string(e.path()).unwrap()))
+            .collect();
+        let kinds = crate::layertypes::build(&added);
+        assert_eq!(kinds.problems, []);
+        let mut dirs: Vec<PathBuf> = fs::read_dir(base).unwrap().flatten().map(|e| e.path()).collect();
+        dirs.retain(|p| p.is_dir() && !p.ends_with("project_launcher"));
+        dirs.sort();
+        let mut s = String::new();
+        for d in dirs {
+            let mut v = detect(&kinds, &d);
+            v.sort_by(|a, b| a.install.exe.cmp(&b.install.exe));
+            for x in v {
+                s += &format!(
+                    "{} [{}] kind={} name={}\n  {}\n  found {:?}\n  check {:?}\n",
+                    x.install.exe, x.layout, x.install.kind, x.install.name,
+                    serde_json::to_string(&x.install).unwrap(), x.found, x.check
+                );
+            }
+        }
+        fs::write(out, s).unwrap();
     }
 }

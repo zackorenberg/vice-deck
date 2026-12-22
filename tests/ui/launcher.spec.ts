@@ -342,6 +342,31 @@ test.describe("Find installs next to the launcher", () => {
   });
 });
 
+test.describe("Layer types", () => {
+  const files = [
+    { file: "bad.json", id: "", label: "", changesBuiltIn: false, state: "broken", notes: ["\"format\" should be 1"], commands: [] },
+    { file: "suspect.json", id: "victory-suspect", label: "Victory Suspect", changesBuiltIn: false, state: "new", notes: ["nothing reads the field lable"],
+      commands: [{ what: "Play", line: "victory-suspect.exe run {gameExe}", admin: false }, { what: "NVIDIA shader cache profile", line: "victory-suspect.exe nvprofile", admin: true }] },
+  ];
+
+  test("a new file shows what it adds and can run until it is seen; a broken one says why", async ({ page }) => {
+    await page.evaluate((f) => { (window as unknown as { __fake: { state: { typeFiles: unknown } } }).__fake.state.typeFiles = f; }, files);
+    await nav(page, "Layers");
+    await page.locator("#type-files-reload").click();
+    expect(await calls(page, "reload_layer_types")).toHaveLength(1);
+    const added = page.locator('[data-type-file="suspect.json"]');
+    await expect(added).toContainText("adds Victory Suspect");
+    await expect(added).toContainText("nothing reads the field lable");
+    await expect(added.locator('[data-command="Play"] .badge')).toHaveCount(0);
+    await expect(added.locator('[data-command="NVIDIA shader cache profile"] .badge')).toHaveText("as administrator");
+    await expect(page.locator('[data-type-file="bad.json"]')).toContainText('"format" should be 1');
+    await page.locator("#type-files-seen").click();
+    await expect(added.locator("[data-command]")).toHaveCount(0);
+    await expect(page.locator("#type-files-seen")).toHaveCount(0);
+    await expect(page.locator('[data-type-file="bad.json"]')).toBeVisible();
+  });
+});
+
 test("the version shows, and a cache inside .larp-root is a warning, not a problem", async ({ page }) => {
   await expect(page.locator("#version")).toHaveText("v1.0.0-rc.1");
   await nav(page, "Layers");

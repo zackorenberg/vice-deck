@@ -314,6 +314,9 @@ pub struct Kind {
     /// The cache keeps the title's pipeline lists in `pipelines\` (larp family): they go into
     /// the pipeline library and can be copied into another layer's cache.
     pub pipeline_library: bool,
+    /// `source-build`: a build from source has to be told where its replacement shaders are
+    /// (a release brings them beside its exe). Empty: it needs none, or finds them itself.
+    pub shader_replace: String,
 }
 
 /// A layer version, `0.8.0` → (0, 8, 0).
@@ -353,6 +356,11 @@ impl Kind {
     /// The main prefix of the layer's variables.
     pub fn prefix(&self) -> &str {
         self.prefixes.first().map_or("LARP", |p| p.as_str())
+    }
+
+    /// Whether a layer of this type can't do without a shader-replace folder.
+    pub fn needs_shader_replace(&self, source_build: bool) -> bool {
+        source_build && self.shader_replace == "source-build"
     }
 
     /// The variable for one of Vice Deck's own folders, when the layer has one.
@@ -536,6 +544,8 @@ pub struct Kinds {
     pub joined: BTreeMap<String, serde_json::Value>,
     /// Types that come from an added file, or are changed by one → the file.
     pub added: BTreeMap<String, String>,
+    /// The added files that are used, with the type each one is about.
+    pub files: Vec<crate::layertypes::UsedFile>,
     pub problems: Vec<crate::layertypes::Problem>,
 }
 

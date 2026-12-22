@@ -12,6 +12,7 @@
     ],
     "prefixInExe": "LARP"
   },
+  "shaderReplace": "source-build",
   "processNames": [
     "vodka"
   ],

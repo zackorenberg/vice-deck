@@ -124,6 +124,8 @@ export function fakeState() {
         case "mods_remove": return "C:\\L\\_to_delete\\x";
         case "play": state.running = run("play"); return state.running;
         case "tool": state.running = run(String(a.tool).startsWith("translate") ? "translate" : String(a.tool).split(":")[0]); return state.running;
+        case "reload_layer_types": return null;
+        case "seen_layer_types": state.typeFiles = (state.typeFiles ?? []).map((f) => ({ ...f, state: f.state === "broken" ? "broken" : "ok" })); return null;
         case "find_installs": {
           if (a.wider !== undefined) state.config.findInstallsWider = a.wider as boolean;
           const wider = state.config.findInstallsWider;

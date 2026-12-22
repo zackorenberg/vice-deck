@@ -5,6 +5,7 @@ use crate::kinds::{Kind, Kinds, Ver, has_since, parse_ver};
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use sha2::Digest;
 use std::collections::BTreeMap;
 
 const BASES: [(&str, &str); 1] = [(
@@ -34,6 +35,36 @@ pub struct Problem {
     pub file: String,
     pub error: bool,
     pub text: String,
+}
+
+/// An added file that is used.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UsedFile {
+    pub file: String,
+    /// The type it adds or changes.
+    pub id: String,
+    pub changes_built_in: bool,
+    pub sha: String,
+}
+
+/// Starts of names that belong to Windows, drivers and runtimes. A type can't have one of these
+/// as its prefix: it could then set or clear variables that aren't the layer's.
+const NOT_PREFIXES: [&str; 20] = [
+    "APPDATA", "COMMONPROGRAMFILES", "COMSPEC", "COR", "CORECLR", "DOTNET", "JAVA", "NODE", "NVAPI", "OPENSSL",
+    "PATH", "PROCESSOR", "PROGRAMFILES", "PYTHON", "RESHADE", "SDL", "SYSTEM", "USER", "VULKAN", "WINDOWS",
+];
+
+/// Whether a path stays in the folder it is about: no drive, no way up, and only a folder of the
+/// layer's own in front (`{exeDir}\D3D12`).
+fn stays_inside(p: &str) -> bool {
+    let rest = ["{exeDir}", "{dataDir}", "{cacheDir}"].iter().find_map(|t| p.strip_prefix(t));
+    let inner = match rest {
+        Some(r) => r.strip_prefix(['\\', '/']).unwrap_or(r),
+        None => p,
+    };
+    !inner.starts_with(['\\', '/'])
+        && !inner.contains([':', '%', '{'])
+        && inner.split(['\\', '/']).all(|part| part.trim() != "..")
 }
 
 /// The name a list entry goes by, for lists that are joined entry by entry.
@@ -225,8 +256,24 @@ fn check(id: &str, k: &Kind) -> Result<()> {
     if k.prefixes.is_empty() || !k.prefixes.iter().all(|p| p.len() >= 3 && name(p)) {
         bail!(tr!("layertypes.needs_prefix"));
     }
+    if let Some(p) = k.prefixes.iter().find(|p| NOT_PREFIXES.contains(&p.to_ascii_uppercase().as_str())) {
+        bail!(tr!("layertypes.reserved_prefix", name = p));
+    }
+    if let Some(n) = k.detect.exe_names.iter().find(|n| !n.to_lowercase().ends_with(".exe") || n.contains(['\\', '/', ':'])) {
+        bail!(tr!("layertypes.bad_exe_name", name = n));
+    }
+    let places = k.libraries.values().filter_map(|l| l.place.as_ref())
+        .chain(k.paths.values().filter_map(|p| p.file.as_ref()))
+        .chain(k.settings_list.iter().map(|s| &s.path))
+        .chain(k.console_profiles.iter().map(|c| &c.settings_file))
+        .chain(&k.detect.markers)
+        .chain([&k.default_data]);
+    if let Some(p) = places.into_iter().find(|p| !stays_inside(p)) {
+        bail!(tr!("layertypes.path_leaves_layer", path = p));
+    }
     let ours = |v: &str| k.prefixes.iter().any(|p| v.to_ascii_uppercase().starts_with(&format!("{}_", p.to_ascii_uppercase())));
-    for v in k.variables() {
+    let by_profile = k.console_profiles.iter().flat_map(|c| c.env.keys()).map(String::as_str);
+    for v in k.variables().into_iter().chain(by_profile) {
         if !name(v) || !ours(v) {
             bail!(tr!("layertypes.foreign_variable", name = v));
         }
@@ -264,6 +311,23 @@ fn unknown_fields(v: &Value, k: &Kind) -> Vec<String> {
         .filter(|f| !known.contains(f))
         .cloned()
         .collect();
+    // The blocks with a fixed set of fields of their own.
+    let fields_of = |v: serde_json::Result<Value>| -> Vec<String> {
+        v.ok().and_then(|v| Some(v.as_object()?.keys().cloned().collect())).unwrap_or_default()
+    };
+    for (block, fields) in [
+        ("detect", fields_of(serde_json::to_value(crate::kinds::Detect::default()))),
+        ("preload", fields_of(serde_json::to_value(crate::kinds::Preload::default()))),
+        ("mods", fields_of(serde_json::to_value(crate::kinds::ModsSupport::default()))),
+        ("startRows", fields_of(serde_json::to_value(crate::kinds::StartRows::default()))),
+        ("settingsList", fields_of(serde_json::to_value(crate::kinds::SettingsList::default()))),
+    ] {
+        for f in v.get(block).and_then(Value::as_object).into_iter().flat_map(|o| o.keys()) {
+            if !fields.contains(f) {
+                out.push(format!("{block}.{f}"));
+            }
+        }
+    }
     let mut fields: Vec<String> = ["use", "remove"].map(String::from).to_vec();
     if let Ok(Value::Object(o)) = serde_json::to_value(crate::kinds::LaunchOption::default()) {
         fields.extend(o.keys().cloned());
@@ -337,6 +401,16 @@ pub fn build(added: &[(String, String)]) -> Kinds {
                 for f in unknown_fields(&v, &k) {
                     problem(false, tr!("layertypes.unknown_field", field = f));
                 }
+                // Two files about one type: the later one wins where both say something.
+                if let Some(first) = out.added.get(&id) {
+                    problem(false, tr!("layertypes.also_in", id = id, file = first));
+                }
+                out.files.push(UsedFile {
+                    file: file.clone(),
+                    id: id.clone(),
+                    changes_built_in: TYPES.iter().any(|(t, _)| *t == id),
+                    sha: crate::util::hex(&sha2::Sha256::digest(text)),
+                });
                 sources.insert(id.clone(), whole);
                 out.kinds.insert(id.clone(), k);
                 out.joined.insert(id.clone(), j);
@@ -441,6 +515,11 @@ mod tests {
             (format!("{{ {ok}, \"extends\": \"larp-family\", \"fixed\": {{ \"PATH\": \"x\" }} }}"), "PATH"),
             (format!("{{ {ok}, \"extends\": \"larp-family\", \"options\": [\"nope\"] }}"), "nope"),
             (r#"{ "format": 2, "id": "x" }"#.into(), "1"),
+            (format!("{{ {ok}, \"extends\": \"larp-family\", \"prefixes\": [\"PATH\"] }}"), "PATH"),
+            (format!("{{ {ok}, \"extends\": \"larp-family\", \"consoleProfiles\": [{{ \"id\": \"p\", \"env\": {{ \"PATHEXT\": \"x\" }} }}] }}"), "PATHEXT"),
+            (format!("{{ {ok}, \"extends\": \"larp-family\", \"libraries\": {{ \"d3d12\": {{ \"place\": \"{{exeDir}}\\\\..\\\\x\" }} }} }}"), ".."),
+            (format!("{{ {ok}, \"extends\": \"larp-family\", \"defaultData\": \"C:\\\\Windows\" }}"), "Windows"),
+            (r#"{ "format": 1, "id": "x", "label": "X", "extends": "larp-family", "detect": { "exeNames": ["..\\cmd.exe"] } }"#.into(), "cmd.exe"),
         ] {
             let k = build(&[("bad.json".into(), text.clone()), ("good.json".into(), SUSPECT.into())]);
             assert_eq!(k.problems.len(), 1, "{text}");
@@ -452,6 +531,13 @@ mod tests {
         let k = one(&format!("{{ {ok}, \"extends\": \"larp-family\", \"lable\": \"Y\", \"options\": [{{ \"use\": \"rt\", \"sinse\": \"1.0.0\" }}] }}"));
         assert!(k.kinds.contains_key("x"));
         assert_eq!(k.problems.iter().filter(|p| !p.error).count(), 2, "{:?}", k.problems);
+        // So is one inside a block, and a second file about the same type.
+        let k = build(&[
+            ("a.json".into(), SUSPECT.into()),
+            ("b.json".into(), r#"{ "format": 1, "id": "victory-suspect", "detect": { "marker": ["x"] } }"#.into()),
+        ]);
+        let said: Vec<&str> = k.problems.iter().map(|p| p.text.as_str()).collect();
+        assert!(said.len() == 2 && said[0].contains("detect.marker") && said[1].contains("a.json"), "{said:?}");
     }
 
     #[test]
