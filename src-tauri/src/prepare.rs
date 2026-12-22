@@ -567,11 +567,14 @@ fn one(app: &tauri::AppHandle, st: &Arc<AppState>, s: &Subject, id: &str) -> Res
                 game_exe_name: cfg.game_exe_name.clone(),
             };
             let found = setup::run(&ids, &ctx);
-            let bad: Vec<String> = found
+            let mut bad: Vec<String> = found
                 .iter()
                 .filter(|c| matches!(c.status, setup::Status::Bad | setup::Status::Warn))
                 .map(|c| format!("{}: {}", c.title, c.detail))
                 .collect();
+            if crate::run::dlss5_not_ready(&st.root, &s.kind, &s.inst, &s.player) {
+                bad.push(tr!("prepare.dlss5_not_ready").to_string());
+            }
             // Only missing game files make the rest pointless.
             let stops = found.iter().any(|c| c.id == "gamefiles" && c.status == setup::Status::Bad);
             Ok(match (stops, bad.is_empty()) {

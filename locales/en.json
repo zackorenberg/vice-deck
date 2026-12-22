@@ -1268,6 +1268,7 @@
   "layertypes.unknown_placeholder": "{token} isn't something Vice Deck can fill in",
   "layertypes.unknown_field": "nothing reads the field {field}: check its spelling",
   "prepare.nothing_for_layer": "{name} has nothing to prepare",
+  "prepare.dlss5_not_ready": "DLSS 5 is on, but some of its files are missing. Preparing goes on without it. Play won't start until you get them (Tools → DLSS 5) or turn it off.",
   "prepare.stopped": "Stopped. Prepare carries on with this step.",
   "prepare.already_running": "A preparation is running: wait for it, or stop it first",
   "prepare.lost_the_run": "The step ended without a result",

@@ -466,6 +466,13 @@ pub fn reshade_profile(inst: &Install, player: &Player) -> Option<String> {
     dlss5_pick(inst, player).filter(|v| !v.is_empty())
 }
 
+/// Whether DLSS 5 is chosen on a layer that offers it, but its files aren't all there.
+pub fn dlss5_not_ready(root: &Root, kind: &Kind, inst: &Install, player: &Player) -> bool {
+    dlss5_pick(inst, player).is_some()
+        && kind.launch_options.iter().any(|o| o.key == "dlss5")
+        && !crate::dlss5::status(&root.resolve(&inst.exe)).ready
+}
+
 /// DLSS 5 for this run: with the `dlss5` launch option on, the environment that points the layer
 /// at `dlss5\` (and ReShade copied where it can't be pointed); off, earlier copies turned off.
 fn dlss5_for_run(
@@ -861,7 +868,15 @@ pub fn start(app: AppHandle, state: Arc<AppState>, l: Launch) -> Result<RunInfo>
             fs::create_dir_all(pp.mods())?;
         }
         if l.mode != Mode::Translate {
-            dlss5_env = dlss5_for_run(&root, &exe, &l.kind, &l.install, &l.player, &pp.mods())?;
+            dlss5_env = match dlss5_for_run(&root, &exe, &l.kind, &l.install, &l.player, &pp.mods()) {
+                // Nobody looks at the picture while pipelines are built, so DLSS 5 that isn't
+                // ready stops Play, and not hours of preparing.
+                Err(x) if l.mode == Mode::Preload => {
+                    crate::log(&root, &format!("{x:#} Preparing goes on without DLSS 5."));
+                    vec![]
+                }
+                r => r?,
+            };
         }
         if l.player.sync_larp_folder && l.mode == Mode::Play {
             match crate::larpdir::pull_here(&pp) {
