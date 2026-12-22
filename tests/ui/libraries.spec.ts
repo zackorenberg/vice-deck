@@ -104,11 +104,12 @@ test("what was typed on the layer page is still there after sharing a library", 
 });
 
 test("the libraries folder is on Options & paths, with a note inside OneDrive", async ({ page }) => {
-  await change(page, { inOneDrive: true, dir: "E:\\OneDrive\\libs" });
+  await change(page, { inOneDrive: true, outside: true, dir: "E:\\OneDrive\\libs" });
   await nav(page, "Options");
   const box = page.locator("#libraries-folder");
   await expect(box.locator("[data-libs-dir]")).toHaveText("E:\\OneDrive\\libs");
   await expect(box.locator("[data-libs-onedrive]")).toBeVisible();
+  await expect(box.locator("[data-libs-outside]")).toContainText("stays behind");
   await box.locator("[data-libs-default]").click();
   await page.locator("#libs-dir-copy").click();
   await expect(page.locator("#libraries-folder [data-libs-dir]")).toHaveText("C:\\L\\libraries");

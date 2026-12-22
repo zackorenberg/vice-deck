@@ -32,8 +32,20 @@ async function portableDialog() {
   const plan = await api.portablePlan().catch((e) => { closeModal(); throw e; });
   const req: PortableRequest = { dest: "", layers: plan.layers.map((l) => ({ id: l.id, cache: "small" })), library: true, profiles: true, players: false };
   const size = h("b", { id: "portable-size" });
+  // The shared libraries of the layers that are ticked go along with them.
+  const shared = h("div", { id: "portable-shared" });
+  const drawShared = () => {
+    const used = (plan.shared ?? []).filter((s) => s.layers.some((id) => req.layers.some((l) => l.id === id)));
+    const ready = used.filter((s) => s.bytes), not = used.filter((s) => !s.ready);
+    const bytes = used.reduce((a, s) => a + s.bytes, 0);
+    shared.replaceChildren(...[
+      ready.length ? h("p", { class: "muted small" }, tr("ui.portable.shared", { size: kb(bytes), names: ready.map((s) => s.label).join(", ") })) : null,
+      not.length ? h("p", { class: "warn small" }, tr("ui.portable.shared_not_ready", { names: not.map((s) => s.label).join(", ") })) : null,
+    ].filter(Boolean) as Node[]);
+    return bytes;
+  };
   const total = () => {
-    let b = 0;
+    let b = drawShared();
     for (const c of req.layers) {
       const l = plan.layers.find((x) => x.id === c.id)!;
       b += l.layerBytes + (c.cache === "whole" ? l.cacheBytes : c.cache === "small" ? l.smallBytes : 0);
@@ -78,7 +90,7 @@ async function portableDialog() {
     h("div", { class: "row" }, dest, btn(tr("ui.portable.choose"), async () => { const f = await pickFolder(); if (f) { req.dest = f; dest.value = f; } })),
     h("h3", {}, tr("ui.portable.step_what")), ...layerRows,
     h("p", { class: "muted small" }, tr("ui.portable.cache_about")),
-    plan.sharedBytes ? h("p", { class: "muted small", id: "portable-shared" }, tr("ui.portable.shared", { size: kb(plan.sharedBytes) })) : null,
+    shared,
     tick(tr("ui.portable.library"), req.library, (v) => (req.library = v), kb(plan.libraryBytes), "portable-library"),
     tick(tr("ui.portable.profiles"), req.profiles, (v) => (req.profiles = v), kb(plan.profilesBytes), "portable-profiles"),
     tick(tr("ui.portable.players"), req.players, (v) => (req.players = v), tr("ui.portable.players_note", { size: kb(plan.playersBytes) }), "portable-players"),

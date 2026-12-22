@@ -269,15 +269,30 @@ pub(crate) fn key(p: &Path) -> String {
     p.display().to_string().replace('/', "\\").to_lowercase()
 }
 
+/// The list of placed files. In a portable folder what is inside it is written from there
+/// (`.\\layers\\...`), so the list is still right once the folder is moved.
+fn read_placed(root: &Root) -> Placed {
+    let mut l: Placed = read_json(&placed_path(root)).unwrap_or_default();
+    let at = key(&root.root);
+    l.files = l.files.into_iter().map(|(k, v)| (k.strip_prefix('.').map_or(k.clone(), |r| format!("{at}{r}")), v)).collect();
+    l
+}
+
+fn write_placed(root: &Root, l: Placed) -> Result<()> {
+    let at = key(&root.root);
+    let inside = |k: &str| k.strip_prefix(&at).filter(|r| root.portable && r.starts_with('\\')).map(|r| format!(".{r}"));
+    let files = l.files.into_iter().map(|(k, v)| (inside(&k).unwrap_or(k), v)).collect();
+    write_json(&placed_path(root), &Placed { version: 1, files }, false)
+}
+
 /// Runs `f` with the list of placed files, and saves it when it changed.
 fn with_placed<T>(root: &Root, f: impl FnOnce(&mut Placed) -> T) -> T {
     let _g = LISTS.lock().unwrap_or_else(|p| p.into_inner());
-    let mut l: Placed = read_json(&placed_path(root)).unwrap_or_default();
+    let mut l = read_placed(root);
     let before = serde_json::to_string(&l.files).unwrap_or_default();
     let r = f(&mut l);
     if serde_json::to_string(&l.files).unwrap_or_default() != before {
-        l.version = 1;
-        if let Err(x) = write_json(&placed_path(root), &l, false) {
+        if let Err(x) = write_placed(root, l) {
             crate::log(root, &format!("placed-files.json: {x:#}"));
         }
     }
@@ -310,7 +325,8 @@ fn put_state(l: &Placed, src: &Path, sha: &str, target: &Path) -> Put {
     match l.files.get(&key(target)) {
         // A link to a shared file that has been replaced since.
         Some(r) if r.linked && Some(&r.file_id) == id.as_ref() => Put::Waiting,
-        Some(r) if !r.linked => match have() {
+        // A link becomes a copy when its folder is moved to another drive.
+        Some(r) => match have() {
             h if h.eq_ignore_ascii_case(sha) => Put::Copied,
             // The shared version changed; the copy is still the one that was made.
             h if h.eq_ignore_ascii_case(&r.sha256) => Put::Waiting,
@@ -739,8 +755,12 @@ pub fn repair(root: &Root, cfg: &Config, id: &str, version: &str) -> Result<()> 
 /// Uses another folder. `copy`: the good files go there too, each one checked; the old folder
 /// stays as it is. Returns the number of files copied.
 pub fn copy_to(root: &Root, from: &Path, to: &Path) -> Result<usize> {
+    copy_some(root, from, to, |_| true)
+}
+
+fn copy_some(root: &Root, from: &Path, to: &Path, take: impl Fn(&Lib) -> bool) -> Result<usize> {
     let mut n = 0;
-    for lib in catalog() {
+    for lib in catalog().into_iter().filter(take) {
         let (_, files) = looked(from, &lib, Look::Changed);
         for f in files.iter().filter(|f| f.state == State::Ready) {
             let (src, dest) = (lib.dir(from).join(&f.name), lib.dir(to).join(&f.name));
@@ -779,16 +799,77 @@ fn used_by<'a>(layers: &[(&'a Install, Kind)], lib: &Lib) -> Vec<&'a Install> {
         .collect()
 }
 
-/// For a portable copy of these layers: each shared library they use, as (folder, place inside
-/// the libraries folder).
-pub fn for_copy(root: &Root, cfg: &Config, kinds: &Kinds, ids: &[String]) -> Vec<(PathBuf, PathBuf)> {
+/// One shared library a portable copy takes along.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Take {
+    pub label: String,
+    /// The layers that use it (ids).
+    pub layers: Vec<String>,
+    pub bytes: u64,
+    /// False when it is missing or damaged here: the copy's layers can't use it either.
+    pub ready: bool,
+    #[serde(skip)]
+    id: String,
+    #[serde(skip)]
+    version: String,
+    /// Its folder, and its place inside the libraries folder.
+    #[serde(skip)]
+    pub dir: PathBuf,
+    #[serde(skip)]
+    pub place: PathBuf,
+    /// Wrong files, which stay behind.
+    #[serde(skip)]
+    pub bad: Vec<PathBuf>,
+}
+
+/// For a portable copy of these layers: each shared library they use, wherever the libraries
+/// folder is.
+pub fn for_copy(root: &Root, cfg: &Config, kinds: &Kinds, ids: &[String]) -> Vec<Take> {
     let base = dir(root, cfg);
-    let all = layers(root, cfg, kinds);
-    catalog()
-        .iter()
-        .filter(|l| l.dir(&base).is_dir() && used_by(&all, l).iter().any(|i| ids.contains(&i.id)))
-        .map(|l| (l.dir(&base), Path::new(&l.id).join(&l.version)))
-        .collect()
+    let mut all = layers(root, cfg, kinds);
+    all.retain(|(i, _)| ids.contains(&i.id));
+    let mut out = vec![];
+    for l in catalog() {
+        let users: Vec<String> = used_by(&all, &l).iter().map(|i| i.id.clone()).collect();
+        if users.is_empty() {
+            continue;
+        }
+        let (state, files) = looked(&base, &l, Look::Changed);
+        out.push(Take {
+            label: l.label().into(),
+            layers: users,
+            bytes: files.iter().filter(|f| f.state == State::Ready).map(|f| f.bytes).sum(),
+            ready: state == State::Ready,
+            dir: l.dir(&base),
+            place: Path::new(&l.id).join(&l.version),
+            bad: files.iter().filter(|f| f.state == State::Damaged).map(|f| l.dir(&base).join(&f.name)).collect(),
+            id: l.id,
+            version: l.version,
+        });
+    }
+    out
+}
+
+/// After the files of a portable copy are there: every library file is hashed (a wrong one is
+/// copied again), and the copy knows which files in its layers came from the libraries.
+/// `folders`: each layer's folder here and in the copy.
+pub fn finish_copy(root: &Root, cfg: &Config, dest: &Path, taken: &[Take], folders: &[(PathBuf, PathBuf)]) -> Result<()> {
+    let there = Root { exe_dir: dest.into(), root: dest.into(), portable: true };
+    copy_some(&there, &dir(root, cfg), &default_dir(&there), |l| taken.iter().any(|t| t.id == l.id && t.version == l.version))?;
+    let here = read_placed(root);
+    with_placed(&there, |list| {
+        for (k, r) in &here.files {
+            for (from, to) in folders {
+                let Ok(rest) = Path::new(k).strip_prefix(key(from)) else { continue };
+                let p = to.join(rest);
+                if p.is_file() {
+                    list.files.insert(key(&p), PlacedFile { linked: false, file_id: String::new(), ..r.clone() });
+                }
+            }
+        }
+    });
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -841,6 +922,8 @@ pub struct View {
     default_dir: String,
     custom: bool,
     in_one_drive: bool,
+    /// A portable Vice Deck with its libraries elsewhere: they stay behind when it is moved.
+    outside: bool,
     through_link: bool,
     libraries: Vec<LibraryView>,
     layers: Vec<LayerUse>,
@@ -915,6 +998,7 @@ fn view(root: &Root, cfg: &Config, kinds: &Kinds, how: Look) -> View {
         custom: !cfg.libraries_dir.trim().is_empty(),
         default_dir: default_dir(root).display().to_string(),
         in_one_drive: in_one_drive(&base),
+        outside: root.portable && !Path::new(&key(&base)).starts_with(key(&root.root)),
         through_link: through_link(&base),
         dir: base.display().to_string(),
         libraries,
@@ -988,7 +1072,7 @@ fn layer_view(root: &Root, cfg: &Config, kinds: &Kinds, inst: &Install) -> Vec<L
         let there = first.check.iter().any(|n| own_dir.join(n).is_file());
         let placed = match &l.place {
             Some(p) if shared => place_dir(p, &exe).map(|to| {
-                let list: Placed = read_json(&placed_path(root)).unwrap_or_default();
+                let list = read_placed(root);
                 let name = lib.first_file();
                 let sha = lib.files().next().map_or("", |f| f.2);
                 put_state(&list, &lib.dir(&base).join(name), sha, &to.join(name))
@@ -1558,5 +1642,81 @@ pub(crate) mod tests {
             assert!(l.files().all(|(.., s)| s.len() == 64), "{} {}", l.id, l.version);
             assert!(l.parts.iter().any(|p| !p.extra));
         }
+    }
+
+    fn copy_of(p: &Pc, dest: &Path, ids: &[&str]) -> (Root, Config, Vec<Take>) {
+        let ids: Vec<String> = ids.iter().map(|i| i.to_string()).collect();
+        let shared = for_copy(&p.root, &p.cfg, &p.kinds, &ids);
+        let req = crate::portable::Request {
+            dest: dest.display().to_string(),
+            layers: ids.iter().map(|id| crate::portable::LayerChoice { id: id.clone(), cache: "none".into() }).collect(),
+            shared: shared.clone(),
+            ..Default::default()
+        };
+        crate::portable::make(&p.root, &p.cfg, &req, &mut |_| {}).unwrap();
+        let there = Root { exe_dir: dest.into(), root: dest.into(), portable: true };
+        (there, read_json(&dest.join("config.json")).unwrap(), shared)
+    }
+
+    #[test]
+    fn a_portable_copy_has_the_libraries_wherever_they_were_and_its_layers_use_them() {
+        // In the portable folder, in app data (not portable), and in a folder that was picked.
+        for case in ["portable", "app data", "picked"] {
+            let mut p = pc(&[("one", "vodka"), ("two", "darner")]);
+            if case == "app data" {
+                p.root.portable = false;
+                p.root.exe_dir = p.t.path().join("program");
+            }
+            if case == "picked" {
+                p.cfg.libraries_dir = p.t.path().join("my libs").display().to_string();
+                fill(&p.base());
+                fs::remove_dir_all(default_dir(&p.root)).unwrap();
+            }
+            p.share(true);
+            assert!(p.place(0).is_empty());
+            let dest = p.t.path().join("copy");
+            let (root, cfg, shared) = copy_of(&p, &dest, &["one"]);
+            assert!(shared.iter().all(|s| s.ready && s.layers == ["one"]), "{case}");
+            assert!(!dest.join("libraries").join("d3d12").join("1.614.1").exists(), "only what its layers use");
+            assert_eq!(dir(&root, &cfg), dest.join("libraries"));
+
+            // On the other PC: nothing of this one is left, and the folder has another path.
+            let moved = p.t.path().join("other pc");
+            fs::rename(&dest, &moved).unwrap();
+            fs::remove_dir_all(p.base()).unwrap();
+            let q = Pc { root: Root { exe_dir: moved.clone(), root: moved.clone(), portable: true }, cfg, kinds: p.kinds.clone(), t: p.t };
+            let env = q.env(0, &[]);
+            for v in ["LARP_DLSS_PATH", "LARP_FSR_PATH", "LARP_XESS_PATH"] {
+                assert!(Path::new(&env[v]).starts_with(&moved), "{case}: {v}={}", env[v]);
+                assert!(Path::new(&env[v]).exists(), "{case}: {v}={}", env[v]);
+            }
+            assert!(q.place(0).is_empty());
+            // The file beside the exe is known as one Vice Deck put there: a later version replaces it.
+            let sdk = q.root.resolve(&q.cfg.installs[0].exe).parent().unwrap().join("D3D12").join("D3D12Core.dll");
+            let src = q.base().join("d3d12").join("1.620.2").join("D3D12Core.dll");
+            assert_eq!(put_state(&read_placed(&q.root), &src, &sha("D3D12 D3D12Core.dll"), &sdk), Put::Copied, "{case}");
+            let newer = q.t.path().join("newer.dll");
+            write(&newer, "newer");
+            assert_eq!(put_state(&read_placed(&q.root), &newer, &sha("newer"), &sdk), Put::Waiting, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_portable_copy_leaves_a_wrong_library_behind_and_says_so() {
+        let mut p = pc(&[("one", "vodka")]);
+        p.share(true);
+        let wrong = p.base().join("dlss").join("310.9.16").join("nvngx_dlss.dll");
+        write(&wrong, "something else");
+        let dest = p.t.path().join("copy");
+        // A bad file from an earlier try is there already.
+        let left = dest.join("libraries").join("fsr");
+        let fsr = catalog().into_iter().find(|l| l.id == "fsr").unwrap();
+        let (_, name, good) = fsr.files().next().unwrap();
+        write(&left.join(&fsr.version).join(name), "half a file");
+        let (_, _, shared) = copy_of(&p, &dest, &["one"]);
+        assert!(shared.iter().any(|s| !s.ready));
+        assert!(!dest.join("libraries").join("dlss").join("310.9.16").join("nvngx_dlss.dll").exists());
+        assert_eq!(fs::read_to_string(&wrong).unwrap(), "something else", "nothing here changes");
+        assert_eq!(sha256_file(&left.join(&fsr.version).join(name)).unwrap(), good);
     }
 }

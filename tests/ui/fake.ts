@@ -285,7 +285,7 @@ export function fakeState() {
         case "pipeline_library": return { folder: "C:\\L\\pipeline-library", pipelines: 6410, bytes: 52_000_000, sources: [{ layer: "VODKA 0.7.0", time: "2026-12-18T10:00:00Z", added: 6410 }] };
         case "pipeline_seed": return 120;
         case "pipeline_collect_all": return 0;
-        case "portable_plan": return { layers: [{ id: "vodka-070", name: "VODKA 0.7.0", layerBytes: 40_000_000, smallBytes: 900_000_000, cacheBytes: 9_000_000_000 }], libraryBytes: 52_000_000, profilesBytes: 20_000, playersBytes: 300_000_000 };
+        case "portable_plan": return { shared: [{ label: "NVIDIA DLSS", layers: ["vodka-070"], bytes: 100_000_000, ready: true }, { label: "AMD FSR", layers: ["vodka-070"], bytes: 0, ready: false }], layers: [{ id: "vodka-070", name: "VODKA 0.7.0", layerBytes: 40_000_000, smallBytes: 900_000_000, cacheBytes: 9_000_000_000 }], libraryBytes: 52_000_000, profilesBytes: 20_000, playersBytes: 300_000_000 };
         case "portable_make": return String((a.req as { dest: string }).dest);
         case "find_component_files": return [{ path: "D:\\other\\dlss\\nvngx_latewarp.dll", bytes: 2_000_000, known: true, layer: "VODKA 0.7.6" }];
         case "import_component_file": return "D:\\vodka\\dlss\\nvngx_latewarp.dll";
