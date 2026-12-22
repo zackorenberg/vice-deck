@@ -52,7 +52,7 @@ The [user guide](docs/USER-GUIDE.md) covers every screen.
 ## Requirements
 
 - Windows 10 or 11, 64-bit.
-- A layer (VODKA or larp) and the game files it runs.
+- A layer (VODKA, larp, Suspect and others) and the game files it runs.
 - For DLSS, an NVIDIA RTX card. DLSS 5 requires an RTX 20 series card or newer and, for its 310.9.16 model, NVIDIA driver 615 or newer.
 
 ## Safety

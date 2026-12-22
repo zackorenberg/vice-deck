@@ -591,7 +591,7 @@
   "ui.found.undocumented": "Found in the program, not documented: set it only if you know what it does.",
   "ui.found.unset": "not set",
   "ui.found.values": "Values: {v}",
-  "ui.gettingStarted.add_a_layer_install_vodka_or": "Add a layer (VODKA or larp)",
+  "ui.gettingStarted.add_a_layer_install_vodka_or": "Add a layer (VODKA, larp, Suspect…)",
   "ui.gettingStarted.bring_in_saves_you_already_have": "Bring in saves you already have (optional)",
   "ui.gettingStarted.choose_the_game_folder": "Choose the game folder",
   "ui.gettingStarted.getting_started": "Getting started",
