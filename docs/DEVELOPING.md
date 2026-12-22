@@ -10,8 +10,8 @@ Requirements: Rust (stable), Node 22, and the WebView2 runtime.
 ```powershell
 npx --yes pnpm@10 install --frozen-lockfile
 npx --yes pnpm@10 tauri build     # exe: src-tauri\target\release\vice-deck.exe
-cd src-tauri; cargo test          # 80 tests: saves, sync, updates, detection, checks, crashes, options, mods, DLSS 5, ReShade profiles
-npx --yes pnpm@10 test:ui         # 41 UI tests in Edge over a fake back end
+cd src-tauri; cargo test          # 140 tests: saves, sync, updates, detection, checks, crashes, options, mods, DLSS 5, ReShade profiles
+npx --yes pnpm@10 test:ui         # 75 UI tests in Edge over a fake back end
 ```
 
 Four Rust tests read real layer folders, a real save library and the real PC (layer detection,
@@ -22,7 +22,8 @@ The UI tests (`tests/ui`, `playwright.config.ts`) start the Vite dev server and 
 `tests/ui/harness.html`, which loads the real UI with Tauri's IPC mocked by `tests/ui/fake.ts`.
 They cover the tools, PC checks and fixes, install files, options, launch options, mods, the
 checks before Play, FPS, minimized play, the end-of-run panels, the Play panel's switches,
-sharing for sync, the Saves window, VISE and DLSS 5. None of it is part of
+sharing for sync, the Saves window, VISE, DLSS 5, shared libraries, layer types, Show command,
+Settings and the layer page. `UI_PORT` picks another port than 1431, for two copies at once. None of it is part of
 `vite build` or the release. They use the installed Microsoft Edge, so nothing is downloaded.
 
 For development, `npx pnpm@10 tauri dev` runs the launcher with hot reload. The environment
@@ -68,7 +69,7 @@ into the interface and the back end reads it with `include_str!`, so it ships in
 - `{name}` is replaced by a value. `{n|one form|other form}` picks the first form when `n` is 1:
   `"{n|{n} save|{n} saves} archived"`.
 - `npx pnpm@10 check:strings` (also run by `pnpm build`, so by every release) fails on any
-  text left in `src/main.ts` or the Rust sources outside the locale file, on keys used but
+  text left in a `src/*.ts` file or the Rust sources outside the locale file, on keys used but
   missing from it, and on keys no longer used. Code values that look like words go in
   `scripts/strings-allowed.txt`.
 - Another language is a second file with the same keys. Both `src/i18n.ts` and `i18n.rs` have
@@ -138,7 +139,22 @@ into the interface and the back end reads it with `include_str!`, so it ships in
 - **`perf.rs`:** the session's frame rate, and its details (per-report samples, draws per
   frame, bands and the slowest moments), written as `run-<time>.perf.json`.
 - **`main.rs`:** the commands the UI calls.
-- **`src/main.ts`, `src/api.ts`, `src/style.css`:** the UI, plain TypeScript with no framework.
+- **`preview.rs` + `src/startcmd.ts`:** Show command: the start Play would make, put together by
+  `run::assemble` itself, with the place each variable comes from.
+- **`trash.rs` + `src/trash.ts`:** the `_to_delete` folders: sizes, and emptying the ones that
+  don't hold copies of saves. It erases only names it was given, and never follows a link.
+- **The interface** is plain TypeScript with no framework, one flat folder (`check:strings` reads
+  `src/*.ts`):
+  - `main.ts`: the state, the page frame, events, and the Play, Settings, Layers, Options & paths
+    and Running pages. The other pages read its state and change it through the `set…` functions
+    near its top.
+  - `saves.ts` (Saves window, sync, the way to Play), `profiles.ts` (making profiles, ReShade
+    profiles), `tools.ts` (Tools, Troubleshooting), `mods.ts` (Mods and DLSS 5 dialogs),
+    `details.ts` (frame-rate details, check rows).
+  - `ui.ts`: what every page is built from: `h`, buttons, toasts, dialogs, `ask`, `askText`,
+    pickers, and `form`, which keeps what was typed when a page is drawn again.
+  - `files.ts`: the one table of a layer's files. `api.ts`: the commands and their types.
+    `style.css`: the look.
 - **`scripts/make-release.ps1`:** the release package.
 - **`tests/ui/`:** UI tests and their fake back end (development only).
 

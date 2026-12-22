@@ -15,6 +15,7 @@ The full manual. For an overview, see the [README](../README.md).
 8. [The archive](#the-archive)
 9. [Layers](#layers)
    - [The layer page](#the-layer-page)
+   - [Adding a layer type](#adding-a-layer-type)
 10. [Options and paths](#options-and-paths)
 11. [Tools](#tools)
 12. [PC checks](#pc-checks)
@@ -86,7 +87,7 @@ Inside the launcher's data folder (the exe's folder in portable mode):
 | `chapters.json` | The chapter list used to sort the archive. Written on first start. You can edit it. |
 | `layer-types\` | Layer types you added, one `.json` each ([how](LAYER-TYPES.md)) |
 | `profiles\<id>.json` | Settings profiles |
-| `schemas\<layer>.json` | Each layer's settings descriptions, read from its own `settings.ini` comments |
+| `schemas\<layer>.json` | Each layer's settings list, read from its own `settings.ini` comments |
 | `schemas\options-<sha>.json` | What "Look for options" found in a layer's exe (kept per exe build) |
 | `layers\<layer>\data\` | The layer's own data folder: the untouched `settings.ini` it wrote (its settings list's source) and its other ini files. Never saves. |
 | `libraries\<library>\<version>\` | The shared libraries (DLSS, Streamline...), unless another folder is chosen. `library.json` beside them says what was checked. |
@@ -94,7 +95,7 @@ Inside the launcher's data folder (the exe's folder in portable mode):
 | `pipeline-library\` | Every pipeline any layer found (`drawn-pipelines.txt` and the others), and `sources.json` |
 | `players\<id>\` | One folder per player (below) |
 | `logs\launcher.log`, `logs\sync.log` | The launcher's own log, and the sync log |
-| `_to_delete\` | Anything the launcher "deletes" is moved here. Empty it yourself. |
+| `_to_delete\` | Anything the launcher "deletes" is moved here. See its size and empty it under [Tools](#moved-not-deleted). |
 
 A player's folder `players\<id>\`:
 
@@ -116,20 +117,15 @@ A player's folder `players\<id>\`:
    `target\release`, or an unzipped release) and the form fills in. See [Layers](#layers).
    **Find layers next to the launcher** does the same for every `larp*` / `vodka*` folder up to
    three levels above the launcher.
-2. **Paths & import.** Set the game folder (the one with `game_scarlett_master.exe`), and the
+2. **Options & paths.** Set the game folder (the one with `game_scarlett_master.exe`), and the
    save-manager folder if you want to import its library.
-3. **Players → +.** Name the player. In **Paths & import**:
+3. **Play → +.** Name the player. Saves you already have come in under **Options & paths →
+   Import into <player>**:
    - **larp's default folder** copies your current saves into the player.
    - **Import library** copies `save-manager\library` into the player's archive.
-4. **Settings → + From a settings.ini…** turns an existing `settings.ini` into a profile.
-   **Read schema from a settings.ini…** gives each layer its key names, descriptions and
-   allowed values. It reads the layer's own `settings.ini` first: in `data\7952987A\` beside
-   the layer's exe when that `data` folder exists (a portable layer), else in the layer's own
-   folder under `%LOCALAPPDATA%` (`larp\data` for larp, `victory\data` for MiniXS,
-   `darner\data` for Darner, `leonida\data` for mandy). VODKA has no folder there of its own
-   (`larp\data` is larp's, and the `settings.ini` in it is larp's), so for a VODKA without a
-   `data` folder beside its exe you always pick the file, in the data folder that VODKA uses.
-   The layer writes that file the first time it runs; until then, you pick one.
+4. **Prepare**, on Play. It makes the layer's settings list if there is none yet, then gets the
+   shaders and pipelines ready. See [Prepare](#prepare). To use settings you already have,
+   **Settings → + From a settings.ini…** turns the file into a profile.
 5. **Perform PC and layer checks.** Tools → **Run all** under PC checks, then **Check layer
    files**. Adding a layer already checks its files and offers the checks that need
    administrator rights; the **Getting started** panel on Play keeps this step open until both
@@ -148,41 +144,40 @@ overrides. The cards on **Play** show:
 - when the player last played;
 - the sync state, for synced players.
 
-Click a card to select that player. Under the cards, the player's **Play panel** has the
-choices that matter before a run, each saved for that player as soon as it changes:
+Click a card to select that player, or move to it with Tab and press Enter. Under the cards, the
+player's **Play panel** has everything that belongs to a run. Each choice is saved for that player
+as soon as it changes:
 
-- **Layer**, **Profile** and **Console**;
+- **Layer**, **Profile** and **Console**. The layer everyone uses by default is at the top of the
+  screen.
+- **Quality preset**: writes a few settings for this player. Press the lit one again to undo it.
 - **Mods** (the layer's folder, the player's own folder then the layer's, or none), with
-  **Manage…** for the mod list;
-- **DLSS 5 (experimental)**: on, off or the layer's choice, with **Set up…** for its files.
-  It says when the files aren't set up;
+  **Manage…** for the mod list.
+- **DLSS 5 / ReShade (experimental)**: the profile's choice, off, or on with one of the setups,
+  with **Set up…** for its files. It says when the files aren't set up.
+- **larp's own save folder**: keep `%LOCALAPPDATA%\larp\data` in step with this player.
+- **Save manager**: also copy this player's archived saves into the save manager's `library`
+  folder (the Save-manager folder under Options & paths). Saves it already has (same hash) are
+  skipped, and nothing already there is changed. Ticking it copies everything missing straight
+  away; after that, new saves are copied at the end of each session.
+- **Sync between PCs**: share the player, or see how it stands.
 - **While playing:** show FPS and frame time, and minimize the launcher. These are for every
-  player, and are also under Options & paths;
+  player, and are also under Options & paths.
 - **Launch options**, folded underneath: resolution, DLSS preset and the rest. The fold stays
   open while you change them.
 
-Then **Back up now**, **Prepare** and **▶ Play**. The same choices are also in the player's ⋯
-dialog.
+Above them are **Show command**, **Back up now**, **Prepare** and **▶ Play**, and any warning, such
+as no layer or the game exe not being found.
 
 The card's buttons:
 
 - **Saves:** live slots, every archived save, and backups (see [The archive](#the-archive)).
 - **Settings:** this player's overrides.
-- **⋯:** edit the player.
+- **⋯:** the player itself:
   - **Name** and **Colour**.
-  - **Layer:** which layer this player uses. The default is the one chosen at the top of
-    the Play screen.
-  - **Console:** Series X or Series S, or the layer's own setting.
   - **Locked:** restores then need the player's name typed.
-  - **Save manager:** also copy this player's archived saves into the save manager's `library`
-    folder (the Save-manager folder under Paths). Saves it already has (same hash) are skipped,
-    and nothing already there is changed. Ticking it copies everything missing straight away;
-    after that, new saves are copied at the end of each session.
   - **Sync**, when a sync folder is set.
   - **Delete:** moves the whole player folder to `_to_delete`. You type the name to confirm.
-
-The panel under the cards has the selected player's profile, **Back up now**, **Prepare**
-and **▶ Play**, plus any warnings, such as no layer or the game exe not being found.
 
 ## Playing
 
@@ -205,7 +200,19 @@ and **▶ Play**, plus any warnings, such as no layer or the game exe not being 
 6. While a game runs, **Live log** (next to Stop) turns the reading of its lines on or off. Off,
    the log, progress and FPS on the Running screen pause and the launcher does no work per line.
    The log file is still written in full, and when the game exits the launcher reads it for
-   errors and the session's FPS as usual. A warm-up (Tools) always shows its progress.
+   errors and the session's FPS as usual. A preparation always shows its progress.
+
+### Show command
+
+**Show command** shows exactly what Play would start for this player: the command line, the folder
+it starts in, and every variable with where it comes from (the layer type, the shared libraries,
+Options & paths, the layer, the profile, the player or DLSS 5). It is put together the same way as
+a real start, from what is saved, and starts nothing. **Copy command** copies the line; **Copy as a
+.cmd file** copies text that sets the variables too, to save as a `.cmd` and run by hand. A start by
+hand skips what Play does around it: it writes no `settings.ini`, puts no shared file in place and
+makes no backup.
+
+The same window is on a layer's page, under **Launch options → Command line**.
 
 ### Prepare
 
@@ -219,7 +226,7 @@ player's name says how things stand:
   for (on VODKA: depth of field, vignette, dark edges and heat haze).
 - **Partly prepared:** it was stopped or a step failed. Prepare carries on with the unfinished step.
 
-You can always play, whatever it says. The button offers:
+You can always play, whatever it says. The button (also on Tools, and on the layer's page) offers:
 
 - **Quick** (recommended): the shaders, and the pipelines earlier games used.
 - **Full:** everything the layer knows. Much longer. Layers with one way to prepare show one choice.
@@ -240,7 +247,7 @@ the file stops changing (three minutes at most) and reads the settings list from
 For a Play session, the launcher does the following:
 
 1. **Backs up** the whole saves folder into `backups\saves-<time>.zip`. It keeps the newest 60
-   (set under Paths) plus any you pinned. Older ones move to `backups\_pruned`.
+   (set under Options & paths) plus any you pinned. Older ones move to `backups\_pruned`.
 2. **Archives** every slot whose save is new. A save's identity is the SHA-256 of its data
    blob, the same as `saves.ps1`, so each distinct save is kept once.
 3. **Compares settings.** If you changed settings in the game, the **Last run** panel lists each
@@ -275,17 +282,21 @@ For a Play session, the launcher does the following:
 
 - A **profile** is a named set of `settings.ini` values. One profile is the default, and each
   player can pick another.
-- A player's **overrides** sit on top of its profile. Each key shows where its value comes
-  from: an override, the profile, or the layer default. **Clear override** removes one.
-- The editor reads each layer's **schema** from the layer's own `settings.ini` comments:
+- A player's **overrides** sit on top of its profile. **Clear override** removes one.
+- **Under each value it says where it comes from:** set here, the profile, a quality preset, or the
+  layer's default. When a launch variable wins over the setting, it names the place that sets it
+  (Options & paths, the layer, its launch options, the profile or the player) and the line.
+- **Changed only** leaves only the settings that aren't the layer's default here. **Search** works
+  with it, on names and descriptions.
+- Each layer has its own **settings list**, read from the comments in the `settings.ini` it writes:
   - label and description;
   - allowed values, shown as a list or as free entry for ranges;
   - when the change takes effect;
-  - which `LARP_*` variable overrides the key.
+  - which `LARP_*` variable wins over the key.
 
-  If that variable is set on a layer, the editor marks the key as overridden by the
-  environment.
-- Keys the layer's schema doesn't know are listed separately and are never written.
+  Prepare makes the list when it is missing, and **Make it now** makes it without preparing.
+  **Read the settings list from a settings.ini…** takes one from a file you pick.
+- Keys the layer's list doesn't have are listed separately and are never written.
 - **Duplicate**, **Rename**, **Delete** and **Make default** are on each profile.
 
 ### Making profiles
@@ -427,11 +438,12 @@ the way the game itself saves.
 ## Layers
 
 A layer here is one build of a translation layer on this PC: VODKA, larp or a fork of either,
-MiniXS, Darner or mandy.
+MiniXS, Darner, mandy, or a type you added. The table shows each one's name, type, cache folder
+and status. For each layer Vice Deck keeps:
 
 - name and type (VODKA, larp, larp-more-better, MiniXS, Darner, mandy, or one you added);
 - the exe;
-- the cache folder, which can be shared by layers of the same kind;
+- the cache folder, which can be shared by layers of the same type;
 - optional shader-replace, DLSS, Streamline and SDL paths;
 - an optional **DLSS 5 / ReShade folder**: where the layer keeps its DLSS 5 files and ReShade
   (`reshade\` inside it). Left empty, it is `dlss5\` beside the exe. The DLSS 5 dialog, the
@@ -453,10 +465,12 @@ One layer is the default. Each player can use another.
 **Edit** opens the layer's page, with tabs. **Save** keeps the changes of every tab; **Cancel**
 drops them.
 
-- **Basics:** name, kind, exe, cache folder, **the layer's own data folder** (empty =
+- **Basics:** name, type, exe, cache folder, **the layer's own data folder** (empty =
   `layers\<layer>\data`), console, **the layer's own log file**, make default.
-- **Files:** every file the layer can use (Agility SDK, DLSS, Frame Warp, Streamline, FSR,
-  XeSS, SDL, DLSS 5...), found or missing, and for each:
+- **Files:** one table of every file the layer can use (Agility SDK, DLSS, Frame Warp, Streamline,
+  FSR, XeSS, SDL, DLSS 5...): found or missing, whether it **comes from** the shared libraries, a
+  folder of its own or beside the exe, and what the check says. **Check** on the Layers page and
+  Tools → **Check layer files** show the same table without the choices. For each file:
   - **Where it is:** Automatic, or a folder you choose;
   - **How the layer gets it:** *Told where it is* (its variable, such as `LARP_DLSS_PATH`), or
     *Copied into* a folder beside the exe (such as `dlss\` for a layer with DLSS 5 built in)
@@ -477,7 +491,8 @@ drops them.
     others are marked "in the program". A value typed there is passed for every player on the
     layer. It is done once per exe build; **Look again** redoes it.
   - **Command line:** extra arguments for the layer (before `--`) and for the game (after it),
-    the arguments the layer's help lists with **Add**, and the command Play runs. `--execute`
+    the arguments the layer's help lists with **Add**, the command line as it stands, and **Show the full command**
+    (see [Show command](#show-command)). `--execute`
     and `--console` are refused (Vice Deck sets them).
   - **From every layer:** the lines set under Options & paths, with a tick to leave one out for
     this layer.
@@ -488,38 +503,39 @@ drops them.
   `7952987A\menu_style.ini`) with a field per key for this layer's value. Settings profiles have
   the same section. A value set is written into the player's copy before each Play and Prepare
   (profile over layer); a file with nothing set is left to the layer.
-- **Prepare & pipelines:** the single steps this layer has, and the **pipeline library**: how many of
-  its pipelines this layer doesn't have yet, and **Copy in** (the next Prepare builds them).
+- **Prepare:** how ready the layer is for the selected player, the **Prepare** button, each single
+  step with its own **Run**, and the **pipeline library**: how many of its pipelines this layer
+  doesn't have yet, and **Copy in** (the next Prepare builds them).
 
 ### MiniXS, Darner and mandy
 
-Each kind names its own settings with its own prefix, and Vice Deck uses that prefix for
+Each type names its own settings with its own prefix, and Vice Deck uses that prefix for
 everything it sets (game, cache and data folders, DLSS, Streamline, SDL, FSR, mods off, the
 launch options):
 
-| Kind | Exe | Prefix | Data when started on its own | Preload runs |
+| Type | Exe | Prefix | Data when started on its own | Prepare runs |
 | --- | --- | --- | --- | --- |
-| VODKA, larp | `vodka.exe`, `larp.exe` | `LARP_` | `%LOCALAPPDATA%\larp\data` | the layer's preload mode |
+| VODKA, larp | `vodka.exe`, `larp.exe` | `LARP_` | `%LOCALAPPDATA%\larp\data` | the layer's own preparation (VODKA `prepare-shaders`, larp `LARP_PRELOAD`) |
 | MiniXS | `MiniXS.exe` | `LARP_` | `%LOCALAPPDATA%\victory\data` | `LARP_PRELOAD`, like larp |
 | Darner | `darner.exe` | `DARNER_` | `%LOCALAPPDATA%\darner\data` | `darner.exe preload <game>` |
 | mandy | `leonida.exe` | `LEONIDA_` | `%LOCALAPPDATA%\leonida\data` | `leonida.exe first-start <game>` (the required shader step) |
 
 - All of them start the game with `run <game> --execute`, take the console the same way and keep
   saves in `<data folder>\7952987A\saves`, so players, the archive, backups and sync work the
-  same for every kind.
+  same for every type.
 - Their launch options are only the ones the layer really has: resolution (Darner and mandy take
   the five sizes 3840x2160, 2560x1440, 1920x1080, 1664x936 and 1280x720), DLSS preset,
   MFG-Unlocker, the performance overlay (not mandy), tearing and GPU crash diagnostics. DLSS 5 is
   for VODKA and larp only.
 - mandy's own launcher (`mandy-launcher.exe`) keeps its own settings and updates itself: Vice
   Deck runs `leonida.exe` directly and leaves the launcher alone.
-- An install's **Extra environment** lines are passed as written, so any of the layer's own
+- A layer's **Extra environment** lines are passed as written, so any of the layer's own
   settings can be set there with its own prefix.
 
 **Detect from a folder…** searches the folder you pick, four levels down, for `larp.exe`,
 `vodka.exe`, `MiniXS.exe`, `darner.exe` and `leonida.exe` (inside an older mandy checkout too,
 where it is built in `d3d12\target`), and fills in every field it can for each one. **Find
-installs next to the launcher** looks in folders whose names start with larp, vodka, minixs,
+layers next to the launcher** looks in folders whose names start with larp, vodka, minixs,
 darner, mandy or leonida. Both also know the exes and folder names of types you added:
 
 | Layout | Recognised by | Where the fields come from |
@@ -531,7 +547,7 @@ darner, mandy or leonida. Both also know the exes and folder names of types you 
 - The env script's `set "NAME=value"` lines are read, with `%~dp0` and earlier variables
   expanded. The cache, shader-replace, DLSS, Streamline and SDL paths come from the script first.
 - The console comes from `--console series-s` / `series-x` in the script.
-- Other `LARP_*` / `VODKA_*` settings in the script (or the kind's own prefix, such as
+- Other `LARP_*` / `VODKA_*` settings in the script (or the type's own prefix, such as
   `DARNER_*`), such as `LARP_RT` or
   `LARP_KEEP_GRAPHICS_PIPELINES`, go into **Extra environment**. Settings the launcher manages
   itself (game, data, bindings, and the path fields) are left out.
@@ -587,7 +603,7 @@ leave a line out on its Launch options tab.
 - **Players folder:** `.\players` by default.
 - **Backups kept per player:** 60 by default.
 - **Save-manager folder:** used to import its library, and as the destination for players with
-  **Save manager** ticked.
+  **Save manager** ticked on Play.
 - **Theme**.
 - **Import into <selected player>:**
   - **larp's default folder** or **Choose a saves folder…** copies a saves folder in. You can
@@ -601,19 +617,10 @@ leave a line out on its Launch options tab.
 
 These run for the selected player with its layer:
 
-- **Warm / preload pipelines:**
-  - VODKA watches the log and closes the layer once every queued pipeline is built.
-  - larp uses its preload mode and exits by itself.
-  - Progress and the estimated time left are shown while it runs.
-- **Prepare shaders: Full / Balanced / Fast** (VODKA's `prepare-shaders`):
-  - **Full** `--pipelines`: every shader and its pipelines. Every version knows it.
-  - **Balanced** `--prepare-mode balanced`: needs a VODKA that knows the option. One that
-    doesn't stops with an error, and the launcher says to use Full: it never silently falls
-    back.
-  - **Fast**: shaders only; pipelines are made while playing.
-  - At the end: "Shader preparation finished: done / total · cached · newly translated ·
-    pipelines · skipped". If the layer retired replacement shaders from the shader-replace
-    folder (a pack from another version), that is counted and shown too.
+- **Prepare:** the same button as on Play. See [Prepare](#prepare). While it runs, or after a step
+  on its own, the Running page shows what was done: "Shader preparation finished: done / total ·
+  cached · newly translated · pipelines · skipped". If the layer retired replacement shaders from
+  the shader-replace folder (a pack from another version), that is counted and shown too.
 - **Show active paths:** the layer's `config` command.
 - **Mods…:** see [Mods](#mods).
 - **Open data / cache folder**, **Open launcher logs**.
@@ -622,9 +629,9 @@ These run for the selected player with its layer:
   page opens, with what each one says it does and a **Run** button. See
   [Running a download script](#running-a-download-script).
 - **Shared libraries:** see [Shared libraries](#shared-libraries).
-- **NVIDIA shader cache:** see below.
+- **NVIDIA shader cache** and **Moved, not deleted**: see below.
 - **Pipeline library:** how many pipelines it holds and which layers added them. It fills by
-  itself after every game and preload on VODKA, larp, larp-more-better and MiniXS (the lists in
+  itself after every game and Prepare on VODKA, larp, larp-more-better and MiniXS (the lists in
   `<cache>\pipelines\`, never the compiled pipelines). **Collect from every layer now** fills it
   from every layer at once. A new layer is offered the library when it is added.
 - **Make a portable copy…:** a folder with Vice Deck, the layers you tick (each with its shaders
@@ -644,13 +651,30 @@ layer wrote, in `dxcache.json` in its own folder.
 Tick the groups to clear (for example Darner's, mandy's and MiniXS's) and press **Move the chosen
 files out**: they are moved to `%LOCALAPPDATA%\NVIDIA\_to_delete\DXCache-<time>\` (the same
 drive, so nothing is copied), and the other groups, such as VODKA's, stay. Nothing is deleted:
-empty that folder yourself when you no longer need the files. A layer compiles the moved shaders
+empty that folder when you no longer need the files (next section). A layer compiles the moved shaders
 again the next time it runs. It is refused while a game runs.
 
-- A layer shows up here only after it has run once from Vice Deck (Play, Preload or Prepare
-  shaders). A group nobody was seen writing is another program, or a run from outside Vice Deck.
+- A layer shows up here only after it has run once from Vice Deck (Play or Prepare). A group nobody was seen writing is another program, or a run from outside Vice Deck.
 - Layers whose exes share a name may share a group (the driver groups by program), so two VODKA
   builds can show up in the same group.
+
+### Moved, not deleted
+
+Vice Deck never deletes a file on its own: it moves it to a `_to_delete` folder, where it still
+takes up room. **Show** lists those folders with their size and what is in them:
+
+| Folder | What ends up there | Emptied from here |
+|---|---|---|
+| Vice Deck's folder | deleted players and profiles, replaced saves folders, removed mods and libraries | Yes |
+| Beside the program | older versions, after an update (when the data folder is elsewhere) | Yes |
+| NVIDIA shader cache files | what you moved out of the shader cache | Yes |
+| Copies of larp's own saves | what was in larp's save folder before a player was copied there | No, **Open folder** only |
+| Older saves in the sync folder | snapshots beyond the newest 30 | No, **Open folder** only |
+
+**Empty…** lists everything that will go, marks what holds saves, and asks first. This is the one
+place where Vice Deck erases files for good: they don't go to the Recycle Bin. Only what was in
+that list is erased, a link to another folder is removed without touching that folder, and it is
+refused while a game or a preparation runs.
 
 ## PC checks
 
@@ -774,7 +798,7 @@ over F10 for that run). They are passed even when the layer may not support them
 
 - a value the layer's list doesn't have is passed as it is;
 - an option the layer doesn't list at all (a profile's Ray tracing on Darner, say) is passed
-  under that layer's own prefix (`DARNER_RT`), with the value another layer kind gives it.
+  under that layer's own prefix (`DARNER_RT`), with the value another layer type gives it.
 
 A layer's options start at **Layer default** (nothing set). A player's start at **The
 layer's (…)**, showing what that is. A player's choice wins over the layer's. The values
@@ -801,7 +825,7 @@ Where each layer finds mods (read from their source, and checked with a test mod
   player chooses. The Layers page warns about it, the Mods window says so, and DLSS 5 refuses
   to start on it.
 
-- **Play panel → Mods** (also in the player dialog): *the layer's mods folder* (default), *this player's own folder,
+- **Play panel → Mods**: *the layer's mods folder* (default), *this player's own folder,
   then the layer's* (VODKA: the launcher sets `LARP_MODS_DIR` to `players\<id>\mods`), or
   *None* (`LARP_NO_MODS=1`).
 - **Manage…** (beside Mods in the Play panel, or Tools → Mods…): both folders, plus the other
@@ -835,8 +859,8 @@ zips, the ReShade setup exe or the files themselves) are used instead of downloa
 DLSS 5…** shows what's there, puts files you picked in the right place, copies DLSS from the
 layer's normal DLSS folder, and moves the DLSS 5 folder to `_to_delete`.
 
-**Turn it on** with the **DLSS 5** launch option: for every player in the layer's options, or
-for one player in their ⋯ dialog (or in Tools → DLSS 5). Off changes nothing. On, at each Play:
+**Turn it on** with **DLSS 5 / ReShade**: for one player on the Play panel (or in Tools → DLSS
+5…), or for everyone on a profile in the profile. Off changes nothing. On, at each Play:
 
 - `LARP_DLSS_PATH` points at `dlss5\`, so DLSS and the model come from there. Streamline
   (frame generation, Reflex) still comes from `streamline\`.
@@ -920,14 +944,14 @@ Sync is **optional and off** until you choose a sync folder.
 
 ### Turning it on
 
-1. On each PC, go to **Paths & import → Sync between PCs**:
+1. On each PC, go to **Options & paths → Sync between PCs**:
    - Choose a folder both PCs can see, for example a folder inside Dropbox or Google Drive, or
      a mapped network drive.
    - Give **This PC's name** something you'll recognise, such as "Main PC" or "Laptop".
    - Press **Save**.
 2. On the PC that has the saves, open the player's **⋯ → Share this player**. Its current
    saves are sent.
-3. On the other PC, go to **Paths & import → Shared players in the sync folder**.
+3. On the other PC, go to **Options & paths → Shared players in the sync folder**.
    - Pick **as a new player**, or **into <existing player>**, and press **Join**.
    - The saves come in on the next **Play** or **Sync now**.
    - If the existing player already has different saves, you'll be asked which side to keep.
@@ -1012,7 +1036,7 @@ The snapshot this PC's saves came from is marked "this PC's saves".
 
 - **⋯ → Stop syncing** turns sync off for one player on this PC. Its saves stay, and nothing in
   the folder changes.
-- **Turn sync off** under Paths turns it off for the whole PC. Shared players then can't start
+- **Turn sync off** under Options & paths turns it off for the whole PC. Shared players then can't start
   until it's back on, or until you stop syncing them.
 
 ### The sync folder
@@ -1043,7 +1067,8 @@ The snapshot this PC's saves came from is marked "this PC's saves".
   `lock (Laptop's conflicted copy).json`, counts as a lock held by the PC it names.
 - **PC identity.** Each PC has a random id in `config.json`. If a copied launcher folder starts
   on a different computer, it gets a new id.
-- **The log.** Everything sync does is written to `logs\sync.log`. **Paths → Open sync log**
+- **The log.** Everything sync does is written to `logs\sync.log`. **Options & paths →
+  Open sync log**
   opens it.
 
 ---
@@ -1056,7 +1081,7 @@ The snapshot this PC's saves came from is marked "this PC's saves".
    for example `D:\vice-deck`. It contains `portable.flag`, so all its data stays in
    that folder. Nothing from this PC comes with it.
 3. **Set up the other PC.** Do the [First setup](#first-setup) steps there: layers, game
-   folder. Then set the sync folder and a PC name under **Paths & import**.
+   folder. Then set the sync folder and a PC name under **Options & paths**.
 4. **Share from this PC.** Set the same sync folder here, then **⋯ → Share this player**.
 5. **Join on the other PC.** Join the player, then press **Play**. The saves should come in
    first.
@@ -1077,7 +1102,8 @@ saves into it, and share that player.
 
 - It never deletes a save, a player, a backup or a snapshot. Removals move to `_to_delete`,
   pruned backups go to `backups\_pruned`, and old snapshots go to the sync folder's
-  `_to_delete`.
+  `_to_delete`. Only **Empty…** under Tools erases anything, after showing the list and asking,
+  and never the folders with copies of larp's saves or sync snapshots.
 - It never writes saves while a layer is running, whether or not the launcher started it.
 - It never changes `%LOCALAPPDATA%\larp\data`, except for a player with **Keep larp's own save
   folder in step** turned on: then the player's saves are copied there after each session, and
