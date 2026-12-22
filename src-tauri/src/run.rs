@@ -2372,10 +2372,10 @@ mod tests {
                 .count(),
             6
         );
-        // PS5 Pro only on VODKA and larp-more-better, as Series X.
+        // PS5 Pro only on VODKA, Tequila and larp-more-better, as Series X.
         for (k, kd) in &kinds.kinds {
             let has = kd.console_profile("ps5-pro").is_some();
-            assert_eq!(has, k == "vodka" || k == "larp-more-better", "{k}");
+            assert_eq!(has, ["vodka", "tequila", "larp-more-better"].contains(&k.as_str()), "{k}");
         }
         let pro = vodka.console_profile("ps5-pro").unwrap();
         assert_eq!(pro.settings.len(), 47);
@@ -2411,6 +2411,39 @@ mod tests {
                 .unwrap()
                 .contains(&"{prepareConsoleArgs}".to_string())
         );
+    }
+
+    /// Tequila is built on VODKA but numbers its versions on its own and lacks some of its options.
+    #[test]
+    fn tequila_is_vodka_with_its_own_versions_and_options() {
+        let kinds = shipped();
+        let (t, v) = (&kinds.kinds["tequila"], &kinds.kinds["vodka"]);
+        assert_eq!((t.prefix(), &t.play, &t.preload.as_ref().unwrap().done_line), (v.prefix(), &v.play, &v.preload.as_ref().unwrap().done_line));
+        assert_eq!(t.default_data_parts(), v.default_data_parts());
+        let versions: Vec<_> = t.libraries.iter().map(|(k, l)| (k, &l.version)).collect();
+        assert_eq!(versions, v.libraries.iter().map(|(k, l)| (k, &l.version)).collect::<Vec<_>>());
+        // Its prepare-shaders has no --console, so it isn't asked about one.
+        assert!(t.translate_capabilities.is_none() && !crate::caps::asks(t));
+        // Not in its source: LARP_SDL, LARP_PRESENT_MAX_INFLIGHT and others.
+        for k in ["sdl_input", "present_max_inflight", "texture_async_upload", "geometry_fullest_first", "fix_rounded_point_samples", "fix_submerged_volume_columns", "fix_secondary_mip_bias"] {
+            assert!(v.launch_options.iter().any(|o| o.key == k) && !t.launch_options.iter().any(|o| o.key == k), "{k}");
+        }
+        // None of VODKA's version numbers are left: Tequila 0.5.2 has what VODKA 0.8.0 brought.
+        assert!(t.launch_options.iter().all(|o| o.since.is_empty() || o.since.starts_with("0.") && o.since.as_str() <= "0.5.2"));
+        let picked = |ver| {
+            let p = [("reflex_cpu_sleep", "never"), ("dlss_nr_legacy", "off"), ("subrender_workers", "8")];
+            let p = p.map(|(k, v)| (k.to_string(), v.to_string())).into();
+            let mut env = t.resolve_options_for(&Default::default(), &p, Some(ver)).env;
+            env.sort();
+            env.into_iter().filter_map(|(k, v)| Some(format!("{k}={}", v?))).collect::<Vec<_>>()
+        };
+        assert_eq!(picked((0, 5, 2)), ["LARP_NR_DIRECT_LEGACY=0", "LARP_REFLEX_CPU_SLEEP=never", "LARP_SUBRENDER_WORKERS=8"]);
+        assert_eq!(picked((0, 4, 3)), ["LARP_NR_DIRECT_LEGACY=0", "LARP_SUBRENDER_WORKERS=8"]);
+        // --prepare-mode came in 0.3.0.
+        assert_eq!(kinds.for_version("tequila", Some((0, 2, 0))).unwrap().prepare_modes["balanced"], ["--pipelines"]);
+        assert_eq!(kinds.for_version("tequila", Some((0, 5, 2))).unwrap().prepare_modes, v.prepare_modes);
+        let pro = &t.console_profile("ps5-pro").unwrap().settings;
+        assert_eq!((pro.len(), pro["vrs_enabled"].as_str(), pro["bvh_quality"].as_str()), (47, "off", "ultra"));
     }
 
     #[test]

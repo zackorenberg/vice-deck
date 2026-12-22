@@ -6,7 +6,7 @@ After adding or changing a file, press "Reload" on the Layers page.
 
 - A new "id" adds a type. Its layers are then found and started like any other.
 - The "id" of a type Vice Deck already has (darner, larp, larp-more-better, mandy, minixs,
-  vodka) changes only what the file lists. Everything else stays as it is.
+  tequila, victory, victory-suspect, vodka) changes only what the file lists. Everything else stays as it is.
 - A file with a mistake is left out. The Layers page says what is wrong with it.
 - To stop using a file, move it out of this folder and press Reload.
 

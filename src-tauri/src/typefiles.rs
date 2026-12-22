@@ -211,9 +211,9 @@ mod tests {
     use super::*;
     use std::fs;
 
-    const NEW: &str = r#"{ "format": 1, "id": "tequila", "label": "Tequila", "extends": "larp-family",
-        "detect": { "exeNames": ["tequila.exe"], "prefixInExe": "TEQUILA", "folderNames": ["tequila"] },
-        "prefixes": ["TEQUILA"] }"#;
+    const NEW: &str = r#"{ "format": 1, "id": "mezcal", "label": "Mezcal", "extends": "larp-family",
+        "detect": { "exeNames": ["mezcal.exe"], "prefixInExe": "MEZCAL", "folderNames": ["mezcal"] },
+        "prefixes": ["MEZCAL"] }"#;
 
     fn root(t: &tempfile::TempDir) -> Root {
         fs::create_dir_all(t.path().join("logs")).unwrap();
@@ -226,25 +226,25 @@ mod tests {
         let r = root(&t);
         assert_eq!(load(&r).kinds.len(), Kinds::built_in().kinds.len());
         assert!(dir(&r).join("README.txt").is_file());
-        fs::write(dir(&r).join("tequila.json"), NEW).unwrap();
+        fs::write(dir(&r).join("mezcal.json"), NEW).unwrap();
         fs::write(dir(&r).join("notes.txt"), "not a type").unwrap();
         let k = load(&r);
         assert_eq!(k.problems, []);
         // Nothing else is needed for its layers to be found.
-        let layer = t.path().join("tequila-1.0");
+        let layer = t.path().join("mezcal-1.0");
         fs::create_dir_all(&layer).unwrap();
-        fs::write(layer.join("tequila.exe"), "").unwrap();
+        fs::write(layer.join("mezcal.exe"), "").unwrap();
         assert_eq!(crate::detect::candidate_dirs(&k, t.path(), false), [layer.clone()]);
-        assert_eq!(crate::detect::detect(&k, &layer)[0].install.kind, "tequila");
+        assert_eq!(crate::detect::detect(&k, &layer)[0].install.kind, "mezcal");
 
         let v = view(&r, &k);
         assert_eq!((v.len(), v[0].state.as_str(), v[0].changes_built_in), (1, "new", false));
-        assert_eq!(v[0].commands[0].line, "tequila.exe run {gameExe} --execute {consoleArgs}");
+        assert_eq!(v[0].commands[0].line, "mezcal.exe run {gameExe} --execute {consoleArgs}");
         let admin: Vec<bool> = v[0].commands.iter().map(|c| c.admin).collect();
         assert_eq!(admin, [false, true], "the NVIDIA profile runs as administrator");
         mark_seen(&r, &k).unwrap();
         assert_eq!(view(&r, &load(&r))[0].state, "ok");
-        fs::write(dir(&r).join("tequila.json"), NEW.replace("Tequila", "Tequila 2")).unwrap();
+        fs::write(dir(&r).join("mezcal.json"), NEW.replace("Mezcal", "Mezcal 2")).unwrap();
         assert_eq!(view(&r, &load(&r))[0].state, "changed");
     }
 

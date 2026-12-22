@@ -13,7 +13,8 @@
       ],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "Device removed (the GPU driver reset)",
       "causes": [
@@ -44,7 +45,8 @@
       ],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "Device hung (the GPU stopped responding)",
       "causes": [
@@ -72,7 +74,8 @@
       ],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "Intentional abort",
       "causes": [
@@ -98,7 +101,8 @@
       "logPatterns": [],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "Engine breakpoint or assertion",
       "causes": [
@@ -123,7 +127,8 @@
       ],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "Windows page file too small or off",
       "causes": [
@@ -143,7 +148,8 @@
       ],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "No breadcrumbs (older logs)",
       "causes": [
@@ -162,7 +168,8 @@
         "the shader heap setting is not set"
       ],
       "kinds": [
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "VODKA: shader heap setting not set",
       "causes": [
@@ -185,7 +192,8 @@
       "logPatterns": [],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "30-second hang watchdog",
       "causes": [
@@ -210,7 +218,8 @@
       "logPatterns": [],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "Missing game file: ttdb_graphics.ttpf",
       "causes": [
@@ -234,7 +243,8 @@
       "logPatterns": [],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "Missing or damaged appdata0.rpf",
       "causes": [
@@ -259,7 +269,8 @@
       "logPatterns": [],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "Damaged .rpf archive",
       "causes": [
@@ -283,7 +294,8 @@
       "logPatterns": [],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "Game assertion with Native/DLAA",
       "causes": [
@@ -307,7 +319,8 @@
       "logPatterns": [],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "Crash in the NVIDIA driver or Frame Generation",
       "causes": [
@@ -334,7 +347,8 @@
       "logPatterns": [],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "Crash in the AMD shader compiler",
       "causes": [
@@ -358,7 +372,8 @@
       "logPatterns": [],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "Access violation inside game code",
       "causes": [
@@ -382,7 +397,8 @@
       "logPatterns": [],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "Illegal instruction",
       "causes": [
@@ -406,7 +422,8 @@
       ],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "Invalid Direct3D 12 SDK configuration",
       "causes": [
@@ -431,7 +448,8 @@
       ],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "Out of memory",
       "causes": [
@@ -452,7 +470,8 @@
       "logPatterns": [],
       "kinds": [
         "larp",
-        "vodka"
+        "vodka",
+        "tequila"
       ],
       "title": "GPU without ray tracing",
       "causes": [
