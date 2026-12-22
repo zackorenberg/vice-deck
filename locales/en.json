@@ -966,6 +966,7 @@
   "ui.prepare.step.check": "Check this PC",
   "ui.prepare.step.preload": "Build pipelines",
   "ui.prepare.step.reference": "Get the layer's settings list (the game opens for a moment)",
+  "ui.prepare.step.run": "Prepare shaders and build pipelines",
   "ui.prepare.step.seed": "Add the pipelines your other layers know",
   "ui.prepare.step.translate": "Prepare shaders",
   "ui.prepare.title": "Prepare {name}",

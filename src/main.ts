@@ -1579,7 +1579,7 @@ const STEP_MARK: Record<string, string> = { waiting: "○", running: "▶", done
 /** The steps of the running preparation, or of the last one. */
 function jobPanel(j: PrepareJob) {
   const name = (id: string) => {
-    const known = ["check", "reference", "seed", "translate", "preload"].find((k) => id === k || id.startsWith(`${k}:`));
+    const known = ["check", "reference", "seed", "translate", "preload", "run"].find((k) => id === k || id.startsWith(`${k}:`));
     return known ? tr(`ui.prepare.step.${known}`) : id;
   };
   return h("div", { class: "panel", id: "job" },

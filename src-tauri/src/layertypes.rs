@@ -231,7 +231,7 @@ fn check(id: &str, k: &Kind) -> Result<()> {
             bail!(tr!("layertypes.foreign_variable", name = v));
         }
     }
-    let patterns = k.progress.iter().map(|r| &r.pattern).chain(k.preload.iter().flat_map(|p| &p.done_regex));
+    let patterns = k.progress.iter().map(|r| &r.pattern).chain(k.preload.iter().chain(k.prepare_commands.values()).flat_map(|p| &p.done_regex));
     for p in patterns {
         regex::Regex::new(p).with_context(|| tr!("layertypes.bad_pattern", pattern = p))?;
     }

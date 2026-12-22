@@ -645,7 +645,8 @@ pub fn assemble(
         let was = env.iter().find(|(ek, _)| ek.eq_ignore_ascii_case(k)).map(|(_, v)| v.clone());
         put(env, k.to_string(), Some(was.map_or(v.clone(), |w| format!("{w}{by}{v}"))));
     }
-    let mut args = p.args.to_vec();
+    let cache = p.root.resolve(&p.inst.cache_dir).display().to_string();
+    let mut args: Vec<String> = p.args.iter().map(|a| a.replace("{cacheDir}", &cache)).collect();
     let mut layer_args = vec![];
     // Preparing shaders gets the same options as playing: some change the shaders.
     if matches!(p.mode, Mode::Play | Mode::Preload | Mode::Translate) {
@@ -726,8 +727,11 @@ pub fn tool_start(
         "play" => (Mode::Play, expand(&kind.play, cfg, root, console), vec![]),
         "reference" => (Mode::Reference, expand(&kind.play, cfg, root, console), vec![]),
         "config" => (Mode::Config, vec!["config".into()], vec![]),
-        t if t == "preload" || t.starts_with("preload:") => {
-            let Some(pre) = kind.preload.clone() else {
+        t if t == "preload" || t.starts_with("preload:") || t.starts_with("run:") => {
+            if t.strip_prefix("run:").is_some_and(|id| !kind.prepare_commands.contains_key(id)) {
+                return Err(no_mode(t));
+            }
+            let Some(pre) = kind.for_tool(t).preload else {
                 bail!(tr!("main.this_kind_has_no_preload"));
             };
             let env = if pre.mode == "env-exit" {

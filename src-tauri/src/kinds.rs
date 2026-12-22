@@ -23,6 +23,12 @@ pub struct Preload {
     /// Named variants of the preload: arguments added to its command (Darner's `--all`), used as
     /// the tool `preload:<name>`.
     pub variants: BTreeMap<String, Vec<String>>,
+    /// The first version that has it ("" = every one).
+    pub since: String,
+    /// A file in the cache folder it can't do without.
+    pub needs: String,
+    /// The tool to use instead when the file or the version isn't there (`preload`).
+    pub otherwise: String,
 }
 
 /// One choice of the Preload button: steps run one after the other (`translate:balanced`,
@@ -300,6 +306,8 @@ pub struct Kind {
     pub fixed: BTreeMap<String, String>,
     pub start_rows: Option<StartRows>,
     pub prepare: Option<crate::prepare::PrepareInfo>,
+    /// More commands of the layer's own that prepare something, used as the tool `run:<name>`.
+    pub prepare_commands: BTreeMap<String, Preload>,
     pub settings_list: Option<SettingsList>,
     pub play: Vec<String>,
     pub preload: Option<Preload>,
@@ -381,12 +389,33 @@ impl Kind {
         v.extend(self.fixed.keys().map(String::as_str));
         v.extend(self.start_rows.iter().map(|r| r.env.as_str()));
         v.extend(self.mods.iter().flat_map(|m| [&m.dir_env, &m.off_env]).flatten().map(String::as_str));
-        v.extend(self.preload.iter().flat_map(|p| p.env.keys()).map(String::as_str));
+        v.extend(self.preload.iter().chain(self.prepare_commands.values()).flat_map(|p| p.env.keys()).map(String::as_str));
         for o in &self.launch_options {
             v.extend(o.env.as_deref());
             v.extend(o.choices.iter().flat_map(|c| c.envs.keys()).map(String::as_str));
         }
         v
+    }
+
+    /// The type as the tool `run:<name>` sees it: that command in place of the usual preload, so
+    /// its arguments, variables and finish line are the ones that count. Unchanged for any other.
+    pub fn for_tool(&self, tool: &str) -> Kind {
+        let mut k = self.clone();
+        if let Some(c) = tool.strip_prefix("run:").and_then(|id| self.prepare_commands.get(id)) {
+            k.preload = Some(Preload { mode: "command".into(), ..c.clone() });
+        }
+        k
+    }
+
+    /// The tool to start for `tool`: the command's own `otherwise` when this layer is too old for
+    /// it, or the file it needs isn't in the cache folder.
+    pub fn tool_for(&self, tool: &str, version: Option<Ver>, cache: Option<&std::path::Path>) -> String {
+        let Some(c) = tool.strip_prefix("run:").and_then(|id| self.prepare_commands.get(id)) else {
+            return tool.into();
+        };
+        let named = c.args.iter().any(|a| a.contains("{cacheDir}")) || !c.needs.is_empty();
+        let there = cache.is_some_and(|d| c.needs.is_empty() || d.join(&c.needs).is_file());
+        if c.otherwise.is_empty() || (has_since(&c.since, version) && (!named || there)) { tool.into() } else { c.otherwise.clone() }
     }
 
     /// Every argument and option value, where placeholders can stand.
@@ -395,7 +424,7 @@ impl Kind {
         v.extend(self.translate.iter().flatten());
         v.extend(self.nv_profile.iter().flatten());
         v.extend(self.prepare_modes.values().flatten());
-        v.extend(self.preload.iter().flat_map(|p| p.args.iter().chain(p.variants.values().flatten())));
+        v.extend(self.preload.iter().chain(self.prepare_commands.values()).flat_map(|p| p.args.iter().chain(p.variants.values().flatten())));
         v.extend(self.fixed.values());
         v.extend(self.settings_list.iter().flat_map(|s| s.args.iter().chain([&s.path])));
         v.extend(self.libraries.values().filter_map(|l| l.place.as_ref()));

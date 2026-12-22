@@ -727,6 +727,26 @@ larp-more-better / tool preload on Series S: run G:\Game\game.exe --execute --co
     LARP_GAME_DIR=G:\Game
     LARP_PRELOAD=1
     LARP_PRELOAD_THREADS=max
+larp-more-better / tool run:essential: precompile --cache-dir C:\cache --title-dir G:\Game --tier essential
+    LARP_BINDINGS_INI=P:\data\bindings.ini
+    LARP_CACHE_DIR=C:\cache
+    LARP_DATA_DIR=P:\data
+    LARP_GAME_DIR=G:\Game
+larp-more-better / tool run:essential on Series S: precompile --cache-dir C:\cache --title-dir G:\Game --tier essential
+    LARP_BINDINGS_INI=P:\data\bindings.ini
+    LARP_CACHE_DIR=C:\cache
+    LARP_DATA_DIR=P:\data
+    LARP_GAME_DIR=G:\Game
+larp-more-better / tool run:full: precompile --cache-dir C:\cache --title-dir G:\Game --tier full
+    LARP_BINDINGS_INI=P:\data\bindings.ini
+    LARP_CACHE_DIR=C:\cache
+    LARP_DATA_DIR=P:\data
+    LARP_GAME_DIR=G:\Game
+larp-more-better / tool run:full on Series S: precompile --cache-dir C:\cache --title-dir G:\Game --tier full
+    LARP_BINDINGS_INI=P:\data\bindings.ini
+    LARP_CACHE_DIR=C:\cache
+    LARP_DATA_DIR=P:\data
+    LARP_GAME_DIR=G:\Game
 larp-more-better / tool translate:full: refused: This kind cannot translate shaders on its own
 larp-more-better / tool translate:full on Series S: refused: This kind cannot translate shaders on its own
 larp-more-better / tool translate:balanced: refused: This kind cannot translate shaders on its own
