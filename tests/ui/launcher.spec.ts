@@ -798,6 +798,7 @@ test.describe("Prepare", () => {
     await page.locator("nav button.run").click();
     await expect(page.locator("#job")).toContainText("Preparing VODKA 0.7.0");
     await expect(page.locator('#job [data-step="preload"]')).toContainText("Build pipelines");
+    await expect(page.locator('#job [data-step="preload"]')).toContainText("Leave its window alone");
     await page.screenshot({ path: "test-results/prepare-running.png" });
   });
 
