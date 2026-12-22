@@ -218,6 +218,7 @@ darner / every option of every type, version 0.1.0: run G:\Game\game.exe --execu
     DARNER_REFLEX_CPU_SLEEP=auto
     DARNER_RESOLUTION=3840x2160
     DARNER_RT=hardware
+    DARNER_RT_ULTRA=off
     DARNER_SHADER_PACK_101=1
     DARNER_STREAM_BUDGET_FIFTHS=1
     DARNER_SUBRENDER_WORKERS=auto
@@ -267,6 +268,7 @@ darner / every option of every type, version 0.7.6: run G:\Game\game.exe --execu
     DARNER_REFLEX_CPU_SLEEP=auto
     DARNER_RESOLUTION=3840x2160
     DARNER_RT=hardware
+    DARNER_RT_ULTRA=off
     DARNER_SHADER_PACK_101=1
     DARNER_STREAM_BUDGET_FIFTHS=1
     DARNER_SUBRENDER_WORKERS=auto
@@ -316,6 +318,7 @@ darner / every option of every type, version 0.8.1: run G:\Game\game.exe --execu
     DARNER_REFLEX_CPU_SLEEP=auto
     DARNER_RESOLUTION=3840x2160
     DARNER_RT=hardware
+    DARNER_RT_ULTRA=off
     DARNER_SHADER_PACK_101=1
     DARNER_STREAM_BUDGET_FIFTHS=1
     DARNER_SUBRENDER_WORKERS=auto
@@ -365,6 +368,7 @@ darner / every option on the layer, preload: preload G:\Game\game.exe
     DARNER_REFLEX_CPU_SLEEP=auto
     DARNER_RESOLUTION=3840x2160
     DARNER_RT=hardware
+    DARNER_RT_ULTRA=off
     DARNER_SHADER_PACK_101=1
     DARNER_STREAM_BUDGET_FIFTHS=1
     DARNER_SUBRENDER_WORKERS=auto
@@ -720,6 +724,7 @@ larp / every option of every type, version 0.1.0: run G:\Game\game.exe --execute
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -769,6 +774,7 @@ larp / every option of every type, version 0.7.6: run G:\Game\game.exe --execute
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -818,6 +824,7 @@ larp / every option of every type, version 0.8.1: run G:\Game\game.exe --execute
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -869,6 +876,7 @@ larp / every option on the layer, preload: run G:\Game\game.exe --execute
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -1165,6 +1173,65 @@ larp-more-better / option dlss_preset=zzz: run G:\Game\game.exe --execute
     LARP_DATA_DIR=P:\data
     LARP_DLSS_PRESET=zzz
     LARP_GAME_DIR=G:\Game
+larp-more-better / option rr_raw=on: run G:\Game\game.exe --execute
+    LARP_BINDINGS_INI=P:\data\bindings.ini
+    LARP_CACHE_DIR=C:\cache
+    LARP_DATA_DIR=P:\data
+    LARP_GAME_DIR=G:\Game
+    LARP_RR_RAW=1
+    LARP_RR_RAW_TITLE=beer
+larp-more-better / option rr_raw=off: run G:\Game\game.exe --execute
+    LARP_BINDINGS_INI=P:\data\bindings.ini
+    LARP_CACHE_DIR=C:\cache
+    LARP_DATA_DIR=P:\data
+    LARP_GAME_DIR=G:\Game
+larp-more-better / option rr_raw=zzz: run G:\Game\game.exe --execute
+    LARP_BINDINGS_INI=P:\data\bindings.ini
+    LARP_CACHE_DIR=C:\cache
+    LARP_DATA_DIR=P:\data
+    LARP_GAME_DIR=G:\Game
+larp-more-better / option rt_ultra=off: run G:\Game\game.exe --execute
+    LARP_BINDINGS_INI=P:\data\bindings.ini
+    LARP_CACHE_DIR=C:\cache
+    LARP_DATA_DIR=P:\data
+    LARP_GAME_DIR=G:\Game
+    LARP_RT_ULTRA=off
+larp-more-better / option rt_ultra=auto: run G:\Game\game.exe --execute
+    LARP_BINDINGS_INI=P:\data\bindings.ini
+    LARP_CACHE_DIR=C:\cache
+    LARP_DATA_DIR=P:\data
+    LARP_GAME_DIR=G:\Game
+    LARP_RT_ULTRA=auto
+larp-more-better / option rt_ultra=crisp: run G:\Game\game.exe --execute
+    LARP_BINDINGS_INI=P:\data\bindings.ini
+    LARP_CACHE_DIR=C:\cache
+    LARP_DATA_DIR=P:\data
+    LARP_GAME_DIR=G:\Game
+    LARP_RT_ULTRA=crisp
+larp-more-better / option rt_ultra=max: run G:\Game\game.exe --execute
+    LARP_BINDINGS_INI=P:\data\bindings.ini
+    LARP_CACHE_DIR=C:\cache
+    LARP_DATA_DIR=P:\data
+    LARP_GAME_DIR=G:\Game
+    LARP_RT_ULTRA=max
+larp-more-better / option rt_ultra=raw: run G:\Game\game.exe --execute
+    LARP_BINDINGS_INI=P:\data\bindings.ini
+    LARP_CACHE_DIR=C:\cache
+    LARP_DATA_DIR=P:\data
+    LARP_GAME_DIR=G:\Game
+    LARP_RT_ULTRA=raw
+larp-more-better / option rt_ultra=rr: run G:\Game\game.exe --execute
+    LARP_BINDINGS_INI=P:\data\bindings.ini
+    LARP_CACHE_DIR=C:\cache
+    LARP_DATA_DIR=P:\data
+    LARP_GAME_DIR=G:\Game
+    LARP_RT_ULTRA=rr
+larp-more-better / option rt_ultra=zzz: run G:\Game\game.exe --execute
+    LARP_BINDINGS_INI=P:\data\bindings.ini
+    LARP_CACHE_DIR=C:\cache
+    LARP_DATA_DIR=P:\data
+    LARP_GAME_DIR=G:\Game
+    LARP_RT_ULTRA=zzz
 larp-more-better / option mfg_unlocker=on: run G:\Game\game.exe --execute
     LARP_BINDINGS_INI=P:\data\bindings.ini
     LARP_CACHE_DIR=C:\cache
@@ -1386,7 +1453,10 @@ larp-more-better / every option of every type, version 0.8.1: run G:\Game\game.e
     LARP_PERF_OVERLAY=1
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
+    LARP_RR_RAW=1
+    LARP_RR_RAW_TITLE=beer
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -1438,7 +1508,10 @@ larp-more-better / every option on the layer, preload: run G:\Game\game.exe --ex
     LARP_PRELOAD_THREADS=max
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
+    LARP_RR_RAW=1
+    LARP_RR_RAW_TITLE=beer
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -1743,6 +1816,7 @@ mandy / every option of every type, version 0.1.0: run G:\Game\game.exe --execut
     LEONIDA_REFLEX_CPU_SLEEP=auto
     LEONIDA_RESOLUTION=3840x2160
     LEONIDA_RT=hardware
+    LEONIDA_RT_ULTRA=off
     LEONIDA_SHADER_PACK_101=1
     LEONIDA_STREAM_BUDGET_FIFTHS=1
     LEONIDA_SUBRENDER_WORKERS=auto
@@ -1792,6 +1866,7 @@ mandy / every option of every type, version 0.7.6: run G:\Game\game.exe --execut
     LEONIDA_REFLEX_CPU_SLEEP=auto
     LEONIDA_RESOLUTION=3840x2160
     LEONIDA_RT=hardware
+    LEONIDA_RT_ULTRA=off
     LEONIDA_SHADER_PACK_101=1
     LEONIDA_STREAM_BUDGET_FIFTHS=1
     LEONIDA_SUBRENDER_WORKERS=auto
@@ -1841,6 +1916,7 @@ mandy / every option of every type, version 0.8.1: run G:\Game\game.exe --execut
     LEONIDA_REFLEX_CPU_SLEEP=auto
     LEONIDA_RESOLUTION=3840x2160
     LEONIDA_RT=hardware
+    LEONIDA_RT_ULTRA=off
     LEONIDA_SHADER_PACK_101=1
     LEONIDA_STREAM_BUDGET_FIFTHS=1
     LEONIDA_SUBRENDER_WORKERS=auto
@@ -1890,6 +1966,7 @@ mandy / every option on the layer, preload: first-start G:\Game\game.exe
     LEONIDA_REFLEX_CPU_SLEEP=auto
     LEONIDA_RESOLUTION=3840x2160
     LEONIDA_RT=hardware
+    LEONIDA_RT_ULTRA=off
     LEONIDA_SHADER_PACK_101=1
     LEONIDA_STREAM_BUDGET_FIFTHS=1
     LEONIDA_SUBRENDER_WORKERS=auto
@@ -2242,6 +2319,7 @@ minixs / every option of every type, version 0.1.0: run G:\Game\game.exe --execu
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -2291,6 +2369,7 @@ minixs / every option of every type, version 0.7.6: run G:\Game\game.exe --execu
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -2340,6 +2419,7 @@ minixs / every option of every type, version 0.8.1: run G:\Game\game.exe --execu
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -2391,6 +2471,7 @@ minixs / every option on the layer, preload: run G:\Game\game.exe --execute
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -3262,6 +3343,7 @@ tequila / every option of every type, version 0.1.0: run G:\Game\game.exe --exec
     LARP_PERF_OVERLAY=1
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -3312,6 +3394,7 @@ tequila / every option of every type, version 0.7.6: run G:\Game\game.exe --exec
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -3364,6 +3447,7 @@ tequila / every option of every type, version 0.8.1: run G:\Game\game.exe --exec
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -3416,6 +3500,7 @@ tequila / every option on the layer, preload: run G:\Game\game.exe --execute -- 
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -3468,6 +3553,7 @@ tequila / every option on the layer, translate:full: prepare-shaders G:\Game --p
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -7958,6 +8044,7 @@ victory / every option of every type, version 0.1.0: run G:\Game\game.exe --exec
     VICTORY_RESOLUTION=3840x2160
     VICTORY_RIPE_BLOCKS=0
     VICTORY_RT=hardware
+    VICTORY_RT_ULTRA=off
     VICTORY_SAMPLED_EVICT=0
     VICTORY_SAMPLED_MARKS=1
     VICTORY_SHADER_PACK_101=1
@@ -8075,6 +8162,7 @@ victory / every option of every type, version 0.7.6: run G:\Game\game.exe --exec
     VICTORY_RESOLUTION=3840x2160
     VICTORY_RIPE_BLOCKS=0
     VICTORY_RT=hardware
+    VICTORY_RT_ULTRA=off
     VICTORY_SAMPLED_EVICT=0
     VICTORY_SAMPLED_MARKS=1
     VICTORY_SHADER_PACK_101=1
@@ -8192,6 +8280,7 @@ victory / every option of every type, version 0.8.1: run G:\Game\game.exe --exec
     VICTORY_RESOLUTION=3840x2160
     VICTORY_RIPE_BLOCKS=0
     VICTORY_RT=hardware
+    VICTORY_RT_ULTRA=off
     VICTORY_SAMPLED_EVICT=0
     VICTORY_SAMPLED_MARKS=1
     VICTORY_SHADER_PACK_101=1
@@ -8309,6 +8398,7 @@ victory / every option on the layer, preload: preload
     VICTORY_RESOLUTION=3840x2160
     VICTORY_RIPE_BLOCKS=0
     VICTORY_RT=hardware
+    VICTORY_RT_ULTRA=off
     VICTORY_SAMPLED_EVICT=0
     VICTORY_SAMPLED_MARKS=1
     VICTORY_SHADER_PACK_101=1
@@ -11832,6 +11922,7 @@ victory-suspect / every option of every type, version 0.1.0: run G:\Game\game.ex
     SUSPECT_REFLEX_CPU_SLEEP=auto
     SUSPECT_RESOLUTION=3840x2160
     SUSPECT_RT=hardware
+    SUSPECT_RT_ULTRA=off
     SUSPECT_SUBRENDER_WORKERS=auto
     SUSPECT_SWAP_BUFFERS=2
     SUSPECT_TEXTURE_POLICY=off
@@ -11876,6 +11967,7 @@ victory-suspect / every option of every type, version 0.7.6: run G:\Game\game.ex
     SUSPECT_REFLEX_CPU_SLEEP=auto
     SUSPECT_RESOLUTION=3840x2160
     SUSPECT_RT=hardware
+    SUSPECT_RT_ULTRA=off
     SUSPECT_SUBRENDER_WORKERS=auto
     SUSPECT_SWAP_BUFFERS=2
     SUSPECT_TEXTURE_POLICY=off
@@ -11920,6 +12012,7 @@ victory-suspect / every option of every type, version 0.8.1: run G:\Game\game.ex
     SUSPECT_REFLEX_CPU_SLEEP=auto
     SUSPECT_RESOLUTION=3840x2160
     SUSPECT_RT=hardware
+    SUSPECT_RT_ULTRA=off
     SUSPECT_SUBRENDER_WORKERS=auto
     SUSPECT_SWAP_BUFFERS=2
     SUSPECT_TEXTURE_POLICY=off
@@ -11968,6 +12061,7 @@ victory-suspect / every option on the layer, preload: prepare
     SUSPECT_REFLEX_CPU_SLEEP=auto
     SUSPECT_RESOLUTION=3840x2160
     SUSPECT_RT=hardware
+    SUSPECT_RT_ULTRA=off
     SUSPECT_SHADER_PACK_101=1
     SUSPECT_STREAM_BUDGET_FIFTHS=1
     SUSPECT_SUBRENDER_WORKERS=auto
@@ -12907,6 +13001,7 @@ vodka / every option of every type, version 0.1.0: run G:\Game\game.exe --execut
     LARP_PERF_OVERLAY=1
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -12957,6 +13052,7 @@ vodka / every option of every type, version 0.7.6: run G:\Game\game.exe --execut
     LARP_PERF_OVERLAY=1
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -13008,6 +13104,7 @@ vodka / every option of every type, version 0.8.1: run G:\Game\game.exe --execut
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -13059,6 +13156,7 @@ vodka / every option on the layer, preload: run G:\Game\game.exe --execute -- -s
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto
@@ -13110,6 +13208,7 @@ vodka / every option on the layer, translate:full: prepare-shaders G:\Game --pip
     LARP_REFLEX_CPU_SLEEP=auto
     LARP_RESOLUTION=3840x2160
     LARP_RT=hardware
+    LARP_RT_ULTRA=off
     LARP_SHADER_PACK_101=1
     LARP_STREAM_BUDGET_FIFTHS=1
     LARP_SUBRENDER_WORKERS=auto

@@ -435,17 +435,18 @@ async function loadSchemaKeys(installId: string | undefined) {
 }
 
 /** The quality presets for a layer: its kind's own (Max FPS … Quality), else another kind's, then
- *  PS5 Pro (its kind's own list, else another's). They only set settings.ini values, so every layer
- *  can use them: keys the layer's settings list doesn't have are left out, and a preset with none
- *  left is not offered. */
+ *  PS5 Pro (its kind's own list for the layer's version, else another's). Every layer can use the
+ *  settings of another kind's, but not its launch options: keys the layer's settings list doesn't
+ *  have are left out, and a preset with none left is not offered. */
 export function presetsFor(installId: string | undefined): QualityPreset[] {
   const inst = S.config.installs.find((i) => i.id === installId);
   const kinds = Object.values(S.kindDefs ?? {});
   const kind = inst ? S.kindDefs?.[inst.kind] : undefined;
   const ownBase = !!kind?.qualityPresets?.length, ownCp = !!kind?.consoleProfiles?.length;
   const base = ownBase ? kind!.qualityPresets! : kinds.find((k) => k.qualityPresets?.length)?.qualityPresets ?? [];
-  const cps = ownCp ? kind!.consoleProfiles! : kinds.find((k) => k.consoleProfiles?.length)?.consoleProfiles ?? [];
-  const fromConsole: QualityPreset[] = cps.map((cp) => ({ id: cp.id, label: lowVram(cp) ? tr("ui.console.low_vram_label", { label: cp.label }) : cp.label, about: cp.about, settings: cp.settings, settingsNvidia: cp.settingsNvidia, settingsOther: {} }));
+  const own = S.installs.find((v) => v.install.id === installId)?.consoleProfiles;
+  const cps = ownCp ? own ?? kind!.consoleProfiles! : kinds.find((k) => k.consoleProfiles?.length)?.consoleProfiles ?? [];
+  const fromConsole: QualityPreset[] = cps.map((cp) => ({ id: cp.id, label: lowVram(cp) ? tr("ui.console.low_vram_label", { label: cp.label }) : cp.label, about: cp.about, settings: cp.settings, settingsNvidia: cp.settingsNvidia, settingsOther: {}, ...(ownCp ? { options: cp.options ?? {} } : {}) }));
   // A layer's own presets are made for it; ones borrowed from another kind keep only its keys.
   void loadSchemaKeys(installId);
   const keys = installId ? schemaKeys[installId] : null;

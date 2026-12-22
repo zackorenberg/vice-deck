@@ -858,6 +858,11 @@ environment variable or adds a game argument after `--`:
 - Tequila: VODKA's, but for the ones it doesn't have, and four of its own (see **Layers**).
 - larp: the ones larp knows (Resolution, DLSS preset, MFG-Unlocker, Ray tracing, Performance
   overlay, Tearing, GPU crash diagnostics).
+- larp-more-better: larp's but for Ray tracing, and from 0.8.1 Beer RR (`LARP_RR_RAW=1` and
+  `LARP_RR_RAW_TITLE=beer`; it needs `upscaler = dlss-rr`) and RT Ultra (`LARP_RT_ULTRA`). The PS5 Pro
+  preset turns both on for 0.8.1 and later. Choose Beer RR here, not in F10: larp-more-better keeps that
+  switch only in an `lmb.toml`, and a start with one ignores `settings.ini` and `bindings.ini`, so
+  Vice Deck doesn't use it.
 
 Launch options are always passed as launch variables, never written into `settings.ini`, even
 on a layer that also has the setting there (larp 1.3's Resolution: the variable then wins

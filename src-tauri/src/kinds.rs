@@ -154,6 +154,8 @@ pub struct ConsoleProfile {
     pub settings_nvidia: BTreeMap<String, String>,
     /// Variables passed at Play (`{monitorResolution}` = the main monitor's size).
     pub env: BTreeMap<String, String>,
+    /// Launch options it sets as well, by `key`; only for layers of its own type.
+    pub options: BTreeMap<String, String>,
     /// Below this much video memory the choice is shown with a warning.
     #[serde(rename = "minVramGiB")]
     pub min_vram_gib: f64,

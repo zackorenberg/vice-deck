@@ -501,6 +501,8 @@ struct InstallView {
     caps: caps::Caps,
     /// The layer's own settings.ini is in its data folder (its settings list's source).
     reference: bool,
+    /// The type's console profiles as this version of the layer has them.
+    console_profiles: Vec<kinds::ConsoleProfile>,
 }
 
 #[derive(Serialize)]
@@ -624,6 +626,10 @@ fn get_state(st: S) -> R<AppView> {
                 },
                 caps: caps::caps(&st.root, i, kinds.kinds.get(&i.kind)),
                 reference: layerdata::reference_ini(&st.root, i).is_file(),
+                console_profiles: kinds
+                    .for_version(&i.kind, caps::version_of(&st.root.resolve(&i.exe), &i.name))
+                    .map(|k| k.console_profiles)
+                    .unwrap_or_default(),
                 install: i.clone(),
             }
         })

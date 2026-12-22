@@ -926,6 +926,30 @@ test.describe("Quality presets", () => {
     expect([p.overrides, p.options, p.console]).toEqual([{}, { skip_intro: "skip", dlss_preset: "K" }, ""]);
     await expect(button).toHaveAttribute("aria-pressed", "false");
   });
+
+  test("PS5 Pro is the one the layer's own version has, with its launch options", async ({ page }) => {
+    const as = (consoleProfiles: unknown[]) => page.evaluate((own) => {
+      const s = (window as unknown as { __fake: { state: { installs: { consoleProfiles?: unknown[] }[]; kindDefs: Record<string, { consoleProfiles: unknown[] }> } } }).__fake.state;
+      s.kindDefs.vodka.consoleProfiles = [{ id: "ps5-pro", label: "PS5 Pro", about: "Newest.", settings: { draw_scale: "50%" }, settingsNvidia: {}, options: { dlss_preset: "J" }, env: {}, minVramGiB: 0 }];
+      for (const i of s.installs) i.consoleProfiles = own;
+    }, consoleProfiles);
+    const last = async () => (await calls(page, "update_player")).at(-1)!.args.player as { overrides: Record<string, string>; options: Record<string, string> };
+    const button = page.locator("[data-quality='player.zac'] [data-preset='ps5-pro']");
+    const old = { id: "ps5-pro", label: "PS5 Pro", about: "Older.", settings: { draw_scale: "100%" }, settingsNvidia: {}, env: {}, minVramGiB: 0 };
+    await as([{ ...old, options: {} }]);
+    await nav(page, "Settings");
+    await nav(page, "Play");
+    await button.click();
+    let p = await last();
+    expect([p.overrides.draw_scale, p.options.dlss_preset]).toEqual(["100%", undefined]);
+    await button.click();
+    await as([{ ...old, about: "Newer.", settings: { draw_scale: "50%" }, options: { dlss_preset: "J" } }]);
+    await nav(page, "Settings");
+    await nav(page, "Play");
+    await button.click();
+    p = await last();
+    expect([p.overrides.draw_scale, p.options.dlss_preset]).toEqual(["50%", "J"]);
+  });
 });
 
 test("text typed and not saved survives redraws, on Play and in each Options panel", async ({ page }) => {

@@ -2388,7 +2388,7 @@ mod tests {
         assert_eq!(pro.since, "0.8.0");
         let lmb = kinds.kinds["larp-more-better"].console_profile("ps5-pro").unwrap();
         assert_eq!(lmb.env["LARP_FG_BACKEND"], "streamline");
-        assert_eq!(lmb.env.len(), 9);
+        assert_eq!(lmb.env.len(), 10);
         assert_eq!(lmb.settings["upscaler"], "dlss-rr");
         // Both VODKA completion lines count, inside a tracing line.
         let pre = vodka.preload.as_ref().unwrap();
@@ -2417,6 +2417,52 @@ mod tests {
                 .unwrap()
                 .contains(&"{prepareConsoleArgs}".to_string())
         );
+    }
+
+    /// larp-more-better 0.8.1 changed its PS5 Pro preset and brought Beer RR; older ones keep theirs.
+    #[test]
+    fn larp_more_better_ps5_pro_and_beer_rr_by_version() {
+        let kinds = shipped();
+        let t = tempfile::tempdir().unwrap();
+        let root = Root { exe_dir: t.path().into(), root: t.path().into(), portable: true };
+        // What `play` passes with the preset put on, and with nothing chosen.
+        let start = |v, options: &std::collections::BTreeMap<String, String>| {
+            let kind = kinds.for_version("larp-more-better", Some(v)).unwrap();
+            let cfg = Config { game_dir: "G:\\Game".into(), ..Default::default() };
+            let inst = Install { kind: "larp-more-better".into(), exe: "larp.exe".into(), cache_dir: "C:\\cache".into(), ..Default::default() };
+            let player = Player { options: options.clone(), ..Default::default() };
+            let (mode, args, extra) = tool_start(&kind, &cfg, &root, "", "play", false).unwrap();
+            assemble(std::iter::empty(), &Parts {
+                cfg: &cfg, root: &root, kinds: &kinds, inst: &inst, kind: &kind, player: &player, mode,
+                data_dir: Path::new("P:\\data"), player_mods: Path::new("P:\\mods"), version: Some(v),
+                dlss5_env: &[], args: &args, extra_env: &extra,
+            })
+        };
+        let pro = |v| kinds.for_version("larp-more-better", Some(v)).unwrap().console_profile("ps5-pro").unwrap().clone();
+        let keys = [
+            "upscaler_mode", "rr_mode", "max_tex_upgrades_per_frame", "texture_streaming_quality",
+            "ped_max_texture_quality", "ped_prop_max_texture_quality", "weapon_max_texture_quality", "local_shadow_quality",
+        ];
+        let values = |v| { let p = pro(v); keys.map(|k| p.settings[k].clone()) };
+
+        assert_eq!(values((0, 8, 1)), ["balanced", "default", "20", "high", "ultra", "ultra", "high", "medium"]);
+        let (_, env) = start((0, 8, 1), &pro((0, 8, 1)).options);
+        for (k, v) in [("LARP_RR_RAW", "1"), ("LARP_RR_RAW_TITLE", "beer"), ("LARP_RT_ULTRA", "crisp")] {
+            assert!(env.contains(&(k.into(), v.into())), "{k}: {env:?}");
+        }
+        assert!(env.iter().all(|(k, _)| k != "LARP_DLSS_PRESET"));
+        // With LARP_CONFIG it would read lmb.toml in place of settings.ini and bindings.ini.
+        assert!(env.iter().all(|(k, _)| k != "LARP_CONFIG"));
+
+        let none = Default::default();
+        for v in [(0, 6, 3), (0, 8, 0)] {
+            assert_eq!(values(v), ["quality", "balanced", "default", "medium", "high", "high", "medium", "high"]);
+            assert!(pro(v).options.is_empty());
+            assert_eq!((pro(v).env.len(), pro(v).env["LARP_DLSS_PRESET"].as_str(), pro(v).env["LARP_RT_ULTRA"].as_str()), (9, "k", "off"));
+            // Also for a player who chose the preset on 0.8.1.
+            assert_eq!(start(v, &pro((0, 8, 1)).options), start(v, &none));
+        }
+        assert_eq!(pro((0, 6, 3)).settings.len(), pro((0, 8, 1)).settings.len());
     }
 
     /// Tequila is built on VODKA but numbers its versions on its own and lacks some of its options.
