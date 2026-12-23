@@ -93,6 +93,9 @@ pub struct OptionChoice {
     pub game_args: Vec<String>,
     /// More variables this choice sets, passed as they are (PlayStation input sets two).
     pub envs: BTreeMap<String, String>,
+    /// Variables it sets only where nothing else does: no other option, and no line of the
+    /// layer's or of every layer's.
+    pub env_defaults: BTreeMap<String, String>,
 }
 
 /// A value of one's own for a launch option, beside its choices (a limit in µs, a list).
@@ -398,6 +401,8 @@ pub fn has_since(since: &str, have: Option<Ver>) -> bool {
 pub struct Resolved {
     /// Variables to set, or to take away (None).
     pub env: Vec<(String, Option<String>)>,
+    /// Variables to set where nothing else has.
+    pub env_defaults: Vec<(String, String)>,
     /// Entries added to a comma list, after what the variable holds already.
     pub append: Vec<(String, String)>,
     /// `key=value` entries for the start-rows variable.
@@ -440,7 +445,7 @@ impl Kind {
         v.extend(self.preload.iter().chain(self.prepare_commands.values()).flat_map(|p| p.env.keys()).map(String::as_str));
         for o in &self.launch_options {
             v.extend(o.env.as_deref());
-            v.extend(o.choices.iter().flat_map(|c| c.envs.keys()).map(String::as_str));
+            v.extend(o.choices.iter().flat_map(|c| c.envs.keys().chain(c.env_defaults.keys())).map(String::as_str));
         }
         v
     }
@@ -478,7 +483,7 @@ impl Kind {
         v.extend(self.settings_list.iter().flat_map(|s| s.args.iter().chain([&s.path])));
         v.extend(self.libraries.values().filter_map(|l| l.place.as_ref()));
         for c in self.launch_options.iter().flat_map(|o| &o.choices) {
-            v.extend(c.env.iter().chain(&c.game_args).chain(c.envs.values()));
+            v.extend(c.env.iter().chain(&c.game_args).chain(c.envs.values()).chain(c.env_defaults.values()));
         }
         v
     }
@@ -536,6 +541,7 @@ impl Kind {
                     for (k, v) in &c.envs {
                         out.env.push((k.clone(), Some(v.clone())));
                     }
+                    out.env_defaults.extend(c.env_defaults.clone());
                     out.game_args.extend(c.game_args.iter().cloned());
                     c.env.clone()
                 }

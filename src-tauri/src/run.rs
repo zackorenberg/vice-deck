@@ -693,6 +693,11 @@ pub fn assemble(
         for (k, v) in opt_env {
             put(&mut env, k, v.map(|v| v.replace("{exeDir}", &exe_dir)));
         }
+        for (k, v) in options.env_defaults {
+            if !env.iter().any(|(ek, _)| ek.eq_ignore_ascii_case(&k)) {
+                env.push((k, v.replace("{exeDir}", &exe_dir)));
+            }
+        }
         // A library that goes with an option (the MFG-Unlocker's file): over the option's own
         // value when both use one variable, else only where nothing names it yet.
         for (name, p2) in &p.inst.shared {
@@ -2466,6 +2471,48 @@ mod tests {
         // With LARP_CONFIG it would read lmb.toml in place of settings.ini and bindings.ini.
         assert!(env.iter().all(|(k, _)| k != "LARP_CONFIG"));
 
+        // The preset leaves Beer RR's water and glass guides out; Beer RR on its own doesn't.
+        let guides = |(_, env): &(Vec<String>, Vec<(String, String)>)| env.iter().find(|(k, _)| k == "LARP_RR_RAW_GUIDES").map(|(_, v)| v.clone());
+        let with = |more: &[(&str, &str)]| {
+            let mut o = pro((0, 8, 1)).options;
+            o.extend(more.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+            o
+        };
+        for v in [(0, 8, 1), (0, 9, 0)] {
+            assert_eq!(guides(&start(v, &pro(v).options)).as_deref(), Some("off"));
+            assert_eq!(guides(&start(v, &with(&[("rr_raw", "on")]))), None);
+            assert_eq!(guides(&start(v, &with(&[("rr_raw", "off")]))), None);
+            assert_eq!(guides(&start(v, &with(&[("rr_raw_guides", "on")]))).as_deref(), Some("surfaces"));
+        }
+        // The preset on the player: a choice on the layer or its profile (they are one by now), a
+        // line of the layer's and one for every layer all win over it.
+        let layer = |options: &[(&str, &str)], line: &str, global: &str| {
+            let kind = kinds.for_version("larp-more-better", Some((0, 8, 1))).unwrap();
+            let lines = |l: &str| Some(l.to_string()).filter(|l| !l.is_empty());
+            let cfg = Config {
+                game_dir: "G:\\Game".into(),
+                global_env: lines(global).map(|line| crate::store::GlobalVar { line, on: true }).into_iter().collect(),
+                ..Default::default()
+            };
+            let inst = Install {
+                kind: "larp-more-better".into(), exe: "larp.exe".into(), cache_dir: "C:\\cache".into(),
+                options: options.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+                extra_env: lines(line).into_iter().collect(),
+                ..Default::default()
+            };
+            let player = Player { options: pro((0, 8, 1)).options, ..Default::default() };
+            let (mode, args, extra) = tool_start(&kind, &cfg, &root, "", "play", false).unwrap();
+            guides(&assemble(std::iter::empty(), &Parts {
+                cfg: &cfg, root: &root, kinds: &kinds, inst: &inst, kind: &kind, player: &player, mode,
+                data_dir: Path::new("P:\\data"), player_mods: Path::new("P:\\mods"), version: Some((0, 8, 1)),
+                dlss5_env: &[], args: &args, extra_env: &extra,
+            }))
+        };
+        assert_eq!(layer(&[], "", "").as_deref(), Some("off"));
+        assert_eq!(layer(&[("rr_raw_guides", "on")], "", "").as_deref(), Some("surfaces"));
+        assert_eq!(layer(&[], "LARP_RR_RAW_GUIDES=surfaces", "").as_deref(), Some("surfaces"));
+        assert_eq!(layer(&[], "", "LARP_RR_RAW_GUIDES=surfaces").as_deref(), Some("surfaces"));
+
         let none = Default::default();
         for v in [(0, 6, 3), (0, 8, 0)] {
             assert_eq!(values(v), ["quality", "balanced", "default", "medium", "high", "high", "medium", "high"]);
@@ -2473,6 +2520,7 @@ mod tests {
             assert_eq!((pro(v).env.len(), pro(v).env["LARP_DLSS_PRESET"].as_str(), pro(v).env["LARP_RT_ULTRA"].as_str()), (9, "k", "off"));
             // Also for a player who chose the preset on 0.8.1.
             assert_eq!(start(v, &pro((0, 8, 1)).options), start(v, &none));
+            assert_eq!(start(v, &with(&[("rr_raw_guides", "on")])), start(v, &none));
         }
         assert_eq!(pro((0, 6, 3)).settings.len(), pro((0, 8, 1)).settings.len());
 

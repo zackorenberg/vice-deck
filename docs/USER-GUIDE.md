@@ -876,7 +876,11 @@ environment variable or adds a game argument after `--`:
   overlay, Tearing, GPU crash diagnostics).
 - larp-more-better: larp's but for Ray tracing, and from 0.8.1 Beer RR (`LARP_RR_RAW=1` and
   `LARP_RR_RAW_TITLE=beer`; it needs `upscaler = dlss-rr`) and RT Ultra (`LARP_RT_ULTRA`). The PS5 Pro
-  preset turns both on for 0.8.1 and later. Choose Beer RR here, not in F10: larp-more-better keeps that
+  preset turns both on for 0.8.1 and later, without Beer RR's water and glass guides
+  (`LARP_RR_RAW_GUIDES=off`): with them the game often crashes. Reflections on water and glass may
+  look worse. To have them back, set **Beer RR water and glass guides** to On for the player, the
+  profile or the layer; that wins over the preset. If you chose PS5 Pro before this change, press it
+  once more. Choose Beer RR here, not in F10: larp-more-better keeps that
   switch only in an `lmb.toml`, and a start with one ignores `settings.ini` and `bindings.ini`, so
   Vice Deck doesn't use it.
 
