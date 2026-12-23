@@ -57,7 +57,7 @@ export type Config = {
   /** NAME=value lines passed to every layer. */
   globalEnv?: GlobalVar[];
 };
-export type OptionChoice = { value: string; label: string; env: string | null; gameArgs: string[]; envs?: Record<string, string> };
+export type OptionChoice = { value: string; label: string; env: string | null; gameArgs: string[]; envs?: Record<string, string>; envDefaults?: Record<string, string> };
 /** custom: a value of one's own beside the choices; identity / retranslates: what changing it costs; since: the first layer version that reads it; group: "", "advanced" or "shaderFixes". */
 export type LaunchOption = {
   key: string; label: string; about: string; env: string | null; choices: OptionChoice[];

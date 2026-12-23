@@ -130,6 +130,9 @@
     ],
     "warnings": [
       "^precompile: warning:"
+    ],
+    "ignoreEnv": [
+      "{prefix}_RR_RAW_GUIDES"
     ]
   },
   "preloadModes": [
@@ -284,13 +287,13 @@
         "{prefix}_RR_RAW_TITLE": "beer"
       },
       "options": {
-        "rr_raw": "on",
+        "rr_raw": "on-no-guides",
         "rt_ultra": "crisp",
         "dlss_preset": "default"
       },
       "minVramGiB": 12,
       "settingsFile": "bin\\presets\\launcher\\PS5 Pro.ini",
-      "about": "larp-more-better's own PS5 Pro preset (v0.8.1 bin\\presets\\launcher\\PS5 Pro.ini): Series X at the monitor's own size, DLSS Ray Reconstruction with Beer RR raw reflections, RT Ultra (crisp), frame generation 2x, High texture streaming with Ultra character and prop textures. For 12 GB cards and up."
+      "about": "larp-more-better's own PS5 Pro preset (v0.8.1 bin\\presets\\launcher\\PS5 Pro.ini): Series X at the monitor's own size, DLSS Ray Reconstruction with Beer RR raw reflections, RT Ultra (crisp), frame generation 2x, High texture streaming with Ultra character and prop textures. Unlike larp-more-better, it leaves out Beer RR's water and glass guides, because the game often crashes with them: reflections on water and glass may look worse. For 12 GB cards and up."
     }
   ],
   "options": [
@@ -314,8 +317,41 @@
           }
         },
         {
+          "value": "on-no-guides",
+          "label": "On, without water and glass guides (PS5 Pro preset)",
+          "envs": {
+            "{prefix}_RR_RAW": "1",
+            "{prefix}_RR_RAW_TITLE": "beer"
+          },
+          "envDefaults": {
+            "{prefix}_RR_RAW_GUIDES": "off"
+          }
+        },
+        {
           "value": "off",
           "label": "Off"
+        }
+      ]
+    },
+    {
+      "key": "rr_raw_guides",
+      "label": "Beer RR water and glass guides",
+      "since": "0.8.1",
+      "about": "Extra information about water and glass that Beer RR gives DLSS. Off: reflections on water and glass may look worse. On: with the PS5 Pro preset the game often crashes. Not set: on, but off with the PS5 Pro preset. What you choose here wins over the preset.",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On",
+          "envs": {
+            "{prefix}_RR_RAW_GUIDES": "surfaces"
+          }
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "envs": {
+            "{prefix}_RR_RAW_GUIDES": "off"
+          }
         }
       ]
     },

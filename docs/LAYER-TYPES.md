@@ -143,7 +143,7 @@ a whole one:
 | `env` | The variable. |
 | `to` | Where the value goes: `env` (as when left out), `arg` (after `flag`, for the layer), `gameArg` (for the game), `startRow`, or `append` (added to the list in `env`). |
 | `flag` | The argument, for `arg`. |
-| `choices` | Each with `value`, `label`, and what it sets if not the value itself: `env`, `envs` (more variables) or `gameArgs`. |
+| `choices` | Each with `value`, `label`, and what it sets if not the value itself: `env`, `envs` (more variables), `envDefaults` (variables set only where no other option and no extra line sets them) or `gameArgs`. |
 | `custom` | A value of your own: `kind` (`int` or `text`), `min`, `max`, `unit`. |
 | `default` | The choice the layer goes by when nothing is set. Only shown; nothing is passed for it. |
 | `since` | The first layer version that has it. |
